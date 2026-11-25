@@ -126,6 +126,8 @@ inline constexpr double kEditorChromeDelay = 0.12;
 inline constexpr double kEditorOutsideDelay = 0.10;
 inline constexpr double kEditorRefitDelay = 0.10;  // After a crop handle is let go, before the crop is fitted to the space.
 inline constexpr double kEditorSharpDelay = 0.05;  // After the view comes to rest, before it is sharpened.
+inline constexpr float kRulerGlide = 0.06f;        // Seconds the ruler takes to come most of the way to where the wheel sent it.
+inline constexpr double kRulerPivotLinger = 0.8;   // Seconds the ring at its pivot stays after it stops turning.
 inline constexpr float kEditorChromeRise = 10.0f;
 inline constexpr SpringSpec kEditorToolbar{0.40f, 0.86f};
 inline constexpr SpringSpec kToolLift{0.30f, 0.72f};

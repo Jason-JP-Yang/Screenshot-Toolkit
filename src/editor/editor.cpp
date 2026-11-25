@@ -333,8 +333,11 @@ void Editor::BuildVisuals() {
   ruler_ = compositor_.CreateVisual();
   ruler_effect_ = effect_of(ruler_.Get());
   ruler_band_ = compositor_.CreateVisual();
+  ruler_pivot_mark_ = compositor_.CreateVisual();
+  ruler_pivot_effect_ = effect_of(ruler_pivot_mark_.Get());
   ruler_label_ = compositor_.CreateVisual();
   ruler_->AddVisual(ruler_band_.Get(), FALSE, nullptr);
+  ruler_->AddVisual(ruler_pivot_mark_.Get(), FALSE, nullptr);
   ruler_->AddVisual(ruler_label_.Get(), FALSE, nullptr);
   root_->AddVisual(ruler_.Get(), FALSE, nullptr);
 
@@ -361,6 +364,7 @@ void Editor::BuildVisuals() {
   preview_alpha_.Bind(preview_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   sharp_alpha_.Bind(sharp_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   ruler_alpha_.Bind(ruler_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  ruler_pivot_alpha_.Bind(ruler_pivot_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
 
   root_alpha_.Snap(1.0f);
   body_alpha_.Snap(0.0f);
@@ -373,6 +377,7 @@ void Editor::BuildVisuals() {
   preview_alpha_.Snap(0.0f);
   sharp_alpha_.Snap(0.0f);
   ruler_alpha_.Snap(0.0f);
+  ruler_pivot_alpha_.Snap(0.0f);
   angle_.Snap(0.0f);
   radius_.Snap(0.0f);
   inner_radius_.Snap(0.0f);
@@ -1158,6 +1163,7 @@ LRESULT Editor::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       contact.y = static_cast<float>(GET_Y_LPARAM(lparam));
       contact.time = NowSeconds();
       panning_button_ = message != WM_LBUTTONDOWN;
+      right_button_ = message == WM_RBUTTONDOWN;
       Press(contact, panning_button_);
       return 0;
     }
@@ -1405,6 +1411,18 @@ void Editor::Press(const Contact& contact, bool pan) {
     choose_from_ = POINT{std::lround(std::clamp(contact.x, picture.left, picture.right)), std::lround(std::clamp(contact.y, picture.top, picture.bottom))};
     return;
   }
+  // Dragged round with the right button, the ruler turns about where it was pressed.
+  if (pan && right_button_ && !space_ && OnRuler(point)) {
+    drag_ = Drag::kRulerTurn;
+    if (ruler_angle_ != ruler_goal_) TurnRulerTo(ruler_goal_);
+    ruler_hand_ = ruler_goal_;
+    ruler_lever_ = false;
+    PivotRuler(RulerFoot(point), now);
+    PlaceRuler();
+    UpdateCursor(point);
+    compositor_.Commit();
+    return;
+  }
   if (pan || space_) {
     drag_ = Drag::kPanView;
     UpdateCursor(point);
@@ -1414,9 +1432,8 @@ void Editor::Press(const Contact& contact, bool pan) {
     BeginCrop(edges, point, now);
     return;
   }
-  if (ruler_on_ && OnRuler(point)) {
+  if (OnRuler(point)) {
     drag_ = Drag::kRuler;
-    ruler_grab_ = point;
     return;
   }
   if (toolbar_->folded()) {
@@ -1532,7 +1549,12 @@ void Editor::Move(const Contact* contacts, size_t count) {
     case Drag::kRuler:
       ruler_center_.x += dx;
       ruler_center_.y += dy;
+      ruler_pivot_.x += dx;
+      ruler_pivot_.y += dy;
       PlaceRuler();
+      break;
+    case Drag::kRulerTurn:
+      LeverRuler(PointF{latest.x, latest.y});
       break;
     default:
       break;
@@ -1593,6 +1615,9 @@ void Editor::Release(const Contact& contact) {
     case Drag::kPanCrop:
       CommitCropGesture(now);
       break;
+    case Drag::kRulerTurn:
+      ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
+      break;
     default:
       break;
   }
@@ -1649,6 +1674,10 @@ void Editor::EndDrag(const TimeBase& now) {
       break;
     case Drag::kPanCrop:
       CommitCropGesture(now);
+      break;
+    case Drag::kRulerTurn:
+      ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
+      WantFrames();
       break;
     default:
       break;
@@ -1763,7 +1792,7 @@ void Editor::UpdateCursor(POINT point) {
   const bool over_controls = chrome_->Contains(point) || capsule_->Contains(point.x, point.y) || toolbar_->Contains(point);
   if ((phase_ == Phase::kEditing || phase_ == Phase::kChoosing) && !over_controls) {
     const int edges = drag_ == Drag::kCrop ? crop_edges_ : (phase_ == Phase::kEditing ? HandleAt(point) : 0);
-    if (phase_ == Phase::kChoosing) {
+    if (phase_ == Phase::kChoosing || drag_ == Drag::kRulerTurn) {
       cursor = LoadCursorW(nullptr, IDC_CROSS);
     } else if (drag_ == Drag::kPanView || drag_ == Drag::kPanCrop || drag_ == Drag::kRuler || space_) {
       cursor = LoadCursorW(nullptr, IDC_SIZEALL);
@@ -1775,7 +1804,7 @@ void Editor::UpdateCursor(POINT point) {
       } else {
         cursor = LoadCursorW(nullptr, horizontal ? IDC_SIZEWE : IDC_SIZENS);
       }
-    } else if (ruler_on_ && OnRuler(point)) {
+    } else if (OnRuler(point)) {
       cursor = LoadCursorW(nullptr, IDC_SIZEALL);
     } else if (toolbar_->folded()) {
       const float x = static_cast<float>(point.x);
@@ -2025,6 +2054,10 @@ void Editor::BeginStroke(Tool tool, const Contact& contact) {
   trail_ = StampTrail{};
   ruler_edge_ = 0;
   if (ruler_on_ && IsInk(tool)) {
+    if (ruler_angle_ != ruler_goal_) {
+      TurnRulerTo(ruler_goal_);
+      PlaceRuler();
+    }
     const float c = std::cos(ruler_angle_ * kDegrees);
     const float s = std::sin(ruler_angle_ * kDegrees);
     const float v = -(contact.x - ruler_center_.x) * s + (contact.y - ruler_center_.y) * c;
@@ -2366,9 +2399,16 @@ void Editor::ShowRuler(bool show, const TimeBase& now) {
     ruler_length_ = static_cast<int>(std::ceil(std::hypot(static_cast<float>(size_.cx), static_cast<float>(size_.cy)) * 2.0f));
     ruler_thickness_ = static_cast<int>(std::round(config::kRulerWidth * scale_));
     ruler_band_->SetContent(compositor_.CreateSurface(RenderRuler(ruler_length_, ruler_thickness_, scale_), false).Get());
+    const Image pivot = RenderRulerPivot(scale_);
+    ruler_pivot_size_ = pivot.width();
+    ruler_pivot_mark_->SetContent(compositor_.CreateSurface(pivot, false).Get());
     const RectF area = Area();
     ruler_center_ = PointF{(area.left + area.right) * 0.5f, (area.top + area.bottom) * 0.5f};
+    ruler_pivot_ = ruler_center_;
   }
+  if (ruler_angle_ != ruler_goal_) TurnRulerTo(ruler_goal_);
+  ruler_pivot_until_ = 0.0;
+  ruler_pivot_alpha_.Snap(0.0f);
   if (show) PlaceRuler();
   ruler_alpha_.To(compositor_.device(), now, show ? 1.0f : 0.0f, config::kEditorFade);
 }
@@ -2377,39 +2417,182 @@ void Editor::PlaceRuler() {
   if (ruler_length_ == 0) return;
   const float c = std::cos(ruler_angle_ * kDegrees);
   const float s = std::sin(ruler_angle_ * kDegrees);
+  // The band is laid a whole number of long marks from the middle of the screen, so that it reaches past every edge
+  // wherever the ruler goes, and its marks never jump.
+  const float period = 10.0f * config::kRulerTick * scale_;
+  const float ahead = std::round(((static_cast<float>(size_.cx) * 0.5f - ruler_center_.x) * c + (static_cast<float>(size_.cy) * 0.5f - ruler_center_.y) * s) /
+                                 period) * period;
+  ruler_center_.x += ahead * c;
+  ruler_center_.y += ahead * s;
+  ruler_label_at_ -= ahead;
   const float half_l = static_cast<float>(ruler_length_) * 0.5f;
   const float half_t = static_cast<float>(ruler_thickness_) * 0.5f;
   ruler_band_->SetTransform(D2D_MATRIX_3X2_F{c, s, -s, c, ruler_center_.x - (half_l * c - half_t * s), ruler_center_.y - (half_l * s + half_t * c)});
-  wchar_t text[16];
+  const float half_p = static_cast<float>(ruler_pivot_size_) * 0.5f;
+  ruler_pivot_mark_->SetOffsetX(std::round(ruler_pivot_.x - half_p));
+  ruler_pivot_mark_->SetOffsetY(std::round(ruler_pivot_.y - half_p));
+
+  // The angle against the horizontal: in whole degrees while it glides, to a tenth at rest.
   float shown = std::fmod(std::fabs(ruler_angle_), 180.0f);
   if (shown > 90.0f) shown = 180.0f - shown;
-  swprintf_s(text, L"%d°", static_cast<int>(std::lround(shown)));
-  const TextLine label = RenderText(text, static_cast<int>(std::lround(config::kRulerFontSize * scale_)), config::kRulerInk);
-  const RECT ink = InkBounds(label.image);
-  ruler_label_->SetContent(compositor_.CreateSurface(label.image, false).Get());
-  ruler_label_->SetOffsetX(std::round(ruler_center_.x - static_cast<float>(ink.left + ink.right) * 0.5f));
-  ruler_label_->SetOffsetY(std::round(ruler_center_.y - static_cast<float>(ink.top + ink.bottom) * 0.5f));
+  const int tenths = ruler_angle_ != ruler_goal_ ? static_cast<int>(std::lround(shown)) * 10 : static_cast<int>(std::lround(shown * 10.0f));
+  if (tenths != ruler_tenths_) {
+    ruler_tenths_ = tenths;
+    wchar_t text[16];
+    if (tenths % 10 == 0) {
+      swprintf_s(text, L"%d°", tenths / 10);
+    } else {
+      swprintf_s(text, L"%d.%d°", tenths / 10, tenths % 10);
+    }
+    const TextLine label = RenderText(text, static_cast<int>(std::lround(config::kRulerFontSize * scale_)), config::kRulerInk);
+    ruler_label_ink_ = InkBounds(label.image);
+    ruler_label_->SetContent(compositor_.CreateSurface(label.image, false).Get());
+  }
+  // Read out beside the pivot, and kept on the screen as long as the ruler crosses it.
+  const float margin = config::kRulerLabelMargin * scale_;
+  float lo = -1e9f;
+  float hi = 1e9f;
+  bool crosses = true;
+  const auto within = [&](float origin, float direction, float low, float high) {
+    if (std::fabs(direction) < 1e-6f) {
+      if (origin < low || origin > high) crosses = false;
+      return;
+    }
+    const float a = (low - origin) / direction;
+    const float b = (high - origin) / direction;
+    lo = std::max(lo, std::min(a, b));
+    hi = std::min(hi, std::max(a, b));
+  };
+  within(ruler_center_.x, c, margin, static_cast<float>(size_.cx) - margin);
+  within(ruler_center_.y, s, margin, static_cast<float>(size_.cy) - margin);
+  const float at = crosses && lo <= hi ? std::clamp(ruler_label_at_, lo, hi) : ruler_label_at_;
+  const RECT& ink = ruler_label_ink_;
+  ruler_label_->SetOffsetX(std::round(ruler_center_.x + at * c - static_cast<float>(ink.left + ink.right) * 0.5f));
+  ruler_label_->SetOffsetY(std::round(ruler_center_.y + at * s - static_cast<float>(ink.top + ink.bottom) * 0.5f));
 }
 
 bool Editor::OnRuler(POINT point) const {
   if (!ruler_on_ || ruler_length_ == 0) return false;
   const float c = std::cos(ruler_angle_ * kDegrees);
   const float s = std::sin(ruler_angle_ * kDegrees);
-  const float dx = static_cast<float>(point.x) - ruler_center_.x;
-  const float dy = static_cast<float>(point.y) - ruler_center_.y;
-  const float u = dx * c + dy * s;
-  const float v = -dx * s + dy * c;
-  return std::fabs(v) <= static_cast<float>(ruler_thickness_) * 0.5f && std::fabs(u) <= static_cast<float>(ruler_length_) * 0.5f;
+  const float v = -(static_cast<float>(point.x) - ruler_center_.x) * s + (static_cast<float>(point.y) - ruler_center_.y) * c;
+  return std::fabs(v) <= static_cast<float>(ruler_thickness_) * 0.5f;
 }
 
-void Editor::TurnRuler(float degrees) {
-  float angle = ruler_angle_ + degrees;
-  while (angle > 180.0f) angle -= 360.0f;
-  while (angle <= -180.0f) angle += 360.0f;
-  const float nearest = std::round(angle / 45.0f) * 45.0f;
-  if (std::fabs(angle - nearest) < config::kRulerSnapDegrees && std::fabs(degrees) > config::kRulerSnapDegrees * 0.5f) angle = nearest;
-  ruler_angle_ = angle;
+PointF Editor::RulerFoot(POINT point) const {
+  const float c = std::cos(ruler_angle_ * kDegrees);
+  const float s = std::sin(ruler_angle_ * kDegrees);
+  const float u = (static_cast<float>(point.x) - ruler_center_.x) * c + (static_cast<float>(point.y) - ruler_center_.y) * s;
+  return PointF{ruler_center_.x + u * c, ruler_center_.y + u * s};
+}
+
+void Editor::PivotRuler(PointF pivot, const TimeBase& now) {
+  ruler_pivot_ = pivot;
+  const float c = std::cos(ruler_angle_ * kDegrees);
+  const float s = std::sin(ruler_angle_ * kDegrees);
+  const float u = (pivot.x - ruler_center_.x) * c + (pivot.y - ruler_center_.y) * s;
+  // The readout goes on the side the ruler runs to the right, or down when it stands upright.
+  const float side = (std::fabs(c) > 0.05f ? c : s) >= 0.0f ? 1.0f : -1.0f;
+  ruler_label_at_ = u + side * config::kRulerLabelGap * scale_;
+  ruler_pivot_alpha_.To(compositor_.device(), now, 1.0f, config::kQuickFade);
+  ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
+  WantFrames();
+}
+
+void Editor::TurnRulerTo(float degrees) {
+  const float turn = (degrees - ruler_angle_) * kDegrees;
+  const float c = std::cos(turn);
+  const float s = std::sin(turn);
+  const float dx = ruler_center_.x - ruler_pivot_.x;
+  const float dy = ruler_center_.y - ruler_pivot_.y;
+  ruler_center_ = PointF{ruler_pivot_.x + dx * c - dy * s, ruler_pivot_.y + dx * s + dy * c};
+  ruler_angle_ = degrees;
+}
+
+void Editor::WheelRuler(POINT point, int delta, bool fine, const TimeBase& now) {
+  const float notches = static_cast<float>(delta) / 120.0f;
+  if (notches == 0.0f) return;
+  const int sign = notches > 0.0f ? 1 : -1;
+  const double at = NowSeconds();
+  const double gap = at - ruler_wheel_at_;
+  const bool spinning = gap < config::kRulerWheelPause && sign == ruler_wheel_sign_;
+  if (spinning) {
+    const float rate = std::fabs(notches) / static_cast<float>(std::max(gap, 0.004));
+    ruler_wheel_rate_ = ruler_wheel_rate_ == 0.0f ? rate : ruler_wheel_rate_ * 0.5f + rate * 0.5f;
+  } else {
+    ruler_wheel_rate_ = 0.0f;
+  }
+  ruler_wheel_at_ = at;
+  ruler_wheel_sign_ = sign;
+  // It turns about the place under the pointer, which holds through a spin as long as the pointer does.
+  const bool held = spinning && std::abs(point.x - ruler_wheel_point_.x) <= 2 && std::abs(point.y - ruler_wheel_point_.y) <= 2;
+  ruler_wheel_point_ = point;
+  PivotRuler(held ? ruler_pivot_ : RulerFoot(point), now);
+
+  float step = config::kRulerFineDegrees;
+  if (!fine) {
+    const float t = std::clamp((ruler_wheel_rate_ - config::kRulerWheelSlow) / (config::kRulerWheelFast - config::kRulerWheelSlow), 0.0f, 1.0f);
+    step = config::kRulerWheelDegrees + (config::kRulerWheelFastDegrees - config::kRulerWheelDegrees) * t * t;
+  }
+  const float from = ruler_goal_;
+  float goal = from - notches * step;
+  if (!fine) {
+    // It stops at the next multiple of 45 degrees on the way, and goes on from it with the next notch.
+    const float k = from / 45.0f;
+    const float on = std::round(k);
+    const bool stopped = std::fabs(k - on) < 1e-4f;
+    if (goal > from) {
+      goal = std::min(goal, (stopped ? on + 1.0f : std::ceil(k)) * 45.0f);
+    } else {
+      goal = std::max(goal, (stopped ? on - 1.0f : std::floor(k)) * 45.0f);
+    }
+  }
+  ruler_goal_ = goal;
   PlaceRuler();
+  WantFrames();
+}
+
+void Editor::LeverRuler(PointF pointer) {
+  const float dx = pointer.x - ruler_pivot_.x;
+  const float dy = pointer.y - ruler_pivot_.y;
+  if (std::hypot(dx, dy) < config::kRulerLever * scale_) {
+    ruler_lever_ = false;
+    return;
+  }
+  // It turns as far as the pointer goes round the pivot, so the farther out the finer.
+  const float direction = std::atan2(dy, dx) / kDegrees;
+  if (ruler_lever_) {
+    float turn = direction - ruler_lever_from_;
+    if (turn > 180.0f) turn -= 360.0f;
+    if (turn < -180.0f) turn += 360.0f;
+    ruler_hand_ += turn;
+    float angle = ruler_hand_;
+    const float nearest = std::round(angle / 45.0f) * 45.0f;
+    if (!shift_ && std::fabs(angle - nearest) < config::kRulerSnapDegrees) angle = nearest;
+    ruler_goal_ = angle;
+    TurnRulerTo(angle);
+    PlaceRuler();
+  }
+  ruler_lever_from_ = direction;
+  ruler_lever_ = true;
+}
+
+void Editor::StepRuler(float dt, const TimeBase& now) {
+  if (ruler_angle_ != ruler_goal_) {
+    float angle = ruler_angle_ + (ruler_goal_ - ruler_angle_) * (1.0f - std::exp(-dt / config::kRulerGlide));
+    if (std::fabs(ruler_goal_ - angle) < 0.01f) angle = ruler_goal_;
+    TurnRulerTo(angle);
+    if (angle == ruler_goal_) {
+      // At rest it is brought back within a turn, which changes nothing on screen.
+      ruler_angle_ -= std::round(ruler_angle_ / 360.0f) * 360.0f;
+      ruler_goal_ = ruler_angle_;
+    }
+    PlaceRuler();
+  }
+  if (ruler_pivot_until_ > 0.0 && now.seconds >= ruler_pivot_until_ && drag_ != Drag::kRulerTurn) {
+    ruler_pivot_until_ = 0.0;
+    ruler_pivot_alpha_.To(compositor_.device(), now, 0.0f, config::kEditorFade);
+  }
 }
 
 void Editor::OnKey(UINT key, LPARAM flags) {
@@ -2417,6 +2600,7 @@ void Editor::OnKey(UINT key, LPARAM flags) {
   const bool down = (flags & kEditorKeyDown) != 0;
   const bool control = (flags & kEditorKeyControl) != 0;
   const bool shift = (flags & kEditorKeyShift) != 0;
+  shift_ = shift;
   if (key == VK_SPACE) {
     space_ = down;
     UpdateCursor(last_point_);
@@ -2505,9 +2689,8 @@ void Editor::OnWheel(POINT screen, int delta, LPARAM flags) {
   if (drag_ != Drag::kNone && drag_ != Drag::kPanView) return;
   const TimeBase now = compositor_.Now();
   const bool shift = (flags & kEditorKeyShift) != 0;
-  if (ruler_on_ && OnRuler(point)) {
-    const float step = shift ? 1.0f : config::kRulerStepDegrees;
-    TurnRuler(delta > 0 ? -step : step);
+  if (OnRuler(point)) {
+    WheelRuler(point, delta, shift, now);
     compositor_.Commit();
     return;
   }
@@ -2802,7 +2985,7 @@ void Editor::WantFrames() {
 
 bool Editor::NeedsFrames() const {
   return vanish_frames_ > 0 || covering_frames_ > 0 || live_ != nullptr || crop_gesture_ || refit_at_ > 0.0 || sharpen_at_ > 0.0 ||
-         phase_ == Phase::kDeleting || phase_ == Phase::kLanding;
+         ruler_angle_ != ruler_goal_ || ruler_pivot_until_ > 0.0 || phase_ == Phase::kDeleting || phase_ == Phase::kLanding;
 }
 
 void Editor::OnFrame() {
@@ -2867,6 +3050,7 @@ void Editor::OnFrame() {
       RequestSharp();
     }
   }
+  StepRuler(dt, now);
   if (phase_ == Phase::kDeleting && bin_) StepDelete(dt);
   if (phase_ == Phase::kLanding && now.seconds >= arrive_at_ && thumbnail_ready_) {
     host_.EditorArrived(*this, outcome_);

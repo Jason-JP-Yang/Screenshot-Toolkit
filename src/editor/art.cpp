@@ -700,7 +700,7 @@ Image RenderRuler(int length, int thickness, float scale) {
   const float t = static_cast<float>(thickness);
   painter.Fill(config::kRulerBody, config::kRulerAlpha, [&](float u, float v) { return Box(u, v, l * 0.5f, t * 0.5f, l * 0.5f, t * 0.5f, 3.0f * scale); });
   // Marks every few pixels from both long edges, measured from the middle so that they meet the center line evenly.
-  const float step = 4.0f * scale;
+  const float step = config::kRulerTick * scale;
   const float line = std::max(0.5f * scale, 0.6f);
   painter.Fill(config::kRulerInk, 0.85f, [&](float u, float v) {
     const float from_center = u - l * 0.5f;
@@ -710,6 +710,20 @@ Image RenderRuler(int length, int thickness, float scale) {
     const float reach = (k == 0 ? 16.0f : (k == 5 ? 11.0f : 6.0f)) * scale;
     const float edge = std::min(v, t - v);
     return std::max(std::fabs(u - x) - line, edge - reach);
+  });
+  return painter.Finish();
+}
+
+Image RenderRulerPivot(float scale) {
+  const float radius = config::kRulerPivot * scale;
+  const int size = static_cast<int>(std::ceil(radius * 2.0f + 4.0f * scale));
+  Painter painter(size, size, 1.0f);
+  const float c = static_cast<float>(size) * 0.5f;
+  const float ring = std::max(0.75f * scale, 0.6f);
+  const float dot = 1.6f * scale;
+  painter.Fill(config::kRulerInk, 0.95f, [&](float u, float v) {
+    const float d = std::hypot(u - c, v - c);
+    return std::min(std::fabs(d - radius) - ring, d - dot);
   });
   return painter.Finish();
 }

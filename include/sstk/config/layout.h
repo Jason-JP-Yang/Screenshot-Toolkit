@@ -112,7 +112,12 @@ inline constexpr float kGridCell = 20.0f;
 inline constexpr int kGridColumns = 12;
 inline constexpr int kGridRows = 10;
 inline constexpr float kRulerWidth = 80.0f;
+inline constexpr float kRulerTick = 4.0f;          // Between the ruler's marks, every fifth and tenth longer.
 inline constexpr float kRulerSnap = 26.0f;  // A stroke starting this near the ruler's edge runs along it.
+inline constexpr float kRulerPivot = 6.0f;         // The radius of the ring where it turns.
+inline constexpr float kRulerLever = 24.0f;        // Turned by hand, the pointer turns nothing nearer the pivot than this.
+inline constexpr float kRulerLabelGap = 48.0f;     // Along the ruler from the pivot to the angle's readout,
+inline constexpr float kRulerLabelMargin = 40.0f;  // which stays this far within the screen.
 inline constexpr float kEditorFontSize = 13.0f;
 inline constexpr float kRulerFontSize = 15.0f;
 // A tool's opacity, printed on its barrel below 100, in a heavy cut that reads at this small size.

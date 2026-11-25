@@ -105,8 +105,16 @@ inline constexpr float kEditorEdgeInset = 12.0f;  // How near the screen's edge 
 inline constexpr float kEditorEdgeEase = 1.6f;    // Above 1, the first part of the margin widens the view gently.
 inline constexpr unsigned kEditorHeartbeatMs = 400;
 inline constexpr unsigned kEditorKeyTimeoutMs = 2000;  // Keys go back to the system once the panel has been silent this long.
-inline constexpr float kRulerStepDegrees = 5.0f;   // Per wheel notch over the ruler, and 1 with Shift.
-inline constexpr float kRulerSnapDegrees = 2.0f;   // To every 45 degrees.
+// The ruler turns about the place on it under the pointer. The wheel turns it a degree a notch at an easy pace and up to
+// twelve spun fast, stopping at every 45 degrees on the way; with Shift, a tenth of a degree and no stops. Dragged round
+// with the right button, it turns about where it was pressed and settles on every 45 degrees near enough.
+inline constexpr float kRulerWheelDegrees = 1.0f;
+inline constexpr float kRulerWheelFastDegrees = 12.0f;
+inline constexpr float kRulerWheelSlow = 6.0f;     // Notches a second, up to which a notch turns the least,
+inline constexpr float kRulerWheelFast = 30.0f;    // and from which it turns the most.
+inline constexpr double kRulerWheelPause = 0.25;   // Seconds without a notch that end a spin.
+inline constexpr float kRulerFineDegrees = 0.1f;
+inline constexpr float kRulerSnapDegrees = 2.0f;
 
 // Housekeeping.
 inline constexpr unsigned kTickIntervalMs = 40;

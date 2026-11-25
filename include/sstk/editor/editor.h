@@ -118,7 +118,7 @@ class Editor {
 
  private:
   enum class Phase { kOpening, kChoosing, kEditing, kLanding, kDeleting, kGone };
-  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kLasso, kMove, kPanView, kPanCrop, kRuler };
+  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kLasso, kMove, kPanView, kPanCrop, kRuler, kRulerTurn };
 
   struct Contact {
     float x = 0.0f;
@@ -257,7 +257,12 @@ class Editor {
   void ShowRuler(bool show, const TimeBase& now);
   void PlaceRuler();
   bool OnRuler(POINT point) const;
-  void TurnRuler(float degrees);
+  PointF RulerFoot(POINT point) const;  // The place on its middle line nearest a point.
+  void PivotRuler(PointF pivot, const TimeBase& now);
+  void TurnRulerTo(float degrees);  // About the pivot.
+  void WheelRuler(POINT point, int delta, bool fine, const TimeBase& now);
+  void LeverRuler(PointF pointer);
+  void StepRuler(float dt, const TimeBase& now);
 
   // Endings.
   void Land(EditorEnd end, const TimeBase& now);
@@ -325,6 +330,8 @@ class Editor {
   ComPtr<IDCompositionVisual> ruler_band_;
   ComPtr<IDCompositionVisual> ruler_label_;
   ComPtr<IDCompositionEffectGroup> ruler_effect_;
+  ComPtr<IDCompositionVisual> ruler_pivot_mark_;
+  ComPtr<IDCompositionEffectGroup> ruler_pivot_effect_;
   ComPtr<IDCompositionVisual> flash_;
   ComPtr<IDCompositionEffectGroup> flash_effect_;
   ComPtr<IDCompositionVisual> chrome_layer_;
@@ -345,7 +352,7 @@ class Editor {
   ComPtr<IDCompositionSurface> sharp_surface_;
 
   AnimFloat root_alpha_, body_alpha_, flash_alpha_, photo_alpha_, outside_alpha_, line_alpha_, ring_alpha_, handles_alpha_;
-  AnimFloat preview_alpha_, sharp_alpha_, ruler_alpha_;
+  AnimFloat preview_alpha_, sharp_alpha_, ruler_alpha_, ruler_pivot_alpha_;
   AnimFloat s_, x_, y_, angle_;
   AnimFloat fl_, ft_, fr_, fb_, fcx_, fcy_;
   AnimFloat il_, it_, ir_, ib_, radius_, inner_radius_;
@@ -401,7 +408,9 @@ class Editor {
   POINT last_point_{};
   bool moved_ = false;
   bool space_ = false;
+  bool shift_ = false;
   bool panning_button_ = false;
+  bool right_button_ = false;
   HCURSOR cursor_ = nullptr;
   HCURSOR brush_cursor_ = nullptr;
   int brush_cursor_size_ = 0;
@@ -441,13 +450,27 @@ class Editor {
   POINT move_delta_{};
   RECT float_bounds_{};
 
-  // The ruler, on screen.
+  // The ruler, on screen: a band without ends along the line through its center, which its marks count from and which
+  // is kept near the middle of the screen a whole number of long marks at a time.
   bool ruler_on_ = false;
   PointF ruler_center_{};
-  float ruler_angle_ = 45.0f;
+  float ruler_angle_ = 45.0f;  // Degrees clockwise, as shown.
+  float ruler_goal_ = 45.0f;   // Where the wheel sent it.
+  float ruler_hand_ = 0.0f;    // Turned by hand, the angle before it settles on a multiple of 45.
+  PointF ruler_pivot_{};       // On its middle line.
+  float ruler_label_at_ = 0.0f;  // Along the ruler from its center, where the angle is read out.
   int ruler_length_ = 0;
   int ruler_thickness_ = 0;
-  POINT ruler_grab_{};
+  int ruler_pivot_size_ = 0;
+  int ruler_tenths_ = -1;  // The angle read out, in tenths of a degree.
+  RECT ruler_label_ink_{};
+  double ruler_wheel_at_ = 0.0;
+  float ruler_wheel_rate_ = 0.0f;  // Notches a second.
+  int ruler_wheel_sign_ = 0;
+  POINT ruler_wheel_point_{};
+  bool ruler_lever_ = false;  // The pointer is far enough from the pivot to turn it,
+  float ruler_lever_from_ = 0.0f;  // and was in this direction from it, in degrees.
+  double ruler_pivot_until_ = 0.0;
 
   // Endings.
   EditorOutcome outcome_;

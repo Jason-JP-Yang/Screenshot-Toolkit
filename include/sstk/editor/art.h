@@ -48,5 +48,7 @@ Image RenderColorGrid(int columns, int rows, int cell, float scale, int chosen_c
 
 // The ruler: a translucent band with marks every few pixels, `length` long.
 Image RenderRuler(int length, int thickness, float scale);
+// The ring on the ruler's middle line where it turns.
+Image RenderRulerPivot(float scale);
 
 }  // namespace sstk
