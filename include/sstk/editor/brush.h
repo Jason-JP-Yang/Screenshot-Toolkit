@@ -14,13 +14,16 @@ struct StampTrail {
   float travelled = 0.0f;
   bool started = false;
   float speed = 0.0f;
+  float head = -1.0f;     // How much a mouse's stroke was flicked at its start, once its points tell; it starts full till then.
+  float soak = 0.0f;      // Seconds of rest the brush's ink has soaked in for, fading as it moves on.
+  bool reshaped = false;  // Stamps laid before changed, and the stroke must be drawn again.
 };
 
 // Lays the stamps for the spans its points settle so far, or for all of them once the stroke is finished. Returns the
 // index of the first new stamp.
 size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished);
 
-// Lays every stamp again from the start, as a finished stroke has them: a mouse's stroke narrows at both ends.
+// Lays every stamp again from the start, as a finished stroke has them: a mouse's stroke narrows at an end it flicked.
 void RelayStamps(Stroke& stroke);
 
 // Strides count pixels, not bytes.

@@ -507,7 +507,7 @@ void MarkupToolbar::RenderBadge() {
     point.x = size * 0.10f + (to_x - size * 0.10f) * t;
     point.y = to_y + size * 0.07f * std::sin(t * kTwoPi * 0.9f + 0.6f) * (1.0f - t * 0.6f);
     point.pressure = 0.45f + 0.4f * t;
-    point.time = t * 0.25;
+    point.time = t * 0.12;
     stroke.points.push_back(point);
   }
   StampTrail trail;

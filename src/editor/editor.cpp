@@ -2019,6 +2019,7 @@ void Editor::BeginStroke(Tool tool, const Contact& contact) {
     stroke.width = tools.WidthOf(Tool::kEraser, tools.eraser_width) * scale_;
   }
   stroke.scale = scale_;
+  stroke.zoom = view_.scale;
   stroke.mouse = contact.mouse;
   stroke.seed = Random();
   trail_ = StampTrail{};
@@ -2053,15 +2054,23 @@ void Editor::AddPoint(const Contact& contact, bool last) {
     smoothed_.y += (screen.y - smoothed_.y) * k;
   }
   const PointF plane = ToPlane(smoothed_.x, smoothed_.y);
+  double time = contact.time;
   if (!live_->points.empty()) {
-    const InkPoint& previous = live_->points.back();
+    InkPoint& previous = live_->points.back();
+    time = std::max(time, previous.time);
     if (std::hypot(plane.x - previous.x, plane.y - previous.y) < 0.3f) {
       if (!last) return;
-      live_->points.back().pressure = contact.pressure;
+      previous.pressure = contact.pressure;
+      // Lifted where it rested: the rest still counts, at the stroke's end.
+      if (time > previous.time + 1e-3) {
+        InkPoint lifted = previous;
+        lifted.time = time;
+        live_->points.push_back(lifted);
+      }
       return;
     }
   }
-  live_->points.push_back(InkPoint{plane.x, plane.y, contact.pressure, contact.tilt, contact.azimuth, contact.time});
+  live_->points.push_back(InkPoint{plane.x, plane.y, contact.pressure, contact.tilt, contact.azimuth, time});
 }
 
 void Editor::EndStroke(const Contact& contact, const TimeBase& now) {
@@ -2825,9 +2834,25 @@ void Editor::OnFrame() {
   }
 
   if (covering_frames_ > 0 && --covering_frames_ == 0) host_.EditorCovering(*this);
+  // A brush held still soaks in for as long as it rests, which a point at the same place now and then records.
+  if (live_ && drag_ == Drag::kDraw && live_->tool == Tool::kBrush && !live_->points.empty()) {
+    const InkPoint& held = live_->points.back();
+    const double at = NowSeconds();
+    if (at - held.time >= config::kBrushSoakTick) {
+      InkPoint still = held;
+      still.time = at;
+      live_->points.push_back(still);
+      live_pending_ = true;
+    }
+  }
   if (live_ && live_pending_ && canvas_) {
     const size_t first = LayStamps(*live_, trail_, false);
-    if (live_->stamps.size() > first) canvas_->Extend(*live_, first);
+    if (trail_.reshaped) {
+      trail_.reshaped = false;
+      canvas_->Restroke(*live_);
+    } else if (live_->stamps.size() > first) {
+      canvas_->Extend(*live_, first);
+    }
     live_pending_ = false;
   }
   if (crop_gesture_ && drag_ != Drag::kPanCrop && touches_.size() < 2 && now.seconds >= crop_gesture_until_) CommitCropGesture(now);

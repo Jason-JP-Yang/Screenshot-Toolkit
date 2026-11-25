@@ -74,11 +74,30 @@ inline constexpr float kBrushThirst = 0.45f;     // How dry, in bristle streaks,
 inline constexpr float kBrushDrySpeed = 650.0f;  // Device independent pixels a second where the brush starts to go dry,
 inline constexpr float kBrushDrySpan = 1800.0f;  // and over how much more speed it goes fully dry.
 inline constexpr float kBrushPool = 0.05f;       // How much more each overlapping mark adds, where the brush crosses or stops.
+// Where the brush rests, its ink soaks in: the longer it stays, the wider and farther it bleeds and the deeper its
+// middle, and moving on it leaves the soaked ink behind it for a little way.
+inline constexpr float kBrushRestSpeed = 60.0f;   // Device independent pixels a second on screen: time past what moving this fast takes is rest.
+inline constexpr float kBrushSoakTime = 0.7f;     // Seconds of rest that bring the soak most of the way.
+inline constexpr float kBrushSoakReach = 1.2f;    // Widths over which the soak fades as the brush moves on.
+inline constexpr float kBrushSoakBleed = 1.1f;    // Of the radius, how much farther a full soak bleeds.
+inline constexpr float kBrushSoakSwell = 0.25f;   // How much wider its mark.
+inline constexpr float kBrushSoakHalo = 0.30f;    // How much darker its bleed.
+inline constexpr float kBrushSoakDeep = 0.40f;    // How much deeper than the ink itself its middle goes.
+inline constexpr double kBrushSoakTick = 0.05;    // Seconds between the looks at a brush resting while it is held.
 
 // A mouse has no pressure: it presses this hard, and the ink pen and the brush thin with its speed instead.
 inline constexpr float kMousePressure = 0.62f;
 inline constexpr float kMouseThinning = 0.00045f;  // Per pixel a second.
 inline constexpr float kMouseThinnest = 0.55f;
+// A mouse's stroke narrows at an end only where it was flicked: moving fast there, without resting before it moved or
+// after it stopped. Speeds and lengths are device independent pixels on screen.
+inline constexpr float kFlickRestShort = 0.035f;  // Seconds of rest that still make a flick,
+inline constexpr float kFlickRestLong = 0.090f;   // and from which the end stays full.
+inline constexpr float kFlickSlow = 350.0f;       // A second: below this the end stays full,
+inline constexpr float kFlickFast = 1100.0f;      // and from this it narrows all the way.
+inline constexpr float kFlickStir = 1.5f;         // How far the mouse goes before it counts as moving.
+inline constexpr float kFlickReach = 16.0f;       // How much of the stroke the speed is taken over.
+inline constexpr float kTaperTip = 0.35f;         // The share of the width left at the very tip.
 
 // Each new point is moved this share of the way from the last one, which smooths the hand's tremor. 1 keeps it as is.
 inline constexpr float kSmoothingMouse = 0.55f;

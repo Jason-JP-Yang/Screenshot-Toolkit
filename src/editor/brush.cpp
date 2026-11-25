@@ -72,6 +72,40 @@ PointF CatmullRom(const InkPoint& a, const InkPoint& b, const InkPoint& c, const
   return PointF{blend(a.x, b.x, c.x, d.x), blend(a.y, b.y, c.y, d.y)};
 }
 
+// Plane pixels per device independent pixel on screen, as the hand moved.
+float Hand(const Stroke& stroke) { return std::max(stroke.scale, 0.1f) / std::max(stroke.zoom, 0.01f); }
+
+// How much an end of a mouse's stroke was flicked, from 0 to 1: moving fast there, without resting before it moved or
+// after it stopped. Below 0 while its points do not tell yet.
+float Flick(const Stroke& stroke, bool tail, bool finished) {
+  const std::vector<InkPoint>& points = stroke.points;
+  const size_t count = points.size();
+  if (count == 0) return finished ? 0.0f : -1.0f;
+  const auto at = [&](size_t i) -> const InkPoint& { return points[tail ? count - 1 - i : i]; };
+  const float hand = Hand(stroke);
+  const InkPoint& rest = at(0);
+  size_t i = 1;
+  while (i < count && std::hypot(at(i).x - rest.x, at(i).y - rest.y) < config::kFlickStir * hand) ++i;
+  if (i == count) return finished ? 0.0f : -1.0f;
+  const float rested = static_cast<float>(std::fabs(at(i).time - rest.time));
+  const float calm = 1.0f - Smoothstep(config::kFlickRestShort, config::kFlickRestLong, rested);
+  if (calm <= 0.0f) return 0.0f;
+  const float reach = config::kFlickReach * hand;
+  float path = 0.0f;
+  size_t j = i;
+  for (; j + 1 < count && path < reach; ++j) path += std::hypot(at(j + 1).x - at(j).x, at(j + 1).y - at(j).y);
+  if (path < reach && !finished) return -1.0f;
+  const double span = std::fabs(at(j).time - at(i).time);
+  const float speed = span > 1e-4 ? path / static_cast<float>(span) / hand : (path > 0.0f ? config::kFlickFast : 0.0f);
+  return calm * Smoothstep(config::kFlickSlow, config::kFlickFast, speed);
+}
+
+// The share of the width left `along` into an end, by how much it was flicked.
+float Narrowing(const Stroke& stroke, float flick, float along) {
+  const float reach = TuningOf(stroke.tool).taper * stroke.width;
+  return 1.0f - flick * (1.0f - config::kTaperTip) * (1.0f - Smoothstep(0.0f, reach, along));
+}
+
 float Share(const Stroke& stroke, const StampTrail& trail, float pressure) {
   const config::BrushTuning& tuning = TuningOf(stroke.tool);
   const float p = stroke.mouse ? config::kMousePressure : std::clamp(pressure, 0.0f, 1.0f);
@@ -134,21 +168,25 @@ Stamp MakeStamp(const Stroke& stroke, const StampTrail& trail, float x, float y,
       jitter(config::kCrayonJitter);
       break;
     case Tool::kBrush: {
-      // The brush gives up its ink as it goes, and moving fast it skips and goes dry; slow and full, it bleeds.
+      // The brush gives up its ink as it goes, and moving fast it skips and goes dry; slow and full, it bleeds. Where it
+      // rested, the ink soaked in: a wider mark, bleeding farther and darker, its middle deeper than the ink.
       const float full = std::exp(-trail.travelled / (config::kBrushLoad * stroke.width));
       const float load = config::kBrushLeast + (1.0f - config::kBrushLeast) * full;
       const float speed = trail.speed / std::max(stroke.scale, 0.1f);
-      stamp.dry = std::max(std::clamp((speed - config::kBrushDrySpeed) / config::kBrushDrySpan, 0.0f, 1.0f), (1.0f - full) * config::kBrushThirst);
+      const float soak = 1.0f - std::exp(-trail.soak / config::kBrushSoakTime);
+      stamp.dry = std::max(std::clamp((speed - config::kBrushDrySpeed) / config::kBrushDrySpan, 0.0f, 1.0f), (1.0f - full) * config::kBrushThirst) *
+                  (1.0f - soak);
       stamp.alpha = tuning.flow * load * (0.7f + 0.3f * p) * (1.0f - 0.3f * stamp.dry);
-      stamp.wet = config::kBrushBleed * full * (1.0f - stamp.dry) * (0.6f + 0.4f * p);
+      stamp.alpha += (1.0f - stamp.alpha) * soak;
+      stamp.wet = config::kBrushBleed * full * (1.0f - stamp.dry) * (0.6f + 0.4f * p) + config::kBrushSoakBleed * soak;
+      stamp.radius *= 1.0f + config::kBrushSoakSwell * soak;
+      stamp.soak = soak;
       break;
     }
     default:
       break;
   }
-  if (stroke.mouse && tuning.taper > 0.0f) {
-    stamp.radius *= 0.35f + 0.65f * Smoothstep(0.0f, tuning.taper * stroke.width, trail.travelled);
-  }
+  if (stroke.mouse && tuning.taper > 0.0f) stamp.radius *= Narrowing(stroke, std::max(trail.head, 0.0f), trail.travelled);
   return stamp;
 }
 
@@ -188,11 +226,29 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
     stroke.bounds = Union(stroke.bounds, box);
   };
 
+  // A flicked start narrows, which the first points can only tell once the mouse has moved off. Stamps laid full before
+  // then narrow now.
+  if (stroke.mouse && TuningOf(stroke.tool).taper > 0.0f && trail.head < 0.0f) {
+    trail.head = Flick(stroke, false, finished);
+    if (trail.head > 0.0f && first > 0) {
+      for (Stamp& stamp : stroke.stamps) stamp.radius *= Narrowing(stroke, trail.head, stamp.along);
+      trail.reshaped = true;
+    }
+  }
+
   if (!trail.started) {
     trail.started = true;
     const float heading = count > 1 ? std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) : 0.0f;
     emit(points[0].x, points[0].y, points[0].pressure, points[0].tilt, points[0].azimuth, heading);
   }
+
+  const bool soaks = stroke.tool == Tool::kBrush;
+  const float rest_speed = config::kBrushRestSpeed * Hand(stroke);
+  const float soak_reach = std::max(config::kBrushSoakReach * stroke.width, 0.5f);
+  const auto move_on = [&](float distance) {
+    trail.travelled += distance;
+    if (trail.soak > 0.0f) trail.soak *= std::exp(-distance / soak_reach);
+  };
 
   // A span needs the point after it to know how it bends, so the last one waits for the stroke to go on or end.
   const size_t settled = finished ? count - 1 : (count >= 3 ? count - 2 : 0);
@@ -207,6 +263,14 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
     if (dt > 1e-4) {
       const float speed = static_cast<float>(chord / dt);
       trail.speed = trail.speed == 0.0f ? speed : trail.speed * 0.6f + speed * 0.4f;
+      // The time the brush took over the span past what moving on would have, it rested where the span starts.
+      const float rest = soaks ? static_cast<float>(dt) - chord / rest_speed : 0.0f;
+      if (rest > 0.0f) {
+        trail.soak += rest;
+        if (rest >= static_cast<float>(config::kBrushSoakTick) * 0.5f) {
+          emit(b.x, b.y, b.pressure, b.tilt, b.azimuth, stroke.stamps.empty() ? 0.0f : stroke.stamps.back().heading);
+        }
+      }
     }
     const int pieces = std::max(1, static_cast<int>(std::ceil(chord / kPieceLength)));
     PointF from{b.x, b.y};
@@ -221,11 +285,11 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
         const float need = Spacing(stroke, trail, pressure) - trail.carry;
         if (along + need > length) {
           trail.carry += length - along;
-          trail.travelled += length - along;
+          move_on(length - along);
           break;
         }
         along += need;
-        trail.travelled += need;
+        move_on(need);
         trail.carry = 0.0f;
         const float f = length > 0.0f ? along / length : 0.0f;
         emit(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, pressure, b.tilt + (c.tilt - b.tilt) * t,
@@ -244,13 +308,15 @@ void RelayStamps(Stroke& stroke) {
   LayStamps(stroke, trail, true);
   const config::BrushTuning& tuning = TuningOf(stroke.tool);
   if (!stroke.mouse || tuning.taper <= 0.0f || stroke.stamps.size() < 3) return;
+  const float flick = Flick(stroke, true, true);
+  if (flick <= 0.0f) return;
   const float reach = tuning.taper * stroke.width;
   float from_end = 0.0f;
   for (size_t i = stroke.stamps.size(); i-- > 0;) {
     Stamp& stamp = stroke.stamps[i];
     if (i + 1 < stroke.stamps.size()) from_end += std::hypot(stroke.stamps[i + 1].x - stamp.x, stroke.stamps[i + 1].y - stamp.y);
     if (from_end >= reach) break;
-    stamp.radius *= 0.35f + 0.65f * Smoothstep(0.0f, reach, from_end);
+    stamp.radius *= Narrowing(stroke, flick, from_end);
   }
 }
 
@@ -260,6 +326,8 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
   const float unit = std::max(stroke.scale, 0.1f);
   const float g = std::max(tuning.grain * stroke.scale, 0.5f);
   const uint32_t paper = 0x9E3779B9u * (static_cast<uint32_t>(stroke.tool) + 1u);
+  // The brush's coverage goes past 1 where soaked ink runs deeper than the ink itself.
+  const bool brush = stroke.tool == Tool::kBrush;
   last = std::min(last, stroke.stamps.size());
   for (size_t i = first; i < last; ++i) {
     const Stamp& stamp = stroke.stamps[i];
@@ -287,6 +355,7 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
         const float along = stamp.along + dx * hc + dy * hs;
         const float across = dy * hc - dx * hs;
         float cover = 0.0f;
+        float deep = 0.0f;
         switch (stroke.tool) {
           case Tool::kPen:
             cover = std::clamp(0.5f - Ellipse(u, v, stamp.radius, stamp.aspect), 0.0f, 1.0f);
@@ -335,10 +404,11 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
             float bleed = 0.0f;
             if (stamp.wet > 0.0f) {
               const float spread = t - (fiber - 0.5f) * 0.7f * stamp.wet;
-              bleed = config::kBrushBleedInk * (1.0f - Smoothstep(0.85f, 1.0f + stamp.wet, spread));
+              bleed = config::kBrushBleedInk * (1.0f + config::kBrushSoakHalo * stamp.soak) * (1.0f - Smoothstep(0.85f, 1.0f + stamp.wet, spread));
             }
             cover = std::max(core, bleed);
             if (cover > 0.0f) cover *= 1.0f - tuning.grain_bite * (1.0f - Grain(px, py, g, paper));
+            if (stamp.soak > 0.0f) deep = stamp.soak * (1.0f - Smoothstep(0.15f * edge, 0.8f * edge, t));
             break;
           }
           default:
@@ -348,7 +418,11 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
         cover *= stamp.alpha;
         if (cover <= 0.0f) continue;
         float& m = row[x];
-        m = std::max(m, cover) + layer * cover * (1.0f - m);
+        if (brush) {
+          m = std::max(m, cover + deep) + layer * cover * std::max(1.0f - m, 0.0f);
+        } else {
+          m = std::max(m, cover) + layer * cover * (1.0f - m);
+        }
       }
     }
   }
@@ -358,6 +432,7 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
                  ptrdiff_t base_stride, int width, int height) {
   const bool erase = stroke.tool == Tool::kEraser;
   const bool multiply = Multiplies(stroke.tool);
+  const bool deepens = stroke.tool == Tool::kBrush;
   const float opacity = std::clamp(stroke.opacity, 0.0f, 1.0f);
   const float color[3] = {static_cast<float>(stroke.color & 0xFF), static_cast<float>((stroke.color >> 8) & 0xFF),
                           static_cast<float>((stroke.color >> 16) & 0xFF)};
@@ -374,9 +449,11 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
         const uint32_t back = under[x];
         for (int c = 0; c < 3; ++c) channel[c] += (static_cast<float>((back >> (c * 8)) & 0xFF) - channel[c]) * std::min(a, 1.0f);
       } else {
+        const float shade = deepens && a > 1.0f ? 1.0f - config::kBrushSoakDeep * std::min(a - 1.0f, 1.0f) : 1.0f;
         a = std::min(a, 1.0f) * opacity;
         for (int c = 0; c < 3; ++c) {
-          const float target = multiply ? channel[c] * color[c] / 255.0f : color[c];
+          const float ink = color[c] * shade;
+          const float target = multiply ? channel[c] * ink / 255.0f : ink;
           channel[c] += (target - channel[c]) * a;
         }
       }
@@ -388,6 +465,7 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
 void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint32_t* pixels, ptrdiff_t stride, int width, int height) {
   if (stroke.tool == Tool::kEraser) return;
   const float opacity = std::clamp(stroke.opacity, 0.0f, 1.0f) * (Multiplies(stroke.tool) ? 0.85f : 1.0f);
+  const bool deepens = stroke.tool == Tool::kBrush;
   const float color[3] = {static_cast<float>(stroke.color & 0xFF), static_cast<float>((stroke.color >> 8) & 0xFF),
                           static_cast<float>((stroke.color >> 16) & 0xFF)};
   for (int y = 0; y < height; ++y) {
@@ -396,10 +474,11 @@ void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
     for (int x = 0; x < width; ++x) {
       const float a = std::min(coverage[x], 1.0f) * opacity;
       if (a <= kLeast) continue;
+      const float shade = deepens && coverage[x] > 1.0f ? 1.0f - config::kBrushSoakDeep * std::min(coverage[x] - 1.0f, 1.0f) : 1.0f;
       const uint32_t pixel = row[x];
       float out[4];
       for (int c = 0; c < 4; ++c) out[c] = static_cast<float>((pixel >> (c * 8)) & 0xFF) * (1.0f - a);
-      for (int c = 0; c < 3; ++c) out[c] += color[c] * a;
+      for (int c = 0; c < 3; ++c) out[c] += color[c] * shade * a;
       out[3] += 255.0f * a;
       row[x] = static_cast<uint32_t>(ToByte(out[3])) << 24 | static_cast<uint32_t>(ToByte(out[2])) << 16 | static_cast<uint32_t>(ToByte(out[1])) << 8 |
                ToByte(out[0]);

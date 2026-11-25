@@ -41,6 +41,7 @@ struct Stamp {
   float along;    // How far along the stroke it lies, which lines up streaks from one mark to the next.
   float wet;      // How far wet ink bleeds past the mark, as a share of its radius.
   float dry;      // How much a fast brush breaks into bristle streaks.
+  float soak;     // How much ink a resting brush soaked in here, from 0 to 1.
   uint32_t grain_seed;  // Varies the marks of one stroke from each other.
 };
 
@@ -50,6 +51,7 @@ struct Stroke {
   float opacity = 1.0f;
   float width = 1.0f;      // Plane pixels.
   float scale = 1.0f;      // Plane pixels per device independent pixel, which sizes the paper's grain.
+  float zoom = 1.0f;       // Screen pixels per plane pixel as it was drawn, which tells how fast the hand moved.
   bool mouse = false;      // Drawn with a mouse, which has no pressure.
   uint32_t seed = 0;
   std::vector<InkPoint> points;
