@@ -77,7 +77,8 @@ inline constexpr float kBrushPool = 0.05f;       // How much more each overlappi
 // Where the brush rests, its ink soaks in: the longer it stays, the wider and farther it bleeds and the deeper its
 // middle, and moving on it leaves the soaked ink behind it for a little way.
 inline constexpr float kBrushRestSpeed = 60.0f;   // Device independent pixels a second on screen: time past what moving this fast takes is rest.
-inline constexpr float kBrushSoakTime = 0.7f;     // Seconds of rest that bring the soak most of the way.
+inline constexpr float kBrushSoakDelay = 0.30f;   // Seconds of rest before any soaks in, so a brush set down and moved on shows none,
+inline constexpr float kBrushSoakTime = 0.7f;     // and past them, the seconds that bring the soak most of the way.
 inline constexpr float kBrushSoakReach = 1.2f;    // Widths over which the soak fades as the brush moves on.
 inline constexpr float kBrushSoakBleed = 1.1f;    // Of the radius, how much farther a full soak bleeds.
 inline constexpr float kBrushSoakSwell = 0.25f;   // How much wider its mark.
@@ -89,6 +90,9 @@ inline constexpr double kBrushSoakTick = 0.05;    // Seconds between the looks a
 inline constexpr float kMousePressure = 0.62f;
 inline constexpr float kMouseThinning = 0.00045f;  // Per pixel a second.
 inline constexpr float kMouseThinnest = 0.55f;
+// A mouse reports at least this often while it moves, so a longer span between its points held a rest, which says
+// nothing of its speed.
+inline constexpr double kMouseStep = 0.02;
 // A mouse's stroke narrows at an end only where it was flicked: moving fast there, without resting before it moved or
 // after it stopped. Speeds and lengths are device independent pixels on screen.
 inline constexpr float kFlickRestShort = 0.035f;  // Seconds of rest that still make a flick,

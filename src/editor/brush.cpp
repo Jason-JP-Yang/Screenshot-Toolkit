@@ -106,11 +106,14 @@ float Narrowing(const Stroke& stroke, float flick, float along) {
   return 1.0f - flick * (1.0f - config::kTaperTip) * (1.0f - Smoothstep(0.0f, reach, along));
 }
 
+// A mouse has no pressure, so the ink pen and the brush thin with its speed instead.
+bool ThinsWithSpeed(const Stroke& stroke) { return stroke.mouse && (stroke.tool == Tool::kPen || stroke.tool == Tool::kBrush); }
+
 float Share(const Stroke& stroke, const StampTrail& trail, float pressure) {
   const config::BrushTuning& tuning = TuningOf(stroke.tool);
   const float p = stroke.mouse ? config::kMousePressure : std::clamp(pressure, 0.0f, 1.0f);
   float share = tuning.pressure_floor + (1.0f - tuning.pressure_floor) * std::pow(p, 0.8f);
-  if (stroke.mouse && (stroke.tool == Tool::kPen || stroke.tool == Tool::kBrush)) {
+  if (ThinsWithSpeed(stroke)) {
     share *= std::clamp(1.0f - trail.speed * config::kMouseThinning, config::kMouseThinnest, 1.0f);
   }
   return share;
@@ -173,7 +176,7 @@ Stamp MakeStamp(const Stroke& stroke, const StampTrail& trail, float x, float y,
       const float full = std::exp(-trail.travelled / (config::kBrushLoad * stroke.width));
       const float load = config::kBrushLeast + (1.0f - config::kBrushLeast) * full;
       const float speed = trail.speed / std::max(stroke.scale, 0.1f);
-      const float soak = 1.0f - std::exp(-trail.soak / config::kBrushSoakTime);
+      const float soak = 1.0f - std::exp(-std::max(trail.soak - config::kBrushSoakDelay, 0.0f) / config::kBrushSoakTime);
       stamp.dry = std::max(std::clamp((speed - config::kBrushDrySpeed) / config::kBrushDrySpan, 0.0f, 1.0f), (1.0f - full) * config::kBrushThirst) *
                   (1.0f - soak);
       stamp.alpha = tuning.flow * load * (0.7f + 0.3f * p) * (1.0f - 0.3f * stamp.dry);
@@ -236,11 +239,13 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
     }
   }
 
-  if (!trail.started) {
+  // Where speed sets the width, the first mark waits for the mouse to move, so that the stroke starts as wide as it goes.
+  const bool thins = ThinsWithSpeed(stroke);
+  const auto start = [&](float heading) {
     trail.started = true;
-    const float heading = count > 1 ? std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) : 0.0f;
     emit(points[0].x, points[0].y, points[0].pressure, points[0].tilt, points[0].azimuth, heading);
-  }
+  };
+  if (!trail.started && !thins) start(count > 1 ? std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) : 0.0f);
 
   const bool soaks = stroke.tool == Tool::kBrush;
   const float rest_speed = config::kBrushRestSpeed * Hand(stroke);
@@ -261,17 +266,21 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
     const float chord = std::hypot(c.x - b.x, c.y - b.y);
     const double dt = c.time - b.time;
     if (dt > 1e-4) {
-      const float speed = static_cast<float>(chord / dt);
-      trail.speed = trail.speed == 0.0f ? speed : trail.speed * 0.6f + speed * 0.4f;
+      // A span without movement tells nothing of the speed, nor does a mouse's rest within one.
+      if (chord > 0.0f) {
+        const float speed = static_cast<float>(chord / (stroke.mouse ? std::min(dt, config::kMouseStep) : dt));
+        trail.speed = trail.speed == 0.0f ? speed : trail.speed * 0.6f + speed * 0.4f;
+      }
       // The time the brush took over the span past what moving on would have, it rested where the span starts.
       const float rest = soaks ? static_cast<float>(dt) - chord / rest_speed : 0.0f;
       if (rest > 0.0f) {
         trail.soak += rest;
-        if (rest >= static_cast<float>(config::kBrushSoakTick) * 0.5f) {
+        if (rest >= static_cast<float>(config::kBrushSoakTick) * 0.5f && trail.soak > config::kBrushSoakDelay) {
           emit(b.x, b.y, b.pressure, b.tilt, b.azimuth, stroke.stamps.empty() ? 0.0f : stroke.stamps.back().heading);
         }
       }
     }
+    if (!trail.started && chord > 0.0f) start(std::atan2(c.y - b.y, c.x - b.x));
     const int pieces = std::max(1, static_cast<int>(std::ceil(chord / kPieceLength)));
     PointF from{b.x, b.y};
     for (int i = 1; i <= pieces; ++i) {
@@ -298,6 +307,8 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
       from = to;
     }
   }
+  // A stroke that never moved is a dot.
+  if (!trail.started && finished) start(0.0f);
   return first;
 }
 
