@@ -263,6 +263,10 @@ void Editor::BuildVisuals() {
   inside_plane_->AddVisual(inside_float_.Get(), FALSE, nullptr);
   outside_plane_->AddVisual(outside_ink_.Get(), FALSE, nullptr);
   outside_plane_->AddVisual(outside_float_.Get(), FALSE, nullptr);
+  // The picture past the crop is darkened by one layer over it and its markup, so that it stays even wherever markup
+  // lies, rather than faded out over the body, which washed it out.
+  outside_scrim_ = compositor_.CreateSolidVisual(static_cast<uint32_t>(std::lround(palette.outside_scrim * 255.0f)) << 24, 0.0f, 0.0f);
+  outside_plane_->AddVisual(outside_scrim_.Get(), FALSE, nullptr);
 
   // The crop frame's handles sit just outside it, so that they never hide what is kept.
   handles_ = compositor_.CreateVisual();
@@ -510,6 +514,11 @@ bool Editor::LoadSource(int index) {
 }
 
 void Editor::ShowSource(int index, const TimeBase& now, bool fade) {
+  if (index >= 0 && index < static_cast<int>(sources_.size())) {
+    const RECT& rect = sources_[static_cast<size_t>(index)].rect;
+    outside_scrim_->SetTransform(D2D_MATRIX_3X2_F{static_cast<float>(rect.right - rect.left), 0.0f, 0.0f, static_cast<float>(rect.bottom - rect.top),
+                                                  static_cast<float>(rect.left), static_cast<float>(rect.top)});
+  }
   for (size_t i = 0; i < sources_.size(); ++i) {
     Source& source = sources_[i];
     if (!source.surface) continue;
@@ -653,7 +662,7 @@ void Editor::Open(EditorRequest request) {
     radius_.To(dc, now, 0.0f, config::kEditorOpen);
     ring_alpha_.To(dc, now, 0.0f, config::kEditorFade, 0.05);
     body_alpha_.To(dc, now, 1.0f, config::kEditorFade);
-    outside_alpha_.To(dc, now, palette.outside_alpha, config::kEditorFade, config::kEditorOutsideDelay);
+    outside_alpha_.To(dc, now, 1.0f, config::kEditorFade, config::kEditorOutsideDelay);
     line_alpha_.To(dc, now, 1.0f, config::kEditorFade, config::kEditorChromeDelay);
     handles_alpha_.To(dc, now, 1.0f, config::kEditorFade, config::kEditorChromeDelay);
     chrome_->Show(true, now, config::kEditorChromeDelay);
@@ -1097,7 +1106,7 @@ void Editor::EnterEditing(int option, const RECT& crop, const TimeBase& now) {
   choose_hover_ = -1;
   const EditorView fit = Fit(doc_.crop, doc_.turns, Area());
   ApplyView(fit, FrameOf(fit, doc_.crop, doc_.turns), &config::kEditorView, now);
-  outside_alpha_.To(dc, now, palette_->outside_alpha, config::kEditorFade);
+  outside_alpha_.To(dc, now, 1.0f, config::kEditorFade);
   line_alpha_.To(dc, now, 1.0f, config::kEditorFade);
   handles_alpha_.To(dc, now, 1.0f, config::kEditorFade, 0.08);
   chrome_->Show(true, now, 0.04);
@@ -1136,7 +1145,7 @@ void Editor::PreviewChoice(POINT point, const TimeBase& now) {
   if (over >= 0) {
     const RectF frame = FrameOf(view_, options_[static_cast<size_t>(over)].crop, doc_.turns);
     ApplyView(view, frame, &config::kEditorZoom, now);
-    outside_alpha_.To(dc, now, palette_->outside_alpha, config::kQuickFade);
+    outside_alpha_.To(dc, now, 1.0f, config::kQuickFade);
     line_alpha_.To(dc, now, 1.0f, config::kQuickFade);
   } else {
     ApplyView(view, PictureOnScreen(), &config::kEditorZoom, now);
@@ -1521,7 +1530,7 @@ void Editor::Move(const Contact* contacts, size_t count) {
         const float fx = static_cast<float>(choose_from_.x);
         const float fy = static_cast<float>(choose_from_.y);
         ApplyView(view_, RectF{std::min(fx, x), std::min(fy, y), std::max(fx, x), std::max(fy, y)}, nullptr, now);
-        outside_alpha_.To(compositor_.device(), now, palette_->outside_alpha, config::kQuickFade);
+        outside_alpha_.To(compositor_.device(), now, 1.0f, config::kQuickFade);
         line_alpha_.To(compositor_.device(), now, 1.0f, config::kQuickFade);
         choose_hover_ = -2;
       }
@@ -2738,7 +2747,7 @@ void Editor::OnKey(UINT key, LPARAM flags) {
           phase_ = Phase::kEditing;
           ApplyDocument(back, now);
           Refit(config::kEditorView, now);
-          outside_alpha_.To(compositor_.device(), now, palette_->outside_alpha, config::kEditorFade);
+          outside_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
           line_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
           handles_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
           toolbar_->Show(now, 0.0);

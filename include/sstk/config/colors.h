@@ -113,7 +113,7 @@ inline constexpr SetupPalette kSetupLight{
 // The editing panel, in each Windows app theme.
 struct EditorPalette {
   uint32_t body;          // Behind the picture.
-  float outside_alpha;    // The picture past the crop, over the body.
+  float outside_scrim;    // Black over the picture past the crop, which darkens it rather than fading it out.
   uint32_t control;       // Round buttons and clusters.
   uint32_t control_ink;
   float disabled_alpha;   // Of the ink on a control with nothing to do.
@@ -138,7 +138,7 @@ struct EditorPalette {
 };
 
 inline constexpr EditorPalette kEditorDark{
-    0x0E0F11, 0.30f,
+    0x0E0F11, 0.66f,
     0x232428, 0xF3F2EF, 0.30f, 0xFFFFFF, 0.08f,
     0xF3F2EF, 0x16171A,
     0xF3F2EF, 0x000000, 0.40f,
@@ -150,7 +150,7 @@ inline constexpr EditorPalette kEditorDark{
 };
 
 inline constexpr EditorPalette kEditorLight{
-    0xF3F2EF, 0.36f,
+    0xF3F2EF, 0.50f,
     0xE4E3DF, 0x16171A, 0.30f, 0x000000, 0.06f,
     0x16171A, 0xF3F2EF,
     0x16171A, 0xFFFFFF, 0.60f,

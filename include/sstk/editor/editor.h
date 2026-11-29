@@ -312,6 +312,7 @@ class Editor {
   ComPtr<IDCompositionEffectGroup> outside_effect_;
   ComPtr<IDCompositionVisual> outside_view_;
   ComPtr<IDCompositionVisual> outside_plane_;
+  ComPtr<IDCompositionVisual> outside_scrim_;
   ComPtr<IDCompositionVisual> frame_holder_;
   ComPtr<IDCompositionRectangleClip> frame_clip_;
   ComPtr<IDCompositionEffectGroup> line_effect_;
