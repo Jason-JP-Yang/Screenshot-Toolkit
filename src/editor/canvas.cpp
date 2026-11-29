@@ -27,6 +27,33 @@ bool Empty(const RECT& rect) { return rect.right <= rect.left || rect.bottom <= 
 
 }  // namespace
 
+float InkCanvas::Tone(float x, float y, float reach) const {
+  const int ox = static_cast<int>(origin_.x);
+  const int oy = static_cast<int>(origin_.y);
+  const int left = std::max(static_cast<int>(std::floor(x - reach)) - ox, 0);
+  const int top = std::max(static_cast<int>(std::floor(y - reach)) - oy, 0);
+  const int right = std::min(static_cast<int>(std::ceil(x + reach)) - ox, width());
+  const int bottom = std::min(static_cast<int>(std::ceil(y + reach)) - oy, height());
+  if (left >= right || top >= bottom) return 1.0f;
+  const int step = std::max(1, static_cast<int>(reach / 24.0f));
+  int counts[256] = {};
+  int total = 0;
+  for (int row = top; row < bottom; row += step) {
+    const uint32_t* line = RowOf(*base_, row);
+    for (int column = left; column < right; column += step) {
+      const uint32_t pixel = line[column];
+      ++counts[(54u * ((pixel >> 16) & 0xFF) + 183u * ((pixel >> 8) & 0xFF) + 19u * (pixel & 0xFF)) >> 8];
+      ++total;
+    }
+  }
+  int seen = 0;
+  for (int level = 0; level < 256; ++level) {
+    seen += counts[level];
+    if (seen * 2 >= total) return static_cast<float>(level) / 255.0f;
+  }
+  return 1.0f;
+}
+
 uint32_t CanvasSnapshot::At(int x, int y) const {
   x = std::clamp(x, 0, width() - 1);
   y = std::clamp(y, 0, height() - 1);

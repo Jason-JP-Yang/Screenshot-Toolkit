@@ -43,6 +43,10 @@ class InkCanvas {
   RECT plane() const { return RECT{origin_.x, origin_.y, origin_.x + width(), origin_.y + height()}; }
   const std::shared_ptr<const Image>& base() const { return base_; }
 
+  // How light the picture as taken mostly is within `reach` of a plane point, from 0 to 1: the middle of its lightness,
+  // which is the ground behind any text or lines there.
+  float Tone(float x, float y, float reach) const;
+
   // Every tile under `area`, plane pixels, made again from the strokes.
   void Redraw(const StrokeList& strokes, const RECT& area);
 

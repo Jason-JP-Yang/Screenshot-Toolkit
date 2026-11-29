@@ -2165,6 +2165,7 @@ void Editor::BeginStroke(Tool tool, const Contact& contact) {
   canvas_->Begin();
   smoothed_ = SnapToRuler(contact.x, contact.y);
   const PointF plane = ToPlane(smoothed_.x, smoothed_.y);
+  if (IsInk(tool)) stroke.tone = canvas_->Tone(plane.x, plane.y, std::max(stroke.width * 2.0f, 16.0f * scale_));
   stroke.points.push_back(InkPoint{plane.x, plane.y, contact.pressure, contact.tilt, contact.azimuth, contact.time});
   drag_ = Drag::kDraw;
   live_pending_ = true;

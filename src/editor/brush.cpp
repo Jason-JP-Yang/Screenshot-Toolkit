@@ -1,6 +1,7 @@
 #include "sstk/editor/brush.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace sstk {
@@ -211,6 +212,40 @@ float Chisel(float u, float v, float radius, float aspect) {
 }
 
 uint8_t ToByte(float value) { return static_cast<uint8_t>(std::clamp(value + 0.5f, 0.0f, 255.0f)); }
+
+// How light the picture is under a stroke, from 0 dark to 1 light, as its ink treats it.
+float LightOf(const Stroke& stroke) { return Smoothstep(config::kInkDarkTone, config::kInkLightTone, stroke.tone); }
+
+// sRGB to light and back, for mixing translucent ink as light mixes.
+float ToLight(float value) {
+  static const auto table = [] {
+    std::array<float, 256> t{};
+    for (int i = 0; i < 256; ++i) {
+      const float v = static_cast<float>(i) / 255.0f;
+      t[static_cast<size_t>(i)] = v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    }
+    return t;
+  }();
+  return table[static_cast<size_t>(std::clamp(value + 0.5f, 0.0f, 255.0f))];
+}
+
+float FromLight(float light) {
+  constexpr int kSteps = 4096;
+  static const auto table = [] {
+    std::array<float, kSteps + 1> t{};
+    for (int i = 0; i <= kSteps; ++i) {
+      const float v = static_cast<float>(i) / kSteps;
+      t[static_cast<size_t>(i)] = 255.0f * (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f);
+    }
+    return t;
+  }();
+  return table[static_cast<size_t>(std::clamp(light, 0.0f, 1.0f) * kSteps + 0.5f)];
+}
+
+float Mixed(float base, float ink, float share) {
+  const float from = ToLight(base);
+  return FromLight(from + (ToLight(ink) - from) * share);
+}
 
 }  // namespace
 
@@ -445,6 +480,9 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
   const bool multiply = Multiplies(stroke.tool);
   const bool deepens = stroke.tool == Tool::kBrush;
   const float opacity = std::clamp(stroke.opacity, 0.0f, 1.0f);
+  const float light = LightOf(stroke);
+  // Translucent ink over a dark picture mixes as light does; over a light one, as before.
+  const bool as_light = !multiply && opacity < 1.0f && light < 1.0f;
   const float color[3] = {static_cast<float>(stroke.color & 0xFF), static_cast<float>((stroke.color >> 8) & 0xFF),
                           static_cast<float>((stroke.color >> 16) & 0xFF)};
   for (int y = 0; y < height; ++y) {
@@ -452,7 +490,7 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
     uint32_t* row = pixels + y * stride;
     const uint32_t* under = base + y * base_stride;
     for (int x = 0; x < width; ++x) {
-      float a = coverage[x];
+      const float a = coverage[x];
       if (a <= kLeast) continue;
       const uint32_t pixel = row[x];
       float channel[3] = {static_cast<float>(pixel & 0xFF), static_cast<float>((pixel >> 8) & 0xFF), static_cast<float>((pixel >> 16) & 0xFF)};
@@ -460,12 +498,22 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
         const uint32_t back = under[x];
         for (int c = 0; c < 3; ++c) channel[c] += (static_cast<float>((back >> (c * 8)) & 0xFF) - channel[c]) * std::min(a, 1.0f);
       } else {
-        const float shade = deepens && a > 1.0f ? 1.0f - config::kBrushSoakDeep * std::min(a - 1.0f, 1.0f) : 1.0f;
-        a = std::min(a, 1.0f) * opacity;
+        const float shade = deepens && a > 1.0f ? 1.0f - config::kBrushSoakDeep * light * std::min(a - 1.0f, 1.0f) : 1.0f;
+        const float cover = std::min(a, 1.0f);
         for (int c = 0; c < 3; ++c) {
           const float ink = color[c] * shade;
-          const float target = multiply ? channel[c] * ink / 255.0f : ink;
-          channel[c] += (target - channel[c]) * a;
+          const float b = channel[c];
+          // The ink as it would lie over the whole picture there, then laid in by the mark's coverage.
+          float over;
+          if (multiply) {
+            const float glow = 255.0f - (255.0f - b) * (255.0f - ink * config::kHighlighterGlow) / 255.0f;
+            const float mark = glow + (b * ink / 255.0f - glow) * light;
+            over = b + (mark - b) * opacity;
+          } else {
+            over = b + (ink - b) * opacity;
+            if (as_light) over += (Mixed(b, ink, opacity) - over) * (1.0f - light);
+          }
+          channel[c] = b + (over - b) * cover;
         }
       }
       row[x] = 0xFF000000u | static_cast<uint32_t>(ToByte(channel[2])) << 16 | static_cast<uint32_t>(ToByte(channel[1])) << 8 | ToByte(channel[0]);
@@ -475,8 +523,11 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
 
 void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint32_t* pixels, ptrdiff_t stride, int width, int height) {
   if (stroke.tool == Tool::kEraser) return;
-  const float opacity = std::clamp(stroke.opacity, 0.0f, 1.0f) * (Multiplies(stroke.tool) ? 0.85f : 1.0f);
-  const bool deepens = stroke.tool == Tool::kBrush;
+  // On nothing, the highlighter shows as it does over a light picture, or over a dark one as its glow.
+  const float light = LightOf(stroke);
+  const float opacity = std::clamp(stroke.opacity, 0.0f, 1.0f) *
+                        (Multiplies(stroke.tool) ? config::kHighlighterGlow + (0.85f - config::kHighlighterGlow) * light : 1.0f);
+  const bool deepens = stroke.tool == Tool::kBrush && light > 0.0f;
   const float color[3] = {static_cast<float>(stroke.color & 0xFF), static_cast<float>((stroke.color >> 8) & 0xFF),
                           static_cast<float>((stroke.color >> 16) & 0xFF)};
   for (int y = 0; y < height; ++y) {
@@ -485,7 +536,7 @@ void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
     for (int x = 0; x < width; ++x) {
       const float a = std::min(coverage[x], 1.0f) * opacity;
       if (a <= kLeast) continue;
-      const float shade = deepens && coverage[x] > 1.0f ? 1.0f - config::kBrushSoakDeep * std::min(coverage[x] - 1.0f, 1.0f) : 1.0f;
+      const float shade = deepens && coverage[x] > 1.0f ? 1.0f - config::kBrushSoakDeep * light * std::min(coverage[x] - 1.0f, 1.0f) : 1.0f;
       const uint32_t pixel = row[x];
       float out[4];
       for (int c = 0; c < 4; ++c) out[c] = static_cast<float>((pixel >> (c * 8)) & 0xFF) * (1.0f - a);

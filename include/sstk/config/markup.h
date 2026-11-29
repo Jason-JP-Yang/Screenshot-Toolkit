@@ -103,6 +103,13 @@ inline constexpr float kFlickStir = 1.5f;         // How far the mouse goes befo
 inline constexpr float kFlickReach = 16.0f;       // How much of the stroke the speed is taken over.
 inline constexpr float kTaperTip = 0.35f;         // The share of the width left at the very tip.
 
+// Ink looks at the picture where a stroke begins. Over a dark one, translucent ink mixes as light does, keeping its
+// color bright rather than muddy; the highlighter lifts the dark toward its color rather than darkening it, leaving
+// light text light; and a soaked brush goes denser rather than darker.
+inline constexpr float kInkDarkTone = 0.30f;      // The picture's middle lightness, from 0 to 1, up to which it counts as dark,
+inline constexpr float kInkLightTone = 0.55f;     // and from which as light.
+inline constexpr float kHighlighterGlow = 0.60f;  // Over a dark picture, how much of its color the highlighter brings.
+
 // Each new point is moved this share of the way from the last one, which smooths the hand's tremor. 1 keeps it as is.
 inline constexpr float kSmoothingMouse = 0.55f;
 inline constexpr float kSmoothingPen = 0.82f;
