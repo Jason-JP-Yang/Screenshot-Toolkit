@@ -454,9 +454,11 @@ class Editor {
   // The ruler, on screen: a band without ends along the line through its center, which its marks count from and which
   // is kept near the middle of the screen a whole number of long marks at a time.
   bool ruler_on_ = false;
+  bool ruler_stowed_ = true;   // Put away into the toolbar, or never out: it comes out level across the middle.
+  bool ruler_over_toolbar_ = false;  // Dragged over the toolbar, where letting go puts it away.
   PointF ruler_center_{};
-  float ruler_angle_ = 45.0f;  // Degrees clockwise, as shown.
-  float ruler_goal_ = 45.0f;   // Where the wheel sent it.
+  float ruler_angle_ = 0.0f;   // Degrees clockwise, as shown.
+  float ruler_goal_ = 0.0f;    // Where the wheel sent it.
   float ruler_hand_ = 0.0f;    // Turned by hand, the angle before it settles on a multiple of 45.
   float ruler_spin_ = 0.0f;    // Turned by the wheel, the notches' sum before it is rounded.
   PointF ruler_pivot_{};       // On its middle line.

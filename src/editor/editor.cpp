@@ -1552,6 +1552,10 @@ void Editor::Move(const Contact* contacts, size_t count) {
       ruler_pivot_.x += dx;
       ruler_pivot_.y += dy;
       PlaceRuler();
+      if (const bool over = toolbar_->Contains(point); over != ruler_over_toolbar_) {
+        ruler_over_toolbar_ = over;
+        ruler_alpha_.To(compositor_.device(), now, over ? config::kRulerStowAlpha : 1.0f, config::kQuickFade);
+      }
       break;
     case Drag::kRulerTurn:
       LeverRuler(PointF{latest.x, latest.y});
@@ -1618,6 +1622,15 @@ void Editor::Release(const Contact& contact) {
     case Drag::kRulerTurn:
       SettleRuler(now);
       break;
+    case Drag::kRuler:
+      // Let go over the toolbar, it is put away as its button would.
+      if (ruler_over_toolbar_) {
+        ruler_over_toolbar_ = false;
+        ruler_stowed_ = true;
+        toolbar_->SetRuler(false, now);
+        ShowRuler(false, now);
+      }
+      break;
     default:
       break;
   }
@@ -1677,6 +1690,12 @@ void Editor::EndDrag(const TimeBase& now) {
       break;
     case Drag::kRulerTurn:
       SettleRuler(now);
+      break;
+    case Drag::kRuler:
+      if (ruler_over_toolbar_) {
+        ruler_over_toolbar_ = false;
+        ruler_alpha_.To(compositor_.device(), now, ruler_on_ ? 1.0f : 0.0f, config::kQuickFade);
+      }
       break;
     default:
       break;
@@ -2401,9 +2420,15 @@ void Editor::ShowRuler(bool show, const TimeBase& now) {
     const Image pivot = RenderRulerPivot(scale_);
     ruler_pivot_size_ = pivot.width();
     ruler_pivot_mark_->SetContent(compositor_.CreateSurface(pivot, false).Get());
+  }
+  if (show && ruler_stowed_) {
+    ruler_stowed_ = false;
     const RectF area = Area();
     ruler_center_ = PointF{(area.left + area.right) * 0.5f, (area.top + area.bottom) * 0.5f};
     ruler_pivot_ = ruler_center_;
+    ruler_angle_ = 0.0f;
+    ruler_goal_ = 0.0f;
+    ruler_label_at_ = 0.0f;
   }
   if (ruler_angle_ != ruler_goal_) TurnRulerTo(ruler_goal_);
   ruler_pivot_until_ = 0.0;
