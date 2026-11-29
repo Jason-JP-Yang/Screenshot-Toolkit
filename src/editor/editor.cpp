@@ -1616,7 +1616,7 @@ void Editor::Release(const Contact& contact) {
       CommitCropGesture(now);
       break;
     case Drag::kRulerTurn:
-      ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
+      SettleRuler(now);
       break;
     default:
       break;
@@ -1676,8 +1676,7 @@ void Editor::EndDrag(const TimeBase& now) {
       CommitCropGesture(now);
       break;
     case Drag::kRulerTurn:
-      ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
-      WantFrames();
+      SettleRuler(now);
       break;
     default:
       break;
@@ -2432,18 +2431,14 @@ void Editor::PlaceRuler() {
   ruler_pivot_mark_->SetOffsetX(std::round(ruler_pivot_.x - half_p));
   ruler_pivot_mark_->SetOffsetY(std::round(ruler_pivot_.y - half_p));
 
-  // The angle against the horizontal: in whole degrees while it glides, to a tenth at rest.
+  // The angle against the horizontal, to a tenth of a degree.
   float shown = std::fmod(std::fabs(ruler_angle_), 180.0f);
   if (shown > 90.0f) shown = 180.0f - shown;
-  const int tenths = ruler_angle_ != ruler_goal_ ? static_cast<int>(std::lround(shown)) * 10 : static_cast<int>(std::lround(shown * 10.0f));
+  const int tenths = static_cast<int>(std::lround(shown * 10.0f));
   if (tenths != ruler_tenths_) {
     ruler_tenths_ = tenths;
     wchar_t text[16];
-    if (tenths % 10 == 0) {
-      swprintf_s(text, L"%d°", tenths / 10);
-    } else {
-      swprintf_s(text, L"%d.%d°", tenths / 10, tenths % 10);
-    }
+    swprintf_s(text, L"%d.%d°", tenths / 10, tenths % 10);
     const TextLine label = RenderText(text, static_cast<int>(std::lround(config::kRulerFontSize * scale_)), config::kRulerInk);
     ruler_label_ink_ = InkBounds(label.image);
     ruler_label_->SetContent(compositor_.CreateSurface(label.image, false).Get());
@@ -2534,21 +2529,33 @@ void Editor::WheelRuler(POINT point, int delta, bool fine, const TimeBase& now) 
     const float t = std::clamp((ruler_wheel_rate_ - config::kRulerWheelSlow) / (config::kRulerWheelFast - config::kRulerWheelSlow), 0.0f, 1.0f);
     step = config::kRulerWheelDegrees + (config::kRulerWheelFastDegrees - config::kRulerWheelDegrees) * t * t;
   }
+  // The notches add up exactly, and the ruler goes to the nearest whole degree of their sum, or tenth with Shift.
+  if (!spinning || fine != ruler_wheel_fine_) ruler_spin_ = ruler_goal_;
+  ruler_wheel_fine_ = fine;
+  ruler_spin_ -= notches * step;
+  const float grain = fine ? config::kRulerFineDegrees : 1.0f;
   const float from = ruler_goal_;
-  float goal = from - notches * step;
+  float goal = std::round(ruler_spin_ / grain) * grain;
   if (!fine) {
     // It stops at the next multiple of 45 degrees on the way, and goes on from it with the next notch.
     const float k = from / 45.0f;
     const float on = std::round(k);
     const bool stopped = std::fabs(k - on) < 1e-4f;
-    if (goal > from) {
-      goal = std::min(goal, (stopped ? on + 1.0f : std::ceil(k)) * 45.0f);
-    } else {
-      goal = std::max(goal, (stopped ? on - 1.0f : std::floor(k)) * 45.0f);
+    const float stop = (goal > from ? (stopped ? on + 1.0f : std::ceil(k)) : (stopped ? on - 1.0f : std::floor(k))) * 45.0f;
+    if ((goal > from && goal > stop) || (goal < from && goal < stop)) {
+      goal = stop;
+      ruler_spin_ = stop;
     }
   }
   ruler_goal_ = goal;
   PlaceRuler();
+  WantFrames();
+}
+
+void Editor::SettleRuler(const TimeBase& now) {
+  const float grain = shift_ ? config::kRulerFineDegrees : 1.0f;
+  ruler_goal_ = std::round(ruler_angle_ / grain) * grain;
+  ruler_pivot_until_ = now.seconds + config::kRulerPivotLinger;
   WantFrames();
 }
 
@@ -2584,8 +2591,11 @@ void Editor::StepRuler(float dt, const TimeBase& now) {
     TurnRulerTo(angle);
     if (angle == ruler_goal_) {
       // At rest it is brought back within a turn, which changes nothing on screen.
-      ruler_angle_ -= std::round(ruler_angle_ / 360.0f) * 360.0f;
+      const float turns = std::round(ruler_angle_ / 360.0f) * 360.0f;
+      ruler_angle_ -= turns;
       ruler_goal_ = ruler_angle_;
+      ruler_spin_ -= turns;
+      ruler_hand_ -= turns;
     }
     PlaceRuler();
   }

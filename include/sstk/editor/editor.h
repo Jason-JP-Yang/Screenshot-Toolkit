@@ -262,6 +262,7 @@ class Editor {
   void TurnRulerTo(float degrees);  // About the pivot.
   void WheelRuler(POINT point, int delta, bool fine, const TimeBase& now);
   void LeverRuler(PointF pointer);
+  void SettleRuler(const TimeBase& now);  // Let go by hand, onto a whole degree, or a tenth with Shift.
   void StepRuler(float dt, const TimeBase& now);
 
   // Endings.
@@ -457,6 +458,7 @@ class Editor {
   float ruler_angle_ = 45.0f;  // Degrees clockwise, as shown.
   float ruler_goal_ = 45.0f;   // Where the wheel sent it.
   float ruler_hand_ = 0.0f;    // Turned by hand, the angle before it settles on a multiple of 45.
+  float ruler_spin_ = 0.0f;    // Turned by the wheel, the notches' sum before it is rounded.
   PointF ruler_pivot_{};       // On its middle line.
   float ruler_label_at_ = 0.0f;  // Along the ruler from its center, where the angle is read out.
   int ruler_length_ = 0;
@@ -467,6 +469,7 @@ class Editor {
   double ruler_wheel_at_ = 0.0;
   float ruler_wheel_rate_ = 0.0f;  // Notches a second.
   int ruler_wheel_sign_ = 0;
+  bool ruler_wheel_fine_ = false;
   POINT ruler_wheel_point_{};
   bool ruler_lever_ = false;  // The pointer is far enough from the pivot to turn it,
   float ruler_lever_from_ = 0.0f;  // and was in this direction from it, in degrees.
