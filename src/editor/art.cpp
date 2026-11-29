@@ -714,6 +714,46 @@ Image RenderRuler(int length, int thickness, float scale) {
   return painter.Finish();
 }
 
+Image RenderBrushPreview(float radius, float aspect, float angle, bool chisel, float scale, bool ring, bool dot) {
+  const float line = config::kBrushCursorRing * scale * 0.5f;
+  const float halo = config::kBrushCursorHalo * scale;
+  const float spot = config::kBrushCursorDot * scale;
+  const float reach = (ring ? radius + line : spot) + halo + 1.0f;
+  const int size = (static_cast<int>(std::ceil(reach * 2.0f)) + 1) & ~1;
+  Painter painter(size, size, 1.0f);
+  const float c = static_cast<float>(size) * 0.5f;
+  const float cosine = std::cos(angle);
+  const float sine = std::sin(angle);
+  const float minor = std::max(radius * aspect, 0.5f);
+  // How far a point lies outside the tip's edge, in pixels.
+  const auto edge = [&](float u, float v) {
+    const float dx = u - c;
+    const float dy = v - c;
+    const float x = dx * cosine + dy * sine;
+    const float y = dy * cosine - dx * sine;
+    if (chisel) {
+      const float corner = std::min(minor, 1.2f * scale) * 0.8f;
+      const float qx = std::fabs(x) - radius + corner;
+      const float qy = std::fabs(y) - minor + corner;
+      return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - corner;
+    }
+    if (aspect >= 1.0f) return std::hypot(x, y) - radius;
+    const float a2 = radius * radius;
+    const float b2 = minor * minor;
+    const float slope = 2.0f * std::sqrt(x * x / (a2 * a2) + y * y / (b2 * b2));
+    return slope > 1e-6f ? (x * x / a2 + y * y / b2 - 1.0f) / slope : -radius;
+  };
+  if (ring) {
+    painter.Fill(0x000000, config::kBrushCursorHaloAlpha, [&](float u, float v) { return std::fabs(edge(u, v)) - line - halo; });
+    painter.Fill(0xFFFFFF, 1.0f, [&](float u, float v) { return std::fabs(edge(u, v)) - line; });
+  }
+  if (dot) {
+    painter.Fill(0x000000, config::kBrushCursorHaloAlpha, [&](float u, float v) { return std::hypot(u - c, v - c) - spot - halo; });
+    painter.Fill(0xFFFFFF, 1.0f, [&](float u, float v) { return std::hypot(u - c, v - c) - spot; });
+  }
+  return painter.Finish();
+}
+
 Image RenderRulerPivot(float scale) {
   const float radius = config::kRulerPivot * scale;
   const int size = static_cast<int>(std::ceil(radius * 2.0f + 4.0f * scale));

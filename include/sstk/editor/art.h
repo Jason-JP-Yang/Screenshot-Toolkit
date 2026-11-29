@@ -48,6 +48,9 @@ Image RenderColorGrid(int columns, int rows, int cell, float scale, int chosen_c
 
 // The ruler: a translucent band with marks every few pixels, `length` long.
 Image RenderRuler(int length, int thickness, float scale);
+// The brush's preview, centered in a square image: a white ring in a soft dark halo along the edge of the tip, `radius`
+// pixels along its long axis at `angle` radians, and a dot at its center.
+Image RenderBrushPreview(float radius, float aspect, float angle, bool chisel, float scale, bool ring, bool dot);
 // The ring on the ruler's middle line where it turns.
 Image RenderRulerPivot(float scale);
 

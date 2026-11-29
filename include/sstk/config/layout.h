@@ -81,6 +81,13 @@ inline constexpr float kEditorEdgeReach = 16.0f;
 inline constexpr float kEditorMinCrop = 28.0f;        // The smallest crop, on screen.
 inline constexpr float kEditorPressSlop = 4.0f;
 inline constexpr float kEditorBrushCursorMin = 6.0f;
+// The brush's preview: a white ring in a soft dark halo along the edge of the mark the tool lays, a dot at its center.
+inline constexpr float kBrushCursorRing = 1.4f;
+inline constexpr float kBrushCursorHalo = 1.3f;   // Dark on each side of the ring and around the dot.
+inline constexpr float kBrushCursorDot = 1.3f;    // The dot's radius.
+inline constexpr float kBrushCursorDotFrom = 6.0f;  // The least radius of the ring that has room for the dot.
+// Pixels across, past which the ring is drawn over the picture rather than as the pointer, which may not show so large.
+inline constexpr int kBrushCursorLargest = 256;
 
 // The markup toolbar along the bottom, and its popovers.
 inline constexpr float kToolbarHeight = 98.0f;

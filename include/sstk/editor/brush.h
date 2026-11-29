@@ -41,6 +41,15 @@ void BlendStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
 // The same over clear premultiplied pixels, as nearly as a stroke that multiplies can be shown on nothing.
 void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint32_t* pixels, ptrdiff_t stride, int width, int height);
 
+// The mark a tool lays where a mouse sets it down, for the pointer to show: plane pixels, and radians clockwise.
+struct TipShape {
+  float radius = 0.0f;  // Along the long axis.
+  float aspect = 1.0f;  // The short axis over the long one.
+  float angle = 0.0f;   // Of the long axis.
+  bool chisel = false;  // A rectangle rather than round.
+};
+TipShape TipOf(Tool tool, float width);
+
 // Whether any of its stamps comes within `reach` of a point.
 bool Touches(const Stroke& stroke, float x, float y, float reach);
 

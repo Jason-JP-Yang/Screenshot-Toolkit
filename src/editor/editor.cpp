@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <random>
 #include <unordered_set>
@@ -166,6 +167,8 @@ Editor::~Editor() {
   }
   if (window_ != nullptr) DestroyWindow(window_);
   if (brush_cursor_ != nullptr) DestroyCursor(brush_cursor_);
+  if (dot_cursor_ != nullptr) DestroyCursor(dot_cursor_);
+  if (stale_cursor_ != nullptr) DestroyCursor(stale_cursor_);
   compositor_.Commit();
 }
 
@@ -340,6 +343,11 @@ void Editor::BuildVisuals() {
   ruler_->AddVisual(ruler_pivot_mark_.Get(), FALSE, nullptr);
   ruler_->AddVisual(ruler_label_.Get(), FALSE, nullptr);
   root_->AddVisual(ruler_.Get(), FALSE, nullptr);
+
+  brush_ring_ = compositor_.CreateVisual();
+  brush_ring_effect_ = effect_of(brush_ring_.Get());
+  brush_ring_effect_->SetOpacity(0.0f);
+  root_->AddVisual(brush_ring_.Get(), FALSE, nullptr);
 
   flash_ = compositor_.CreateSolidVisual(0xFF000000u | config::kFlashColor, w, h);
   flash_effect_ = effect_of(flash_.Get());
@@ -724,6 +732,7 @@ RectF Editor::FrameOf(const EditorView& view, const RECT& crop, int turns) const
 }
 
 void Editor::ApplyView(const EditorView& view, const RectF& frame, const SpringSpec* spec, const TimeBase& now, double delay) {
+  const bool rescaled = view.scale != view_.scale;
   view_ = view;
   frame_ = frame;
   IDCompositionDevice* dc = compositor_.device();
@@ -750,6 +759,12 @@ void Editor::ApplyView(const EditorView& view, const RectF& frame, const SpringS
   sharpen_at_ = std::max(view_until_, now.seconds) + config::kEditorSharpDelay;
   if (!lasso_path_.empty()) RenderLasso();
   if (window_ != nullptr && dc != nullptr) WantFrames();
+  // The brush's preview takes the new scale wherever it changed from, as long as the pointer is over the panel.
+  if (rescaled && phase_ == Phase::kEditing && window_ != nullptr) {
+    POINT screen{};
+    GetCursorPos(&screen);
+    if (WindowFromPoint(screen) == window_) UpdateCursor(last_point_);
+  }
 }
 
 void Editor::ApplyInner(const RectF& inner, float radius, const SpringSpec* spec, const TimeBase& now) {
@@ -1183,6 +1198,14 @@ LRESULT Editor::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_POINTERUP:
       if (OnPointer(message, wparam)) return 0;
       break;
+    case WM_MOUSELEAVE:
+    case WM_POINTERLEAVE:
+      if (brush_ring_on_ && drag_ == Drag::kNone) {
+        HideBrushRing();
+        compositor_.Commit();
+      }
+      if (message == WM_MOUSELEAVE) return 0;
+      break;
     case WM_CAPTURECHANGED:
       if (drag_ != Drag::kNone && reinterpret_cast<HWND>(lparam) != window_) {
         const TimeBase now = compositor_.Now();
@@ -1564,6 +1587,7 @@ void Editor::Move(const Contact* contacts, size_t count) {
       break;
   }
   if (drag_ != Drag::kCrop) last_point_ = point;
+  PlaceBrushRing(point);
   compositor_.Commit();
 }
 
@@ -1754,14 +1778,15 @@ void Editor::Act(ChromeAction action, const TimeBase& now) {
   }
 }
 
-HCURSOR Editor::BrushCursor(int diameter) {
-  diameter = std::clamp(diameter, static_cast<int>(config::kEditorBrushCursorMin * scale_), 124);
-  if (brush_cursor_ != nullptr && diameter == brush_cursor_size_) return brush_cursor_;
-  const int size = (diameter + 7) & ~1;
+// A pointer from premultiplied pixels, pointing at their middle.
+HCURSOR Editor::MakeCursor(const Image& image) {
+  if (!image) return nullptr;
+  const int width = image.width();
+  const int height = image.height();
   BITMAPV5HEADER header{};
   header.bV5Size = sizeof(header);
-  header.bV5Width = size;
-  header.bV5Height = -size;
+  header.bV5Width = width;
+  header.bV5Height = -height;
   header.bV5Planes = 1;
   header.bV5BitCount = 32;
   header.bV5Compression = BI_BITFIELDS;
@@ -1773,40 +1798,86 @@ HCURSOR Editor::BrushCursor(int diameter) {
   HDC screen = GetDC(nullptr);
   HBITMAP color = CreateDIBSection(screen, reinterpret_cast<BITMAPINFO*>(&header), DIB_RGB_COLORS, &bits, nullptr, 0);
   ReleaseDC(nullptr, screen);
-  if (color == nullptr) return LoadCursorW(nullptr, IDC_CROSS);
-  // A white ring on a dark one, which shows on any picture.
-  const float center = static_cast<float>(size) * 0.5f;
-  const float radius = static_cast<float>(diameter) * 0.5f;
-  auto* pixels = static_cast<uint32_t*>(bits);
-  for (int y = 0; y < size; ++y) {
-    for (int x = 0; x < size; ++x) {
-      const float d = std::hypot(static_cast<float>(x) + 0.5f - center, static_cast<float>(y) + 0.5f - center);
-      const float dark = std::clamp(1.6f - std::fabs(d - radius), 0.0f, 1.0f) * 0.55f;
-      const float light = std::clamp(0.9f - std::fabs(d - radius), 0.0f, 1.0f);
-      const float dot = diameter < 10 ? std::clamp(1.2f - d, 0.0f, 1.0f) : 0.0f;
-      const float white = std::max(light, dot);
-      const float alpha = white + dark * (1.0f - white);
-      const uint8_t a = ToByte(alpha * 255.0f);
-      const uint8_t v = ToByte(white * 255.0f);
-      pixels[y * size + x] = static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(v) << 16 | static_cast<uint32_t>(v) << 8 | v;
-    }
+  if (color == nullptr) return nullptr;
+  for (int y = 0; y < height; ++y) {
+    std::memcpy(static_cast<uint8_t*>(bits) + static_cast<ptrdiff_t>(y) * width * 4, image.data() + static_cast<ptrdiff_t>(y) * image.stride(),
+                static_cast<size_t>(width) * 4);
   }
-  std::vector<BYTE> zeros(static_cast<size_t>((size + 15) / 16 * 2) * size, 0);
-  HBITMAP mask = CreateBitmap(size, size, 1, 1, zeros.data());
-  ICONINFO info{FALSE, static_cast<DWORD>(size / 2), static_cast<DWORD>(size / 2), mask, color};
+  std::vector<BYTE> zeros(static_cast<size_t>((width + 15) / 16 * 2) * height, 0);
+  HBITMAP mask = CreateBitmap(width, height, 1, 1, zeros.data());
+  ICONINFO info{FALSE, static_cast<DWORD>(width / 2), static_cast<DWORD>(height / 2), mask, color};
   HCURSOR cursor = CreateIconIndirect(&info);
   DeleteObject(color);
   DeleteObject(mask);
-  if (cursor == nullptr) return LoadCursorW(nullptr, IDC_CROSS);
-  // The old one may still be on screen, and goes only once the next one replaces it.
-  if (brush_cursor_ != nullptr && brush_cursor_ != cursor_) DestroyCursor(brush_cursor_);
-  brush_cursor_ = cursor;
-  brush_cursor_size_ = diameter;
   return cursor;
+}
+
+// The edge of the mark the tool lays, as the screen will show it: enlarged with the view, turned with the picture, and
+// never too small to see. Too large for a pointer, the ring is drawn over the picture instead, and the pointer is its dot.
+HCURSOR Editor::BrushCursor(bool& ring) {
+  const ToolBox& tools = Tools();
+  const TipShape tip = TipOf(tools.tool, tools.CurrentWidth() * scale_);
+  const float radius = std::max(tip.radius * view_.scale, config::kEditorBrushCursorMin * scale_ * 0.5f);
+  const int turns = ((doc_.turns % 4) + 4) % 4;
+  const float angle = tip.angle + static_cast<float>(turns) * 1.57079633f;
+  const uint64_t shape = tip.chisel ? 2u : (tip.aspect < 1.0f ? 1u : 0u);
+  const uint64_t key = static_cast<uint64_t>(std::lround(radius * 4.0f)) << 8 | shape << 2 | static_cast<uint64_t>(turns);
+  const float reach = radius + (config::kBrushCursorRing * 0.5f + config::kBrushCursorHalo) * scale_ + 1.0f;
+  ring = reach * 2.0f > static_cast<float>(config::kBrushCursorLargest);
+  if (ring) {
+    if (key != brush_ring_key_) {
+      const Image image = RenderBrushPreview(radius, tip.aspect, angle, tip.chisel, scale_, true, false);
+      brush_ring_size_ = image.width();
+      brush_ring_->SetContent(compositor_.CreateSurface(image, false).Get());
+      brush_ring_key_ = key;
+    }
+    if (dot_cursor_ == nullptr) dot_cursor_ = MakeCursor(RenderBrushPreview(0.0f, 1.0f, 0.0f, false, scale_, false, true));
+    return dot_cursor_ != nullptr ? dot_cursor_ : LoadCursorW(nullptr, IDC_CROSS);
+  }
+  if (brush_cursor_ != nullptr && key == brush_cursor_key_) return brush_cursor_;
+  const bool dot = radius >= config::kBrushCursorDotFrom * scale_;
+  HCURSOR cursor = MakeCursor(RenderBrushPreview(radius, tip.aspect, angle, tip.chisel, scale_, true, dot));
+  if (cursor == nullptr) return LoadCursorW(nullptr, IDC_CROSS);
+  // One on screen goes only once the next has replaced it there.
+  if (brush_cursor_ != nullptr) {
+    if (brush_cursor_ == cursor_) {
+      if (stale_cursor_ != nullptr) DestroyCursor(stale_cursor_);
+      stale_cursor_ = brush_cursor_;
+    } else {
+      DestroyCursor(brush_cursor_);
+    }
+  }
+  brush_cursor_ = cursor;
+  brush_cursor_key_ = key;
+  return cursor;
+}
+
+void Editor::ShowBrushRing(POINT point) {
+  if (!brush_ring_on_) {
+    brush_ring_on_ = true;
+    brush_ring_effect_->SetOpacity(1.0f);
+    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
+    TrackMouseEvent(&track);
+  }
+  PlaceBrushRing(point);
+}
+
+void Editor::PlaceBrushRing(POINT point) {
+  if (!brush_ring_on_) return;
+  const LONG half = brush_ring_size_ / 2;
+  brush_ring_->SetOffsetX(static_cast<float>(point.x - half));
+  brush_ring_->SetOffsetY(static_cast<float>(point.y - half));
+}
+
+void Editor::HideBrushRing() {
+  if (!brush_ring_on_) return;
+  brush_ring_on_ = false;
+  brush_ring_effect_->SetOpacity(0.0f);
 }
 
 void Editor::UpdateCursor(POINT point) {
   HCURSOR cursor = LoadCursorW(nullptr, IDC_ARROW);
+  bool ring = false;
   const bool over_controls = chrome_->Contains(point) || capsule_->Contains(point.x, point.y) || toolbar_->Contains(point);
   if ((phase_ == Phase::kEditing || phase_ == Phase::kChoosing) && !over_controls) {
     const int edges = drag_ == Drag::kCrop ? crop_edges_ : (phase_ == Phase::kEditing ? HandleAt(point) : 0);
@@ -1834,9 +1905,14 @@ void Editor::UpdateCursor(POINT point) {
         const bool inside = !selection_.empty() && InSelection(ToPlane(static_cast<float>(point.x), static_cast<float>(point.y)));
         cursor = LoadCursorW(nullptr, inside ? IDC_SIZEALL : IDC_CROSS);
       } else if (IsInk(tool) || tool == Tool::kEraser) {
-        cursor = BrushCursor(static_cast<int>(std::lround(Tools().CurrentWidth() * scale_ * view_.scale)));
+        cursor = BrushCursor(ring);
       }
     }
+  }
+  if (ring) {
+    ShowBrushRing(point);
+  } else {
+    HideBrushRing();
   }
   if (cursor == cursor_) return;
   cursor_ = cursor;

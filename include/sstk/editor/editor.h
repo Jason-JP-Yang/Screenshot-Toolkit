@@ -223,7 +223,11 @@ class Editor {
   void HandleToolbar(ToolbarEvent event, const TimeBase& now);
   void Act(ChromeAction action, const TimeBase& now);
   void UpdateCursor(POINT point);
-  HCURSOR BrushCursor(int diameter);
+  HCURSOR MakeCursor(const Image& image);
+  HCURSOR BrushCursor(bool& ring);
+  void ShowBrushRing(POINT point);
+  void PlaceBrushRing(POINT point);
+  void HideBrushRing();
   void Zoom(float factor, POINT anchor, const TimeBase& now);
 
   // Cropping.
@@ -414,7 +418,15 @@ class Editor {
   bool right_button_ = false;
   HCURSOR cursor_ = nullptr;
   HCURSOR brush_cursor_ = nullptr;
-  int brush_cursor_size_ = 0;
+  HCURSOR stale_cursor_ = nullptr;  // The last brush cursor, still on screen when replaced.
+  HCURSOR dot_cursor_ = nullptr;
+  uint64_t brush_cursor_key_ = 0;
+  // The brush's ring drawn over the picture, when it is too large for the pointer.
+  ComPtr<IDCompositionVisual> brush_ring_;
+  ComPtr<IDCompositionEffectGroup> brush_ring_effect_;
+  uint64_t brush_ring_key_ = 0;
+  int brush_ring_size_ = 0;
+  bool brush_ring_on_ = false;
   UINT32 pen_ = 0;
   std::vector<std::pair<UINT32, PointF>> touches_;
   float pinch_distance_ = 0.0f;

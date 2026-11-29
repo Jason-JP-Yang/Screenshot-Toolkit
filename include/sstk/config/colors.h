@@ -166,6 +166,7 @@ inline constexpr uint32_t kInkColors[] = {0x000000, 0x0A84FF, 0x30D158, 0xFFD60A
 inline constexpr uint32_t kRulerBody = 0x2A2B30;
 inline constexpr float kRulerAlpha = 0.84f;
 inline constexpr float kRulerStowAlpha = 0.4f;  // Dragged over the toolbar, where letting go puts it away.
+inline constexpr float kBrushCursorHaloAlpha = 0.38f;
 inline constexpr uint32_t kRulerInk = 0xF3F2EF;
 inline constexpr uint32_t kPencilWood = 0xE9C793;
 inline constexpr uint32_t kNibSteel = 0xA9ADB4;

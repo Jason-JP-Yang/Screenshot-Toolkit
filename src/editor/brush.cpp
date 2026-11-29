@@ -497,6 +497,32 @@ void PaintStroke(const Stroke& stroke, const float* mask, int mask_stride, uint3
   }
 }
 
+TipShape TipOf(Tool tool, float width) {
+  Stroke probe;
+  probe.tool = tool;
+  probe.width = width;
+  probe.mouse = true;
+  TipShape tip;
+  tip.radius = std::max(width * 0.5f * Share(probe, StampTrail{}, config::kMousePressure), 0.4f);
+  switch (tool) {
+    case Tool::kPen:
+      tip.aspect = config::kNibAspect;
+      tip.angle = config::kNibAngleDegrees * kPi / 180.0f;
+      break;
+    case Tool::kHighlighter:
+      tip.aspect = config::kChiselAspect;
+      tip.angle = config::kChiselAngleDegrees * kPi / 180.0f;
+      tip.chisel = true;
+      break;
+    case Tool::kCrayon:
+      tip.radius *= 0.92f;  // Where its ragged edge mostly lies.
+      break;
+    default:
+      break;
+  }
+  return tip;
+}
+
 bool Touches(const Stroke& stroke, float x, float y, float reach) {
   const RECT& b = stroke.bounds;
   if (x < static_cast<float>(b.left) - reach || x > static_cast<float>(b.right) + reach || y < static_cast<float>(b.top) - reach ||
