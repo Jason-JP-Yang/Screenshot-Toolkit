@@ -25,6 +25,11 @@ RECT Intersect(const RECT& a, const RECT& b) {
 
 bool Empty(const RECT& rect) { return rect.right <= rect.left || rect.bottom <= rect.top; }
 
+// Pieces the eraser cut from one stroke draw into one mask, as the stroke did, while they still look alike.
+bool DrawnTogether(const Stroke& a, const Stroke& b) {
+  return a.family != 0 && a.family == b.family && a.tool == b.tool && a.color == b.color && a.opacity == b.opacity && a.tone == b.tone;
+}
+
 }  // namespace
 
 float InkCanvas::Tone(float x, float y, float reach) const {
@@ -173,18 +178,24 @@ void InkCanvas::Redraw(const StrokeList& strokes, const RECT& area) {
       Image& tile = Fresh(index);
       if (!tile) continue;
       Fill(tile, index, RECT{0, 0, tile.width(), tile.height()}, nullptr);
-      for (const auto& stroke : strokes) {
-        const RECT part = Intersect(stroke->bounds, plane);
-        if (Empty(part)) continue;
-        const int left = part.left - plane.left;
-        const int top = part.top - plane.top;
-        const int width = part.right - part.left;
-        const int height = part.bottom - part.top;
-        float* mask = scratch_.data() + static_cast<ptrdiff_t>(top) * kCanvasTile + left;
-        for (int y = 0; y < height; ++y) std::fill_n(mask + static_cast<ptrdiff_t>(y) * kCanvasTile, width, 0.0f);
-        DrawStroke(*stroke, part, mask, kCanvasTile);
-        BlendStroke(*stroke, mask, kCanvasTile, RowOf(tile, top) + left, tile.width(), RowOf(*base_, rect.top + top) + rect.left + left,
-                    base_->width(), width, height);
+      for (size_t s = 0; s < strokes.size();) {
+        const Stroke& stroke = *strokes[s];
+        size_t end = s + 1;
+        RECT bounds = stroke.bounds;
+        while (end < strokes.size() && DrawnTogether(stroke, *strokes[end])) bounds = Union(bounds, strokes[end++]->bounds);
+        const RECT part = Intersect(bounds, plane);
+        if (!Empty(part)) {
+          const int left = part.left - plane.left;
+          const int top = part.top - plane.top;
+          const int width = part.right - part.left;
+          const int height = part.bottom - part.top;
+          float* mask = scratch_.data() + static_cast<ptrdiff_t>(top) * kCanvasTile + left;
+          for (int y = 0; y < height; ++y) std::fill_n(mask + static_cast<ptrdiff_t>(y) * kCanvasTile, width, 0.0f);
+          for (size_t k = s; k < end; ++k) DrawStroke(*strokes[k], part, mask, kCanvasTile);
+          BlendStroke(stroke, mask, kCanvasTile, RowOf(tile, top) + left, tile.width(), RowOf(*base_, rect.top + top) + rect.left + left,
+                      base_->width(), width, height);
+        }
+        s = end;
       }
       changes_.push_back(rect);
     }

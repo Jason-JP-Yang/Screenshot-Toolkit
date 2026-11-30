@@ -2231,12 +2231,44 @@ void Editor::EndStroke(const Contact& contact, const TimeBase& now) {
   }
   canvas_->End();
   const EditDocument before = doc_;
+  const bool erased = live_->tool == Tool::kEraser;
   doc_.strokes.push_back(std::move(live_));
+  if (erased) CutByEraser();
   live_.reset();
   live_pending_ = false;
   ruler_edge_ = 0;
   Commit(before, now);
   FlushCanvas();
+}
+
+// A stroke the eraser just cut through, alone or with the erasers before it, becomes a piece of its own on each side,
+// which the object eraser takes one at a time. The pieces draw as the stroke did, so nothing on screen changes.
+void Editor::CutByEraser() {
+  const size_t last = doc_.strokes.size() - 1;
+  const Stroke& eraser = *doc_.strokes[last];
+  StrokeList result;
+  result.reserve(doc_.strokes.size());
+  for (size_t i = 0; i < last; ++i) {
+    const Stroke& stroke = *doc_.strokes[i];
+    if (IsInk(stroke.tool) && Overlaps(stroke.bounds, eraser.bounds)) {
+      std::vector<const Stroke*> erasers;
+      for (size_t k = i + 1; k <= last; ++k) {
+        if (doc_.strokes[k]->tool == Tool::kEraser) erasers.push_back(doc_.strokes[k].get());
+      }
+      std::vector<Stroke> pieces = CutApart(stroke, erasers);
+      if (!pieces.empty()) {
+        const uint32_t family = stroke.family != 0 ? stroke.family : (Random() | 1u);
+        for (Stroke& piece : pieces) {
+          piece.family = family;
+          result.push_back(std::make_shared<const Stroke>(std::move(piece)));
+        }
+        continue;
+      }
+    }
+    result.push_back(doc_.strokes[i]);
+  }
+  result.push_back(doc_.strokes[last]);
+  doc_.strokes = std::move(result);
 }
 
 void Editor::CancelStroke() {

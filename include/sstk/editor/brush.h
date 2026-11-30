@@ -55,6 +55,10 @@ struct TipShape {
 };
 TipShape TipOf(Tool tool, float width);
 
+// The pieces eraser strokes cut a stroke into where they rub out its whole width, each a stroke of its own with a run
+// of its stamps; drawn together, they draw exactly as the whole did. Empty when it stays in one piece.
+std::vector<Stroke> CutApart(const Stroke& stroke, const std::vector<const Stroke*>& erasers);
+
 // Whether any of its stamps comes within `reach` of a point.
 bool Touches(const Stroke& stroke, float x, float y, float reach);
 

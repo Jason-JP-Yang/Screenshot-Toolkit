@@ -56,6 +56,7 @@ struct Stroke {
   float chisel = config::kChiselAngleDegrees;  // The highlighter's chisel, in degrees clockwise.
   bool mouse = false;      // Drawn with a mouse, which has no pressure.
   uint32_t seed = 0;
+  uint32_t family = 0;     // Pieces the eraser cut one stroke into share one, and are drawn together as it was.
   std::vector<InkPoint> points;
   std::vector<Stamp> stamps;
   RECT bounds{};  // What the stamps reach.

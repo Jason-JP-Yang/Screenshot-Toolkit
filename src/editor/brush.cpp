@@ -587,6 +587,80 @@ TipShape TipOf(Tool tool, float width) {
   return tip;
 }
 
+std::vector<Stroke> CutApart(const Stroke& stroke, const std::vector<const Stroke*>& erasers) {
+  std::vector<Stroke> pieces;
+  const size_t count = stroke.stamps.size();
+  if (count < 2 || !IsInk(stroke.tool)) return pieces;
+  std::vector<const Stamp*> rubs;
+  for (const Stroke* eraser : erasers) {
+    if (eraser->tool != Tool::kEraser || !Overlaps(eraser->bounds, stroke.bounds)) continue;
+    for (const Stamp& rub : eraser->stamps) rubs.push_back(&rub);
+  }
+  if (rubs.empty()) return pieces;
+
+  // A mark is cut where every point across the stroke there is rubbed out.
+  std::vector<uint8_t> cut(count, 0);
+  std::vector<const Stamp*> nearby;
+  for (size_t i = 0; i < count; ++i) {
+    const Stamp& stamp = stroke.stamps[i];
+    const float nx = -std::sin(stamp.heading);
+    const float ny = std::cos(stamp.heading);
+    float half = stamp.radius;
+    if (stroke.tool == Tool::kHighlighter) {
+      const float cosine = std::cos(stamp.angle);
+      const float sine = std::sin(stamp.angle);
+      half = stamp.radius * std::fabs(cosine * nx + sine * ny) + std::max(stamp.radius * stamp.aspect, 0.5f) * std::fabs(cosine * ny - sine * nx);
+    }
+    nearby.clear();
+    for (const Stamp* rub : rubs) {
+      const float reach = rub->radius + half;
+      if (std::fabs(rub->x - stamp.x) <= reach && std::fabs(rub->y - stamp.y) <= reach) nearby.push_back(rub);
+    }
+    if (nearby.empty()) continue;
+    bool whole = true;
+    for (int k = -3; k <= 3 && whole; ++k) {
+      const float px = stamp.x + nx * half * static_cast<float>(k) / 3.0f;
+      const float py = stamp.y + ny * half * static_cast<float>(k) / 3.0f;
+      whole = std::any_of(nearby.begin(), nearby.end(), [&](const Stamp* rub) {
+        const float dx = rub->x - px;
+        const float dy = rub->y - py;
+        return dx * dx + dy * dy <= rub->radius * rub->radius;
+      });
+    }
+    cut[i] = whole ? 1 : 0;
+  }
+
+  // Each run of marks left standing is a piece, and the cut marks between two runs go half to each.
+  std::vector<std::pair<size_t, size_t>> runs;
+  for (size_t at = 0; at < count;) {
+    if (cut[at] != 0) {
+      ++at;
+      continue;
+    }
+    size_t end = at;
+    while (end < count && cut[end] == 0) ++end;
+    runs.emplace_back(at, end);
+    at = end;
+  }
+  if (runs.size() < 2) return pieces;
+  for (size_t k = 0; k < runs.size(); ++k) {
+    const size_t from = k == 0 ? 0 : (runs[k - 1].second + runs[k].first + 1) / 2;
+    const size_t to = k + 1 == runs.size() ? count : (runs[k].second + runs[k + 1].first + 1) / 2;
+    Stroke piece = stroke;
+    piece.points.clear();
+    piece.stamps.assign(stroke.stamps.begin() + static_cast<ptrdiff_t>(from), stroke.stamps.begin() + static_cast<ptrdiff_t>(to));
+    piece.bounds = RECT{};
+    for (const Stamp& stamp : piece.stamps) {
+      piece.points.push_back(InkPoint{stamp.x, stamp.y, 0.5f, 0.0f, 0.0f, 0.0});
+      const float reach = StampReach(stamp);
+      piece.bounds = Union(piece.bounds, RECT{static_cast<LONG>(std::floor(stamp.x - reach)), static_cast<LONG>(std::floor(stamp.y - reach)),
+                                              static_cast<LONG>(std::ceil(stamp.x + reach)), static_cast<LONG>(std::ceil(stamp.y + reach))});
+    }
+    pieces.push_back(std::move(piece));
+  }
+  return pieces;
+}
+
 bool Touches(const Stroke& stroke, float x, float y, float reach) {
   const RECT& b = stroke.bounds;
   if (x < static_cast<float>(b.left) - reach || x > static_cast<float>(b.right) + reach || y < static_cast<float>(b.top) - reach ||

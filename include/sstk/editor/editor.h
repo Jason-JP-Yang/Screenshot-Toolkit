@@ -244,6 +244,7 @@ class Editor {
   void AddPoint(const Contact& contact, bool last);
   void EndStroke(const Contact& contact, const TimeBase& now);
   void CancelStroke();
+  void CutByEraser();
   PointF SnapToRuler(float x, float y) const;
   void EraseAlong(PointF from, PointF to);
   void BeginLasso(PointF plane);
