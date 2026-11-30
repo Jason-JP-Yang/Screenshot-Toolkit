@@ -1825,12 +1825,16 @@ HCURSOR Editor::MakeCursor(const Image& image) {
 // never too small to see. Too large for a pointer, the ring is drawn over the picture instead, and the pointer is its dot.
 HCURSOR Editor::BrushCursor(bool& ring) {
   const ToolBox& tools = Tools();
-  const TipShape tip = TipOf(tools.tool, tools.CurrentWidth() * scale_);
+  TipShape tip = TipOf(tools.tool, tools.CurrentWidth() * scale_);
+  // The ink pen shows round, its nib's slant being for the line alone; the highlighter shows its chisel as turned.
+  if (tools.tool == Tool::kPen) tip.aspect = 1.0f;
+  if (tools.tool == Tool::kHighlighter) tip.angle = tools.chisel * kDegrees;
   const float radius = std::max(tip.radius * view_.scale, config::kEditorBrushCursorMin * scale_ * 0.5f);
   const int turns = ((doc_.turns % 4) + 4) % 4;
   const float angle = tip.angle + static_cast<float>(turns) * 1.57079633f;
   const uint64_t shape = tip.chisel ? 2u : (tip.aspect < 1.0f ? 1u : 0u);
-  const uint64_t key = static_cast<uint64_t>(std::lround(radius * 4.0f)) << 8 | shape << 2 | static_cast<uint64_t>(turns);
+  const uint64_t tenths = tip.aspect < 1.0f ? static_cast<uint64_t>(std::lround(std::fmod(angle / kDegrees + 3600.0f, 180.0f) * 10.0f)) : 0u;
+  const uint64_t key = static_cast<uint64_t>(std::lround(radius * 4.0f)) << 32 | tenths << 8 | shape << 2 | static_cast<uint64_t>(turns);
   const float reach = radius + (config::kBrushCursorRing * 0.5f + config::kBrushCursorHalo) * scale_ + 1.0f;
   ring = reach * 2.0f > static_cast<float>(config::kBrushCursorLargest);
   if (ring) {
@@ -2147,6 +2151,7 @@ void Editor::BeginStroke(Tool tool, const Contact& contact) {
     stroke.color = ink.color;
     stroke.opacity = ink.opacity;
     stroke.width = tools.WidthOf(tool, ink.width) * scale_;
+    stroke.chisel = tools.chisel;
   } else {
     stroke.width = tools.WidthOf(Tool::kEraser, tools.eraser_width) * scale_;
   }
@@ -2816,8 +2821,19 @@ void Editor::OnWheel(POINT screen, int delta, LPARAM flags) {
     return;
   }
   if (phase_ != Phase::kEditing) return;
-  if ((flags & kEditorWheelHorizontal) != 0 || shift) {
-    const float amount = static_cast<float>(delta) / 120.0f * 48.0f * scale_ * ((flags & kEditorWheelHorizontal) != 0 ? -1.0f : 1.0f);
+  // With Shift, the wheel turns the highlighter's chisel, and does nothing for any other tool.
+  if (shift) {
+    ToolBox& tools = Tools();
+    if (!toolbar_->folded() && tools.tool == Tool::kHighlighter) {
+      const float angle = std::fmod(tools.chisel - static_cast<float>(delta) / 120.0f * config::kChiselStepDegrees, 180.0f);
+      tools.chisel = angle < 0.0f ? angle + 180.0f : angle;
+      UpdateCursor(point);
+      compositor_.Commit();
+    }
+    return;
+  }
+  if ((flags & kEditorWheelHorizontal) != 0) {
+    const float amount = static_cast<float>(delta) / 120.0f * -48.0f * scale_;
     if (toolbar_->folded()) {
       if (!crop_gesture_) {
         crop_before_ = doc_;

@@ -110,13 +110,17 @@ float Narrowing(const Stroke& stroke, float flick, float along) {
 // A mouse has no pressure, so the ink pen and the brush thin with its speed instead.
 bool ThinsWithSpeed(const Stroke& stroke) { return stroke.mouse && (stroke.tool == Tool::kPen || stroke.tool == Tool::kBrush); }
 
+// The share of the width a mouse moving at `speed`, plane pixels a second, leaves.
+float ThinFor(const Stroke& stroke, float speed) {
+  if (stroke.tool == Tool::kPen) return std::clamp(1.0f - speed / Hand(stroke) * config::kPenThinning, config::kPenThinnest, 1.0f);
+  return std::clamp(1.0f - speed * config::kMouseThinning, config::kMouseThinnest, 1.0f);
+}
+
 float Share(const Stroke& stroke, const StampTrail& trail, float pressure) {
   const config::BrushTuning& tuning = TuningOf(stroke.tool);
   const float p = stroke.mouse ? config::kMousePressure : std::clamp(pressure, 0.0f, 1.0f);
   float share = tuning.pressure_floor + (1.0f - tuning.pressure_floor) * std::pow(p, 0.8f);
-  if (ThinsWithSpeed(stroke)) {
-    share *= std::clamp(1.0f - trail.speed * config::kMouseThinning, config::kMouseThinnest, 1.0f);
-  }
+  if (ThinsWithSpeed(stroke)) share *= trail.thin >= 0.0f ? trail.thin : ThinFor(stroke, trail.speed);
   return share;
 }
 
@@ -151,7 +155,7 @@ Stamp MakeStamp(const Stroke& stroke, const StampTrail& trail, float x, float y,
       break;
     case Tool::kHighlighter:
       stamp.aspect = config::kChiselAspect;
-      stamp.angle = config::kChiselAngleDegrees * kPi / 180.0f;
+      stamp.angle = stroke.chisel * kPi / 180.0f;
       break;
     case Tool::kPencil: {
       stamp.alpha = tuning.flow * (0.35f + 0.65f * p);
@@ -267,6 +271,7 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
   const bool thins = ThinsWithSpeed(stroke);
   const auto start = [&](float heading) {
     trail.started = true;
+    if (thins) trail.thin = ThinFor(stroke, trail.speed);
     emit(points[0].x, points[0].y, points[0].pressure, points[0].tilt, points[0].azimuth, heading);
   };
   if (!trail.started && !thins) start(count > 1 ? std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) : 0.0f);
@@ -274,9 +279,11 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
   const bool soaks = stroke.tool == Tool::kBrush;
   const float rest_speed = config::kBrushRestSpeed * Hand(stroke);
   const float soak_reach = std::max(config::kBrushSoakReach * stroke.width, 0.5f);
+  const float thin_ease = config::kThinningEase * Hand(stroke);
   const auto move_on = [&](float distance) {
     trail.travelled += distance;
     if (trail.soak > 0.0f) trail.soak *= std::exp(-distance / soak_reach);
+    if (trail.thin >= 0.0f) trail.thin += (ThinFor(stroke, trail.speed) - trail.thin) * (1.0f - std::exp(-distance / thin_ease));
   };
 
   // A span needs the point after it to know how it bends, so the last one waits for the stroke to go on or end.

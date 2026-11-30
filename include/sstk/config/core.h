@@ -115,6 +115,7 @@ inline constexpr float kRulerWheelSlow = 6.0f;     // Notches a second, up to wh
 inline constexpr float kRulerWheelFast = 30.0f;    // and from which it turns the most.
 inline constexpr double kRulerWheelPause = 0.25;   // Seconds without a notch that end a spin.
 inline constexpr float kRulerFineDegrees = 0.1f;
+inline constexpr float kChiselStepDegrees = 5.0f;  // Per wheel notch with Shift, turning the highlighter's chisel.
 inline constexpr float kRulerSnapDegrees = 2.0f;
 
 // Housekeeping.

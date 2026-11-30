@@ -90,6 +90,11 @@ inline constexpr double kBrushSoakTick = 0.05;    // Seconds between the looks a
 inline constexpr float kMousePressure = 0.62f;
 inline constexpr float kMouseThinning = 0.00045f;  // Per pixel a second.
 inline constexpr float kMouseThinnest = 0.55f;
+// The ink pen thins more gently, by the hand's own speed on screen, and its width follows the speed only gradually
+// along the stroke, so that one quick or slow moment between the mouse's reports does not show.
+inline constexpr float kPenThinning = 0.00026f;  // Per device independent pixel a second on screen.
+inline constexpr float kPenThinnest = 0.74f;
+inline constexpr float kThinningEase = 28.0f;    // Device independent pixels on screen over which the width comes most of the way.
 // A mouse reports at least this often while it moves, so a longer span between its points held a rest, which says
 // nothing of its speed.
 inline constexpr double kMouseStep = 0.02;

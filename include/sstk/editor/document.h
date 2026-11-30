@@ -53,6 +53,7 @@ struct Stroke {
   float scale = 1.0f;      // Plane pixels per device independent pixel, which sizes the paper's grain.
   float zoom = 1.0f;       // Screen pixels per plane pixel as it was drawn, which tells how fast the hand moved.
   float tone = 1.0f;       // How light the picture is where it began, from 0 to 1, which sets how the ink mixes in.
+  float chisel = config::kChiselAngleDegrees;  // The highlighter's chisel, in degrees clockwise.
   bool mouse = false;      // Drawn with a mouse, which has no pressure.
   uint32_t seed = 0;
   std::vector<InkPoint> points;
@@ -81,6 +82,7 @@ struct ToolBox {
   Tool last_ink = Tool::kPen;
   std::array<Ink, kInkTools> inks{};
   int eraser_width = config::kEraserWidth;
+  float chisel = config::kChiselAngleDegrees;  // Turned by Shift and the wheel.
   bool object_eraser = false;
   uint32_t custom_color = 0x8E5CF7;
   bool custom_used = false;

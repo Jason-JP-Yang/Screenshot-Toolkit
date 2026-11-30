@@ -16,6 +16,7 @@ struct StampTrail {
   float speed = 0.0f;
   float head = -1.0f;     // How much a mouse's stroke was flicked at its start, once its points tell; it starts full till then.
   float soak = 0.0f;      // Seconds of rest the brush's ink has soaked in for, fading as it moves on.
+  float thin = -1.0f;     // The share of the width a mouse's speed leaves, following it along the stroke, once moving.
   bool reshaped = false;  // Stamps laid before changed, and the stroke must be drawn again.
 };
 
