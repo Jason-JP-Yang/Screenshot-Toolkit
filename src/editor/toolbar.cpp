@@ -269,6 +269,7 @@ Image MarkupToolbar::ToolImage(Tool tool, bool percent, int turns) const {
     const int shown = static_cast<int>(std::lround(ink.opacity * 100.0f));
     if (percent && shown < 100) look.percent = shown;
   }
+  look.cross = tool == Tool::kEraser && Tools().object_eraser;
   Image art = RenderToolArt(tool, static_cast<int>(Px(config::kToolArtWidth, scale_)), static_cast<int>(Px(config::kToolArtHeight, scale_)), scale_, look);
   return turns == 0 ? std::move(art) : TurnImage(art, turns);
 }
@@ -861,6 +862,7 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
       for (int i = 0; i < 2; ++i) {
         if (!PtInRect(&modes_[static_cast<size_t>(i)], point)) continue;
         tools.object_eraser = i == 1;
+        RenderTool(slots_[static_cast<size_t>(Tool::kEraser)]);
         RenderPopover();
         return ToolbarEvent::kInk;
       }
@@ -1019,7 +1021,7 @@ void MarkupToolbar::Hover(POINT point, const TimeBase& now) {
 
 void MarkupToolbar::Refresh(const TimeBase& now) {
   for (Slot& slot : slots_) {
-    if (IsInk(slot.tool)) RenderTool(slot);
+    if (IsInk(slot.tool) || slot.tool == Tool::kEraser) RenderTool(slot);
   }
   badge_state_ = 0xFFFFFFFFu;
   RenderBadge();

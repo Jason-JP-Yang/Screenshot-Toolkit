@@ -466,6 +466,15 @@ Image RenderToolArt(Tool tool, int width, int height, float scale, const ToolLoo
         const float flecks = ArtNoise(u * 3.0f, v * 3.0f) > 0.78f ? -0.10f : 0.0f;
         return Cylinder(u, c, 9.2f) + (v < 11.0f ? 0.16f : 0.0f) + flecks;
       });
+      if (look.cross) {
+        // Where the opacity sits on the others, clear of the clip.
+        const float arm = 2.7f;
+        const float x = std::min(c, label_right - arm - 0.7f);
+        const float y = label_y;
+        painter.Fill(look.label, config::kToolLabelInk, [&](float u, float v) {
+          return std::min(Segment(u, v, x - arm, y - arm, x + arm, y + arm), Segment(u, v, x - arm, y + arm, x + arm, y - arm)) - 0.62f;
+        });
+      }
       break;
     }
     case Tool::kLasso: {
