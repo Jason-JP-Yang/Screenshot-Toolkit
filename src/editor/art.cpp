@@ -718,13 +718,15 @@ Image RenderBrushPreview(float radius, float aspect, float angle, bool chisel, f
   const float line = config::kBrushCursorRing * scale * 0.5f;
   const float halo = config::kBrushCursorHalo * scale;
   const float spot = config::kBrushCursorDot * scale;
-  const float reach = (ring ? radius + line : spot) + halo + 1.0f;
+  const float minor = std::max(radius * aspect, 0.5f);
+  // A chisel reaches farthest at its corners, which a turn can bring to any side.
+  const float extent = chisel ? std::hypot(radius, minor) : radius;
+  const float reach = (ring ? extent + line : spot) + halo + 1.0f;
   const int size = (static_cast<int>(std::ceil(reach * 2.0f)) + 1) & ~1;
   Painter painter(size, size, 1.0f);
   const float c = static_cast<float>(size) * 0.5f;
   const float cosine = std::cos(angle);
   const float sine = std::sin(angle);
-  const float minor = std::max(radius * aspect, 0.5f);
   // How far a point lies outside the tip's edge, in pixels.
   const auto edge = [&](float u, float v) {
     const float dx = u - c;

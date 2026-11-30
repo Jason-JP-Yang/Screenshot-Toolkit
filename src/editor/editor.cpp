@@ -1835,7 +1835,8 @@ HCURSOR Editor::BrushCursor(bool& ring) {
   const uint64_t shape = tip.chisel ? 2u : (tip.aspect < 1.0f ? 1u : 0u);
   const uint64_t tenths = tip.aspect < 1.0f ? static_cast<uint64_t>(std::lround(std::fmod(angle / kDegrees + 3600.0f, 180.0f) * 10.0f)) : 0u;
   const uint64_t key = static_cast<uint64_t>(std::lround(radius * 4.0f)) << 32 | tenths << 8 | shape << 2 | static_cast<uint64_t>(turns);
-  const float reach = radius + (config::kBrushCursorRing * 0.5f + config::kBrushCursorHalo) * scale_ + 1.0f;
+  const float extent = tip.chisel ? std::hypot(radius, std::max(radius * tip.aspect, 0.5f)) : radius;
+  const float reach = extent + (config::kBrushCursorRing * 0.5f + config::kBrushCursorHalo) * scale_ + 1.0f;
   ring = reach * 2.0f > static_cast<float>(config::kBrushCursorLargest);
   if (ring) {
     if (key != brush_ring_key_) {
