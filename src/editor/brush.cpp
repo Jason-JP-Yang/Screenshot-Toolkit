@@ -200,17 +200,6 @@ float Ellipse(float u, float v, float radius, float aspect) {
   return (k - 1.0f) * minor;
 }
 
-float Chisel(float u, float v, float radius, float aspect) {
-  const float half_x = radius;
-  const float half_y = std::max(radius * aspect, 0.5f);
-  const float corner = std::min(half_y, 1.2f) * 0.8f;
-  const float qx = std::fabs(u) - half_x + corner;
-  const float qy = std::fabs(v) - half_y + corner;
-  const float ox = std::max(qx, 0.0f);
-  const float oy = std::max(qy, 0.0f);
-  return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - corner;
-}
-
 uint8_t ToByte(float value) { return static_cast<uint8_t>(std::clamp(value + 0.5f, 0.0f, 255.0f)); }
 
 // How light the picture is under a stroke, from 0 dark to 1 light, as its ink treats it.
@@ -374,17 +363,30 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
   const uint32_t paper = 0x9E3779B9u * (static_cast<uint32_t>(stroke.tool) + 1u);
   // The brush's coverage goes past 1 where soaked ink runs deeper than the ink itself.
   const bool brush = stroke.tool == Tool::kBrush;
+  const bool sweeps = SweepsStamps(stroke);
   last = std::min(last, stroke.stamps.size());
   for (size_t i = first; i < last; ++i) {
     const Stamp& stamp = stroke.stamps[i];
+    // Swept, the chisel reaches on to the next mark: the step there in its own axes, and the sides it sweeps.
+    const Stamp& next = sweeps && i + 1 < stroke.stamps.size() ? stroke.stamps[i + 1] : stamp;
     const float reach = StampReach(stamp) - 0.5f;
-    const int x0 = std::max(static_cast<int>(std::floor(stamp.x - reach)), static_cast<int>(area.left));
-    const int x1 = std::min(static_cast<int>(std::ceil(stamp.x + reach)), static_cast<int>(area.right));
-    const int y0 = std::max(static_cast<int>(std::floor(stamp.y - reach)), static_cast<int>(area.top));
-    const int y1 = std::min(static_cast<int>(std::ceil(stamp.y + reach)), static_cast<int>(area.bottom));
+    const int x0 = std::max(static_cast<int>(std::floor(std::min(stamp.x, next.x) - reach)), static_cast<int>(area.left));
+    const int x1 = std::min(static_cast<int>(std::ceil(std::max(stamp.x, next.x) + reach)), static_cast<int>(area.right));
+    const int y0 = std::max(static_cast<int>(std::floor(std::min(stamp.y, next.y) - reach)), static_cast<int>(area.top));
+    const int y1 = std::min(static_cast<int>(std::ceil(std::max(stamp.y, next.y) + reach)), static_cast<int>(area.bottom));
     if (x0 >= x1 || y0 >= y1) continue;
     const float cosine = std::cos(stamp.angle);
     const float sine = std::sin(stamp.angle);
+    const float step_x = next.x - stamp.x;
+    const float step_y = next.y - stamp.y;
+    const float step_u = step_x * cosine + step_y * sine;
+    const float step_v = step_y * cosine - step_x * sine;
+    const float step = std::hypot(step_x, step_y);
+    const float side_x = step > 1e-4f ? -step_y / step : 0.0f;
+    const float side_y = step > 1e-4f ? step_x / step : 0.0f;
+    const float half_u = stamp.radius;
+    const float half_v = std::max(stamp.radius * stamp.aspect, 0.5f);
+    const float side_reach = half_u * std::fabs(cosine * side_x + sine * side_y) + half_v * std::fabs(cosine * side_y - sine * side_x);
     const float hc = std::cos(stamp.heading);
     const float hs = std::sin(stamp.heading);
     const float offset = static_cast<float>(stroke.seed % 997u);
@@ -406,9 +408,13 @@ void DrawStamps(const Stroke& stroke, size_t first, size_t last, const RECT& are
           case Tool::kPen:
             cover = std::clamp(0.5f - Ellipse(u, v, stamp.radius, stamp.aspect), 0.0f, 1.0f);
             break;
-          case Tool::kHighlighter:
-            cover = std::clamp(0.5f - Chisel(u, v, stamp.radius, stamp.aspect), 0.0f, 1.0f);
+          case Tool::kHighlighter: {
+            float d = std::max({u - std::max(step_u, 0.0f) - half_u, -u - std::max(-step_u, 0.0f) - half_u, v - std::max(step_v, 0.0f) - half_v,
+                                -v - std::max(-step_v, 0.0f) - half_v});
+            if (step > 1e-4f) d = std::max(d, std::fabs(dx * side_x + dy * side_y) - side_reach);
+            cover = std::clamp(0.5f - d, 0.0f, 1.0f);
             break;
+          }
           case Tool::kPencil: {
             cover = std::clamp(0.5f - Ellipse(u, v, stamp.radius, stamp.aspect) / std::max(1.0f, stamp.radius * 0.3f), 0.0f, 1.0f);
             if (cover <= 0.0f) break;

@@ -194,6 +194,7 @@ void InkCanvas::Redraw(const StrokeList& strokes, const RECT& area) {
 void InkCanvas::Begin() { live_.clear(); }
 
 void InkCanvas::Extend(const Stroke& stroke, size_t first) {
+  if (first > 0 && SweepsStamps(stroke)) --first;
   std::unordered_map<int, RECT> touched;
   for (size_t i = first; i < stroke.stamps.size(); ++i) {
     const Stamp& stamp = stroke.stamps[i];

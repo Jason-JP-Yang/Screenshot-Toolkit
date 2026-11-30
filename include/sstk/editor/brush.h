@@ -26,6 +26,10 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished);
 // Lays every stamp again from the start, as a finished stroke has them: a mouse's stroke narrows at an end it flicked.
 void RelayStamps(Stroke& stroke);
 
+// The highlighter's chisel is swept from each mark on to the next, so its edges run straight rather than in steps: a
+// mark is drawn again once the next one comes.
+inline bool SweepsStamps(const Stroke& stroke) { return stroke.tool == Tool::kHighlighter; }
+
 // Strides count pixels, not bytes.
 
 // Coverage of stamps [first, last) over `area`, plane pixels, into `mask`: one float a pixel.
