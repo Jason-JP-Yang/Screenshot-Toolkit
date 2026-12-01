@@ -17,8 +17,12 @@ struct StampTrail {
   float head = -1.0f;     // How much a mouse's stroke was flicked at its start, once its points tell; it starts full till then.
   float soak = 0.0f;      // Seconds of rest the brush's ink has soaked in for, fading as it moves on.
   float thin = -1.0f;     // The share of the width a mouse's speed leaves, following it along the stroke, once moving.
+  float peak = 1.0f;      // The most a mouse's eraser has grown in the stroke.
   bool reshaped = false;  // Stamps laid before changed, and the stroke must be drawn again.
 };
+
+// The least a mouse's eraser shrinks back to in a stroke, keeping a share of the most it has grown.
+inline float EraserFloor(const StampTrail& trail) { return 1.0f + (trail.peak - 1.0f) * config::kEraserHold; }
 
 // Lays the stamps for the spans its points settle so far, or for all of them once the stroke is finished. Returns the
 // index of the first new stamp.

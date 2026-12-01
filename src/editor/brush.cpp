@@ -107,19 +107,28 @@ float Narrowing(const Stroke& stroke, float flick, float along) {
   return 1.0f - flick * (1.0f - config::kTaperTip) * (1.0f - Smoothstep(0.0f, reach, along));
 }
 
-// A mouse has no pressure, so the ink pen and the brush thin with its speed instead.
-bool ThinsWithSpeed(const Stroke& stroke) { return stroke.mouse && (stroke.tool == Tool::kPen || stroke.tool == Tool::kBrush); }
+// A mouse has no pressure, so the ink pen and the brush thin with its speed instead, and the eraser grows with it.
+bool ThinsWithSpeed(const Stroke& stroke) {
+  return stroke.mouse && (stroke.tool == Tool::kPen || stroke.tool == Tool::kBrush || stroke.tool == Tool::kEraser);
+}
 
-// The share of the width a mouse moving at `speed`, plane pixels a second, leaves.
+// The share of the width a mouse moving at `speed`, plane pixels a second, gives.
 float ThinFor(const Stroke& stroke, float speed) {
-  if (stroke.tool == Tool::kPen) return std::clamp(1.0f - speed / Hand(stroke) * config::kPenThinning, config::kPenThinnest, 1.0f);
-  return std::clamp(1.0f - speed * config::kMouseThinning, config::kMouseThinnest, 1.0f);
+  switch (stroke.tool) {
+    case Tool::kPen:
+      return std::clamp(1.0f - speed / Hand(stroke) * config::kPenThinning, config::kPenThinnest, 1.0f);
+    case Tool::kEraser:
+      return 1.0f + (config::kEraserGrowth - 1.0f) * Smoothstep(config::kEraserSlow, config::kEraserFast, speed / Hand(stroke));
+    default:
+      return std::clamp(1.0f - speed * config::kMouseThinning, config::kMouseThinnest, 1.0f);
+  }
 }
 
 float Share(const Stroke& stroke, const StampTrail& trail, float pressure) {
   const config::BrushTuning& tuning = TuningOf(stroke.tool);
   const float p = stroke.mouse ? config::kMousePressure : std::clamp(pressure, 0.0f, 1.0f);
-  float share = tuning.pressure_floor + (1.0f - tuning.pressure_floor) * std::pow(p, 0.8f);
+  // A mouse's eraser is its set size, as its preview shows; only a pen's pressure sizes it down.
+  float share = stroke.mouse && stroke.tool == Tool::kEraser ? 1.0f : tuning.pressure_floor + (1.0f - tuning.pressure_floor) * std::pow(p, 0.8f);
   if (ThinsWithSpeed(stroke)) share *= trail.thin >= 0.0f ? trail.thin : ThinFor(stroke, trail.speed);
   return share;
 }
@@ -271,7 +280,8 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
   const bool thins = ThinsWithSpeed(stroke);
   const auto start = [&](float heading) {
     trail.started = true;
-    if (thins) trail.thin = ThinFor(stroke, trail.speed);
+    // The eraser starts at its set size and grows from there; the pens start at their speed's width.
+    if (thins) trail.thin = stroke.tool == Tool::kEraser ? 1.0f : ThinFor(stroke, trail.speed);
     emit(points[0].x, points[0].y, points[0].pressure, points[0].tilt, points[0].azimuth, heading);
   };
   if (!trail.started && !thins) start(count > 1 ? std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) : 0.0f);
@@ -279,11 +289,13 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
   const bool soaks = stroke.tool == Tool::kBrush;
   const float rest_speed = config::kBrushRestSpeed * Hand(stroke);
   const float soak_reach = std::max(config::kBrushSoakReach * stroke.width, 0.5f);
+  // The pens' widths follow the speed along the stroke; the eraser's size follows it in time, a span at a time.
+  const bool grows = stroke.tool == Tool::kEraser;
   const float thin_ease = config::kThinningEase * Hand(stroke);
   const auto move_on = [&](float distance) {
     trail.travelled += distance;
     if (trail.soak > 0.0f) trail.soak *= std::exp(-distance / soak_reach);
-    if (trail.thin >= 0.0f) trail.thin += (ThinFor(stroke, trail.speed) - trail.thin) * (1.0f - std::exp(-distance / thin_ease));
+    if (trail.thin >= 0.0f && !grows) trail.thin += (ThinFor(stroke, trail.speed) - trail.thin) * (1.0f - std::exp(-distance / thin_ease));
   };
 
   // A span needs the point after it to know how it bends, so the last one waits for the stroke to go on or end.
@@ -301,6 +313,12 @@ size_t LayStamps(Stroke& stroke, StampTrail& trail, bool finished) {
       if (chord > 0.0f) {
         const float speed = static_cast<float>(chord / (stroke.mouse ? std::min(dt, config::kMouseStep) : dt));
         trail.speed = trail.speed == 0.0f ? speed : trail.speed * 0.6f + speed * 0.4f;
+      }
+      if (grows && trail.thin >= 0.0f) {
+        const float target = std::max(ThinFor(stroke, trail.speed), EraserFloor(trail));
+        const float time = target > trail.thin ? config::kEraserGrowTime : config::kEraserShrinkTime;
+        trail.thin += (target - trail.thin) * (1.0f - std::exp(-static_cast<float>(dt) / time));
+        trail.peak = std::max(trail.peak, trail.thin);
       }
       // The time the brush took over the span past what moving on would have, it rested where the span starts.
       const float rest = soaks ? static_cast<float>(dt) - chord / rest_speed : 0.0f;

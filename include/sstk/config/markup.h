@@ -43,7 +43,17 @@ inline constexpr BrushTuning kBrushTuning[] = {
     {0.18f, 0.70f, 0.90f, 3.2f, 0.85f, 0.0f},  // Crayon: wax that skips the grain's hollows.
     {0.08f, 0.18f, 0.95f, 1.8f, 0.18f, 1.2f},  // Ink brush: wet, bleeding, and lighter as it runs dry.
 };
-inline constexpr BrushTuning kEraserTuning{0.10f, 1.00f, 1.00f, 0.0f, 0.00f, 0.0f};
+inline constexpr BrushTuning kEraserTuning{0.10f, 0.40f, 1.00f, 0.0f, 0.00f, 0.0f};  // A pen's pressure sizes it.
+// With a mouse the eraser is its set size when moved at an ordinary pace, and grows smoothly as the mouse sweeps
+// faster. Once grown, it keeps part of that size for the rest of the stroke, and its preview, which grows with it,
+// shrinks back smoothly once the stroke is let go.
+inline constexpr float kEraserGrowth = 2.0f;       // Its size at full sweep, against its set size.
+inline constexpr float kEraserSlow = 250.0f;       // Device independent pixels a second on screen, up to which it keeps its size,
+inline constexpr float kEraserFast = 1600.0f;      // and from which it is fully grown.
+inline constexpr float kEraserGrowTime = 0.15f;    // Seconds to grow most of the way,
+inline constexpr float kEraserShrinkTime = 0.45f;  // and to shrink back.
+inline constexpr float kEraserHold = 0.5f;         // The share of its largest growth it keeps for the rest of the stroke.
+inline constexpr float kEraserSettleTime = 0.25f;  // Seconds over which the preview comes back to the set size once let go.
 
 inline constexpr float kNibAspect = 0.72f;
 inline constexpr float kNibAngleDegrees = -38.0f;

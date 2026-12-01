@@ -225,6 +225,7 @@ class Editor {
   void UpdateCursor(POINT point);
   HCURSOR MakeCursor(const Image& image);
   HCURSOR BrushCursor(bool& ring);
+  void FollowEraser(float dt);
   void ShowBrushRing(POINT point);
   void PlaceBrushRing(POINT point);
   void HideBrushRing();
@@ -423,6 +424,8 @@ class Editor {
   HCURSOR stale_cursor_ = nullptr;  // The last brush cursor, still on screen when replaced.
   HCURSOR dot_cursor_ = nullptr;
   uint64_t brush_cursor_key_ = 0;
+  float eraser_grow_ = 1.0f;  // How much larger than set a mouse's eraser is, as it sweeps and after.
+  float cursor_grow_ = 1.0f;  // The same, as the pointer last showed it.
   // The brush's ring drawn over the picture, when it is too large for the pointer.
   ComPtr<IDCompositionVisual> brush_ring_;
   ComPtr<IDCompositionEffectGroup> brush_ring_effect_;

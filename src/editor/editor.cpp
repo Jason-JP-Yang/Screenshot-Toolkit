@@ -1829,7 +1829,8 @@ HCURSOR Editor::BrushCursor(bool& ring) {
   // The ink pen shows round, its nib's slant being for the line alone; the highlighter shows its chisel as turned.
   if (tools.tool == Tool::kPen) tip.aspect = 1.0f;
   if (tools.tool == Tool::kHighlighter) tip.angle = tools.chisel * kDegrees;
-  const float radius = std::max(tip.radius * view_.scale, config::kEditorBrushCursorMin * scale_ * 0.5f);
+  const float grow = tools.tool == Tool::kEraser ? cursor_grow_ : 1.0f;
+  const float radius = std::max(tip.radius * view_.scale * grow, config::kEditorBrushCursorMin * scale_ * 0.5f);
   const int turns = ((doc_.turns % 4) + 4) % 4;
   const float angle = tip.angle + static_cast<float>(turns) * 1.57079633f;
   const uint64_t shape = tip.chisel ? 2u : (tip.aspect < 1.0f ? 1u : 0u);
@@ -1864,6 +1865,44 @@ HCURSOR Editor::BrushCursor(bool& ring) {
   brush_cursor_ = cursor;
   brush_cursor_key_ = key;
   return cursor;
+}
+
+// The eraser's preview grows and shrinks with a mouse's eraser as it erases, and comes back smoothly once let go.
+void Editor::FollowEraser(float dt) {
+  float grow = eraser_grow_;
+  if (live_ && live_->tool == Tool::kEraser && live_->mouse) {
+    grow = trail_.thin >= 0.0f ? trail_.thin : 1.0f;
+    // Held still, it shrinks back as far as it will once the mouse moves on.
+    if (!live_->points.empty()) {
+      const double idle = NowSeconds() - live_->points.back().time - config::kMouseStep;
+      const float least = EraserFloor(trail_);
+      if (idle > 0.0 && grow > least) grow += (least - grow) * (1.0f - std::exp(-static_cast<float>(idle) / config::kEraserShrinkTime));
+    }
+  } else if (grow > 1.0f) {
+    grow = 1.0f + (grow - 1.0f) * std::exp(-dt / config::kEraserSettleTime);
+    if (grow < 1.01f) grow = 1.0f;
+  }
+  eraser_grow_ = grow;
+  // The pointer is made again only once the size has changed enough to see, and once it is back to the set size.
+  if (std::fabs(grow - cursor_grow_) < 0.02f && (grow != 1.0f || cursor_grow_ == 1.0f)) return;
+  cursor_grow_ = grow;
+  if (Tools().tool != Tool::kEraser) return;
+  if (drag_ != Drag::kDraw) {
+    UpdateCursor(last_point_);
+    return;
+  }
+  bool ring = false;
+  const HCURSOR cursor = BrushCursor(ring);
+  if (ring) {
+    ShowBrushRing(last_point_);
+  } else {
+    HideBrushRing();
+  }
+  if (cursor == cursor_) return;
+  cursor_ = cursor;
+  POINT screen{};
+  GetCursorPos(&screen);
+  if (WindowFromPoint(screen) == window_) SetCursor(cursor_);
 }
 
 void Editor::ShowBrushRing(POINT point) {
@@ -3155,7 +3194,7 @@ void Editor::WantFrames() {
 
 bool Editor::NeedsFrames() const {
   return vanish_frames_ > 0 || covering_frames_ > 0 || live_ != nullptr || crop_gesture_ || refit_at_ > 0.0 || sharpen_at_ > 0.0 ||
-         ruler_angle_ != ruler_goal_ || ruler_pivot_until_ > 0.0 || phase_ == Phase::kDeleting || phase_ == Phase::kLanding;
+         ruler_angle_ != ruler_goal_ || ruler_pivot_until_ > 0.0 || eraser_grow_ > 1.0f || phase_ == Phase::kDeleting || phase_ == Phase::kLanding;
 }
 
 void Editor::OnFrame() {
@@ -3208,6 +3247,7 @@ void Editor::OnFrame() {
     }
     live_pending_ = false;
   }
+  FollowEraser(dt);
   if (crop_gesture_ && drag_ != Drag::kPanCrop && touches_.size() < 2 && now.seconds >= crop_gesture_until_) CommitCropGesture(now);
   if (refit_at_ > 0.0 && now.seconds >= refit_at_ && drag_ == Drag::kNone) {
     refit_at_ = 0.0;
