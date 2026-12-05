@@ -24,6 +24,7 @@ Built programs are kept per version in the local `release/` folder, created by `
 - The markup toolbar is carried only by its grip, a short line in the middle of the edge its tools point to, and a press anywhere else on it no longer moves it. Pressed, the grip stretches and thickens on a springy bounce and the toolbar rises a little about it, then follows the pointer, with nothing marking where it will land. The toolbar is 8 pixels deeper to make room for the grip.
 - Let go, the toolbar settles on the nearest place of an even grid over the screen, about 96 pixels apart, which includes every edge and the very middle, so it rests anywhere rather than only along the edges. Let go with the pointer near a side, it stands along that side. Its tools point toward the middle of the screen. Against an edge the picture is fitted clear of it; anywhere else it floats over the picture.
 - Folded, the toolbar goes into whichever of the four corners is nearest to it, the top ones just below the controls. The round button stays in its corner: it no longer drags, and letting go over it unfolds the toolbar back where it was.
+- New icons for reset, turn left, and turn right. Reset is a ring open at the left that turns anticlockwise into a solid head. The turn buttons show a rounded square with an arrow curving round its upper corner into a solid head leaning down, anticlockwise for left and mirrored for right.
 
 ### Fixed
 
@@ -31,6 +32,7 @@ Built programs are kept per version in the local `release/` folder, created by `
 - The highlighter vanished on dark pictures, and translucent ink there turned muddy. A stroke now looks at the picture where it begins: over a dark ground the highlighter lifts the dark toward its color, leaving light text light, translucent ink mixes as light does and keeps its color bright, and a soaked brush goes denser rather than darker. Over a light ground every tool is as before.
 - The picture past the crop dimmed unevenly, in blocks around markup, and looked washed out in the light theme. It now shows in full under one black layer: 50% in the light theme, 66% in the dark.
 - The highlighter's edges came out in fine steps. Each mark is now its chisel swept on to the next, so the edges are as smooth as the stroke's path.
+- The editing panel's controls stood out from the picture differently: the markup toolbar and its folded button cast a wide, faint shadow, and the buttons along the top none at all. They now all cast the selector's shadow and carry its hairline edge, which in the light theme is a little fainter on the toolbar and its popovers than before.
 
 ## 1.0.0
 

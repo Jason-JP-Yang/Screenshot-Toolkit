@@ -53,8 +53,20 @@ void EditorChrome::AddGroup(const RECT& rect, uint32_t face) {
   group.root->SetOffsetX(static_cast<float>(rect.left));
   const int width = rect.right - rect.left;
   const int height = rect.bottom - rect.top;
+  const float radius = static_cast<float>(height) * 0.5f;
+
+  // The selector's shadow and hairline.
+  const config::ShadowSpec& cast = config::kCapsuleShadow;
+  const ShadowLayer layers[] = {{cast.sigma * scale_, cast.alpha, cast.offset * scale_}};
+  const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale_ + cast.offset * scale_);
+  ComPtr<IDCompositionVisual> shadow_visual = compositor_.CreateVisual();
+  shadow_visual->SetContent(compositor_.CreateSurface(RenderShadow(width, height, radius, shadow_pad, layers, 1), false).Get());
+  shadow_visual->SetOffsetX(-shadow_pad);
+  shadow_visual->SetOffsetY(-shadow_pad);
+  group.root->AddVisual(shadow_visual.Get(), FALSE, nullptr);
+
   ComPtr<IDCompositionVisual> face_visual = compositor_.CreateVisual();
-  face_visual->SetContent(compositor_.CreateSurface(RenderBox(width, height, static_cast<float>(height) * 0.5f, face, 1.0f), false).Get());
+  face_visual->SetContent(compositor_.CreateSurface(RenderPanel(width, height, radius, face, palette_.hairline, palette_.hairline_alpha), false).Get());
   group.root->AddVisual(face_visual.Get(), FALSE, nullptr);
   layer_->AddVisual(group.root.Get(), FALSE, nullptr);
   groups_.push_back(std::move(group));

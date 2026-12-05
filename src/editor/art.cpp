@@ -47,6 +47,35 @@ float Arc(float x, float y, float cx, float cy, float radius, Accept accept, flo
   return std::min(std::hypot(x - ex0, y - ey0), std::hypot(x - ex1, y - ey1));
 }
 
+// A band `half` either side of a circle of `radius`, running clockwise on screen from `from` to `to` degrees, as atan2
+// measures them with y down, and cut square at both ends.
+float Band(float x, float y, float cx, float cy, float radius, float half, float from, float to) {
+  const float d = std::hypot(x - cx, y - cy);
+  const float span = std::fmod(to - from + 360.0f, 360.0f);
+  const float after = std::fmod(std::atan2(y - cy, x - cx) * 180.0f / kPi - from + 720.0f, 360.0f);
+  if (after <= span) {
+    const float to_end = std::min({after, span - after, 90.0f});
+    return std::max(std::fabs(d - radius) - half, -d * std::sin(to_end * kPi / 180.0f));
+  }
+  const auto face = [&](float degrees) {
+    const float c = std::cos(degrees * kPi / 180.0f);
+    const float s = std::sin(degrees * kPi / 180.0f);
+    return Segment(x, y, cx + c * (radius - half), cy + s * (radius - half), cx + c * (radius + half), cy + s * (radius + half));
+  };
+  return std::min(face(from), face(to));
+}
+
+// Signed distance to a triangle, negative inside.
+float Triangle(float x, float y, float ax, float ay, float bx, float by, float cx, float cy) {
+  const float d = std::min({Segment(x, y, ax, ay, bx, by), Segment(x, y, bx, by, cx, cy), Segment(x, y, cx, cy, ax, ay)});
+  const auto side = [&](float px, float py, float qx, float qy) { return (qx - px) * (y - py) - (qy - py) * (x - px); };
+  const float s0 = side(ax, ay, bx, by);
+  const float s1 = side(bx, by, cx, cy);
+  const float s2 = side(cx, cy, ax, ay);
+  const bool inside = (s0 >= 0.0f && s1 >= 0.0f && s2 >= 0.0f) || (s0 <= 0.0f && s1 <= 0.0f && s2 <= 0.0f);
+  return inside ? -d : d;
+}
+
 // An arrowhead at `tip`, pointing along (dx, dy).
 float Head(float x, float y, float tip_x, float tip_y, float dx, float dy, float length) {
   const float norm = std::max(std::hypot(dx, dy), 1e-6f);
@@ -140,27 +169,33 @@ float IconDistance(EditorIcon icon, float x, float y) {
       return std::min({arc, Segment(x, y, 4.4f, 7.8f, cx, 7.8f), Segment(x, y, cx, 15.0f, 8.4f, 15.0f), Head(x, y, 4.4f, 7.8f, -1.0f, 0.0f, 4.2f)}) - 0.95f;
     }
     case EditorIcon::kReset: {
-      // A circle drawn anticlockwise from the upper left all the way round to the top, where it turns into an arrow
-      // pointing left, back toward where it began.
-      const float cx = 10.0f;
-      const float cy = 10.6f;
-      const float r = 6.3f;
-      const float tail = -132.0f * kPi / 180.0f;
-      const float tail_x = cx + r * std::cos(tail);
-      const float tail_y = cy + r * std::sin(tail);
-      const float arc = Arc(x, y, cx, cy, r, [](float angle) { return angle <= -132.0f || angle >= -90.0f; }, tail_x, tail_y, cx, cy - r);
-      return std::min(arc, Head(x, y, cx, cy - r, -1.0f, 0.0f, 3.1f)) - 0.92f;
+      // An arrow turning anticlockwise, laid out on a 640-unit grid and set at 0.9 of the icon: a ring open at the left,
+      // from a round end at the lower left round to a solid head at the upper left, which points down and to the left.
+      const float k = 640.0f / 20.0f / 0.9f;
+      const float u = 320.0f + (x - 10.0f) * k;
+      const float v = 320.0f + (y - 10.0f) * k;
+      const float tail = 147.6f * kPi / 180.0f;
+      const float buried = -145.0f * kPi / 180.0f;  // Inside the head.
+      const float ring = Arc(u, v, 320.0f, 320.0f, 224.0f, [](float angle) { return angle >= -145.0f && angle <= 147.6f; }, 320.0f + 224.0f * std::cos(tail),
+                             320.0f + 224.0f * std::sin(tail), 320.0f + 224.0f * std::cos(buried), 320.0f + 224.0f * std::sin(buried)) -
+                         32.0f;
+      const float head = Triangle(u, v, 88.0f, 88.0f, 88.0f, 232.0f, 232.0f, 232.0f) - 24.0f;
+      return std::min(ring, head) / k;
     }
-    case EditorIcon::kRotateRight:
-    case EditorIcon::kRotateLeft: {
-      // A square, and an arrow that leaves its top edge and swings round its top corner to point down past it.
-      if (icon == EditorIcon::kRotateLeft) x = 20.0f - x;
-      const float body = std::fabs(Box(x, y, 7.2f, 13.4f, 4.2f, 4.2f, 2.0f));
-      const float cx = 11.4f;
-      const float cy = 9.2f;
-      const float r = 4.4f;
-      const float arc = Arc(x, y, cx, cy, r, [](float angle) { return angle <= 0.0f || angle >= 179.9f; }, cx - r, cy, cx + r, cy);
-      return std::min({body, arc, Head(x, y, cx + r, cy + 0.4f, 0.0f, 1.0f, 3.1f)}) - 0.92f;
+    case EditorIcon::kRotateLeft:
+    case EditorIcon::kRotateRight: {
+      // A rounded square, and over its upper left corner an arrow that starts above it, turns anticlockwise down its left
+      // side and ends in a solid head leaning down and out; turning right, the same mirrored. Laid out on a grid where the
+      // whole is 50.8 units wide, set 14.6 across the icon.
+      if (icon == EditorIcon::kRotateRight) x = 20.0f - x;
+      const float k = 50.8f / 14.6f;
+      const float u = 34.4f + (x - 10.0f) * k;
+      const float v = 32.45f + (y - 10.0f) * k;
+      const float half = 0.9f * k;
+      const float square = std::fabs(Box(u, v, 41.45f, 38.95f, 18.35f - half, 18.35f - half, 6.0f - half)) - half;
+      const float arc = Band(u, v, 25.5f, 22.9f, 15.3f - half, half, 160.0f, -78.0f);
+      const float head = Triangle(u, v, 11.27f, 30.45f, 17.60f, 26.14f, 10.05f, 22.55f) - 0.9f;
+      return std::min({square, arc, head}) / k;
     }
     case EditorIcon::kMarkup: {
       const float outline = std::min({Segment(x, y, 10.0f, 3.4f, 5.2f, 13.6f), Segment(x, y, 10.0f, 3.4f, 14.8f, 13.6f), Segment(x, y, 5.2f, 13.6f, 14.8f, 13.6f),

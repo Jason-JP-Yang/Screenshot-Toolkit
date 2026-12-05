@@ -125,7 +125,7 @@ struct EditorPalette {
   uint32_t halo;          // and the soft edge that keeps them apart from the picture.
   float halo_alpha;
   uint32_t panel;         // The markup toolbar and its popovers.
-  uint32_t hairline;
+  uint32_t hairline;      // Around them and the buttons along the top, as around the selector.
   float hairline_alpha;
   uint32_t barrel;        // The tools' bodies.
   uint32_t barrel_shade;
@@ -154,7 +154,7 @@ inline constexpr EditorPalette kEditorLight{
     0xE4E3DF, 0x16171A, 0.30f, 0x000000, 0.06f,
     0x16171A, 0xF3F2EF,
     0x16171A, 0xFFFFFF, 0.60f,
-    0xFFFFFF, 0x000000, 0.08f,
+    0xFFFFFF, 0x000000, 0.06f,
     0xFFFFFF, 0xCFCEC9, 0xBDBCB7,
     0x16171A, 0xF3F2EF, 0x16171A,
     0.25f,
@@ -184,15 +184,14 @@ inline constexpr ShadowSpec kCardShadowAmbient{9.0f, 0.26f, 5.0f};
 inline constexpr ShadowSpec kCardShadowContact{1.5f, 0.14f, 1.0f};
 inline constexpr float kBehindShadowAlpha = 0.5f;
 
-// The selector and the rubbish bin.
+// The selector and the rubbish bin, and in the editing panel every control above the picture: the buttons along the top,
+// the markup toolbar, and its folded button.
 inline constexpr ShadowSpec kCapsuleShadow{9.0f, 0.34f, 4.0f};
 
 // A thumbnail in the air.
 inline constexpr ShadowSpec kDragShadowWide{15.0f, 0.34f, 11.0f};
 inline constexpr ShadowSpec kDragShadowTight{3.5f, 0.16f, 2.5f};
 
-// The markup toolbar and its popovers.
-inline constexpr ShadowSpec kToolbarShadow{14.0f, 0.22f, 5.0f};
 // The toolbar's grip, in the controls' ink at these alphas: resting, under the pointer, and held.
 inline constexpr float kToolbarGripAlpha = 0.26f;
 inline constexpr float kToolbarGripHoverAlpha = 0.42f;

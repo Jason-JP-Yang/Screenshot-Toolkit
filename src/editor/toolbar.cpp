@@ -113,8 +113,8 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   root_->AddVisual(shape_.Get(), FALSE, nullptr);
 
   // Two shadows, the toolbar's and the button's, as the shape between them moves too fast to need one of its own. The
-  // toolbar's is drawn for the way it lies.
-  const config::ShadowSpec& cast = config::kToolbarShadow;
+  // toolbar's is drawn for the way it lies. Both are the selector's.
+  const config::ShadowSpec& cast = config::kCapsuleShadow;
   const ShadowLayer layers[] = {{cast.sigma * scale, cast.alpha, cast.offset * scale}};
   const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale + cast.offset * scale);
   const auto shadow = [&](ComPtr<IDCompositionVisual>& visual, ComPtr<IDCompositionEffectGroup>& effect) {
@@ -395,7 +395,7 @@ void MarkupToolbar::Layout() {
   if (reshaped) {
     tools_clip_->SetRight(static_cast<float>(pw - 1));
     tools_clip_->SetBottom(static_cast<float>(ph - 1));
-    const config::ShadowSpec& cast = config::kToolbarShadow;
+    const config::ShadowSpec& cast = config::kCapsuleShadow;
     const ShadowLayer layers[] = {{cast.sigma * scale_, cast.alpha, cast.offset * scale_}};
     const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale_ + cast.offset * scale_);
     wide_shadow_->SetContent(
