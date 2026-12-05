@@ -130,6 +130,9 @@ inline constexpr float kRulerGlide = 0.06f;        // Seconds the ruler takes to
 inline constexpr double kRulerPivotLinger = 0.8;   // Seconds the ring at its pivot stays after it stops turning.
 inline constexpr float kEditorChromeRise = 10.0f;
 inline constexpr SpringSpec kEditorToolbar{0.40f, 0.86f};
+inline constexpr SpringSpec kToolbarGrip{0.30f, 0.50f};  // The grip stretching under a press and back, springing past.
+inline constexpr SpringSpec kToolbarLift{0.34f, 0.60f};
+inline constexpr float kToolbarLiftScale = 1.025f;       // The toolbar held by its grip.
 inline constexpr SpringSpec kToolLift{0.30f, 0.72f};
 inline constexpr SpringSpec kPopover{0.26f, 0.84f};
 inline constexpr float kPopoverFrom = 0.94f;

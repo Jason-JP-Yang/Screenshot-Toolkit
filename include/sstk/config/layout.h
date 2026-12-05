@@ -89,14 +89,14 @@ inline constexpr float kBrushCursorDotFrom = 6.0f;  // The least radius of the r
 // Pixels across, past which the ring is drawn over the picture rather than as the pointer, which may not show so large.
 inline constexpr int kBrushCursorLargest = 256;
 
-// The markup toolbar along the bottom, and its popovers.
-inline constexpr float kToolbarHeight = 98.0f;
+// The markup toolbar, and its popovers.
+inline constexpr float kToolbarHeight = 106.0f;
 inline constexpr float kToolbarRadius = 34.0f;
 inline constexpr float kToolbarPadding = 20.0f;
 inline constexpr float kToolCell = 44.0f;
 inline constexpr float kToolArtWidth = 30.0f;
 inline constexpr float kToolArtHeight = 106.0f;
-inline constexpr float kToolRest = 26.0f;    // From the toolbar's top to a resting tool's tip.
+inline constexpr float kToolRest = 34.0f;    // From the toolbar's edge, past the grip, to a resting tool's tip.
 inline constexpr float kToolRaise = 15.0f;   // The chosen tool stands this much higher,
 inline constexpr float kToolHover = 3.5f;    // and one under the pointer this much.
 inline constexpr float kSwatch = 29.0f;
@@ -104,8 +104,17 @@ inline constexpr float kSwatchGap = 10.0f;
 inline constexpr float kSwatchRing = 2.2f;
 inline constexpr float kToolbarSection = 22.0f;  // Between the tools, the colors, and the button that folds the toolbar away.
 inline constexpr float kToolbarFold = 34.0f;
-inline constexpr float kToolbarDragSlop = 8.0f;  // How far a press on the toolbar moves before it carries the toolbar.
-inline constexpr float kToolbarDockGap = 12.0f;  // From the controls along the top to the toolbar docked under them.
+// The grip, a short line in the middle of the edge the tools point to, which alone carries the toolbar.
+inline constexpr float kToolbarGripLength = 36.0f;
+inline constexpr float kToolbarGripThickness = 4.0f;
+inline constexpr float kToolbarGripHeldLength = 48.0f;  // Stretched and thickened while held.
+inline constexpr float kToolbarGripHeldThickness = 7.0f;
+inline constexpr float kToolbarGripInset = 9.0f;   // From the edge to its middle.
+inline constexpr float kToolbarGripReach = 84.0f;  // A press takes hold of it within this length,
+inline constexpr float kToolbarGripDepth = 20.0f;  // and this far in from the edge.
+inline constexpr float kToolbarGrid = 96.0f;       // About this far apart, the places a carried toolbar settles on.
+inline constexpr float kToolbarSideReach = 48.0f;  // Let go within the toolbar's depth and this of a side, it stands along it.
+inline constexpr float kToolbarTopGap = 12.0f;     // From the controls along the top to the highest place for the toolbar.
 inline constexpr float kMarkupButton = 65.0f;
 inline constexpr float kMarkupButtonTool = 0.70f;  // The tool in the folded button, against its size in the toolbar.
 inline constexpr float kPopoverGap = 10.0f;

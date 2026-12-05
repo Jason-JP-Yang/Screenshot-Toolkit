@@ -87,7 +87,11 @@ struct ToolBox {
   bool object_eraser = false;
   uint32_t custom_color = 0x8E5CF7;
   bool custom_used = false;
-  int dock = 1;  // Where the markup toolbar was left, as a ToolbarDock.
+  // Where the markup toolbar was left: standing along a side or lying across, and how far along the room it moves in,
+  // from the left and from the top, each from 0 to 1.
+  bool toolbar_upright = false;
+  float toolbar_x = 0.5f;
+  float toolbar_y = 1.0f;
 
   ToolBox();
   float WidthOf(Tool tool, int index) const;  // Device independent pixels.

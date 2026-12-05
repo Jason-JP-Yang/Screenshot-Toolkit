@@ -21,6 +21,9 @@ Built programs are kept per version in the local `release/` folder, created by `
 - With a mouse, the ink pen and the brush narrow at an end only where the stroke was flicked: moving fast, with no rest before moving off or after stopping. A short pause keeps the end full. The first mark waits for the mouse to move, so a stroke starts as wide as it goes instead of as a full-width dot.
 - With a mouse, the ink pen thins more gently, by the hand's own speed on screen, to no less than 74% of its width. The pen's and the brush's widths follow the speed gradually along the stroke, over about 28 pixels, and a rest no longer counts as slow movement, so a quick moment between the mouse's reports shows no bump and a pause no swelling.
 - Shift and the wheel no longer pan the picture sideways; a sideways wheel still does.
+- The markup toolbar is carried only by its grip, a short line in the middle of the edge its tools point to, and a press anywhere else on it no longer moves it. Pressed, the grip stretches and thickens on a springy bounce and the toolbar rises a little about it, then follows the pointer, with nothing marking where it will land. The toolbar is 8 pixels deeper to make room for the grip.
+- Let go, the toolbar settles on the nearest place of an even grid over the screen, about 96 pixels apart, which includes every edge and the very middle, so it rests anywhere rather than only along the edges. Let go with the pointer near a side, it stands along that side. Its tools point toward the middle of the screen. Against an edge the picture is fitted clear of it; anywhere else it floats over the picture.
+- Folded, the toolbar goes into whichever of the four corners is nearest to it, the top ones just below the controls. The round button stays in its corner: it no longer drags, and letting go over it unfolds the toolbar back where it was.
 
 ### Fixed
 

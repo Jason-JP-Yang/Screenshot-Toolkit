@@ -91,34 +91,29 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   const float longest = std::max(width_, height_);
   const float radius = config::kToolbarRadius * scale;
   const LONG button = Px(config::kMarkupButton, scale);
-  dock_ = static_cast<ToolbarDock>(std::clamp(Tools().dock, 0, kToolbarDocks - 1));
-  if (!Fits(dock_)) dock_ = ToolbarDock::kBottom;
-  button_right_ = side() == ToolbarSide::kRight;
-  button_rect_ = ButtonRect(button_right_);
-
-  // Where a dragged toolbar will land.
-  landing_ = compositor_.CreateVisual();
-  landing_effect_ = compositor_.CreateEffectGroup();
-  landing_->SetEffect(landing_effect_.Get());
-  landing_clip_ = compositor_.CreateClip();
-  landing_clip_->SetLeft(0.0f);
-  landing_clip_->SetTop(0.0f);
-  landing_->SetClip(landing_clip_.Get());
-  landing_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
-  const float landing_alpha = std::min(palette.hover_alpha * config::kToolbarLandingShare, 1.0f);
-  landing_->AddVisual(compositor_.CreateSolidVisual(static_cast<uint32_t>(landing_alpha * 255.0f + 0.5f) << 24 | palette.hover, longest, longest).Get(), FALSE,
-                      nullptr);
-  layer_->AddVisual(landing_.Get(), FALSE, nullptr);
+  const ToolBox& tools = Tools();
+  upright_ = tools.toolbar_upright && UprightFits();
+  const RECT room = Room(upright_);
+  const SIZE extent = Extent(upright_);
+  const POINT kept{std::lround(static_cast<float>(room.left) + std::clamp(tools.toolbar_x, 0.0f, 1.0f) * static_cast<float>(room.right - room.left) +
+                               static_cast<float>(extent.cx) * 0.5f),
+                   std::lround(static_cast<float>(room.top) + std::clamp(tools.toolbar_y, 0.0f, 1.0f) * static_cast<float>(room.bottom - room.top) +
+                               static_cast<float>(extent.cy) * 0.5f)};
+  panel_ = Settle(kept, upright_);
+  turns_ = TurnsAt(panel_, upright_);
+  button_rect_ = ButtonRect(panel_);
 
   root_ = compositor_.CreateVisual();
   root_effect_ = compositor_.CreateEffectGroup();
   root_->SetEffect(root_effect_.Get());
   layer_->AddVisual(root_.Get(), FALSE, nullptr);
   shape_ = compositor_.CreateVisual();
+  lift_ = compositor_.CreateScale();
+  shape_->SetTransform(lift_.Get());
   root_->AddVisual(shape_.Get(), FALSE, nullptr);
 
   // Two shadows, the toolbar's and the button's, as the shape between them moves too fast to need one of its own. The
-  // toolbar's is drawn for its dock.
+  // toolbar's is drawn for the way it lies.
   const config::ShadowSpec& cast = config::kToolbarShadow;
   const ShadowLayer layers[] = {{cast.sigma * scale, cast.alpha, cast.offset * scale}};
   const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale + cast.offset * scale);
@@ -196,6 +191,15 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   fold_icon_ = ImageVisual(compositor_, RenderEditorIcon(EditorIcon::kFold, icon, scale, palette.control_ink));
   contents_->AddVisual(fold_icon_.Get(), FALSE, nullptr);
 
+  grip_ = compositor_.CreateVisual();
+  grip_effect_ = compositor_.CreateEffectGroup();
+  grip_->SetEffect(grip_effect_.Get());
+  grip_clip_ = compositor_.CreateClip();
+  grip_->SetClip(grip_clip_.Get());
+  grip_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  grip_->AddVisual(compositor_.CreateSolidVisual(0xFF000000u | palette.control_ink, longest, longest).Get(), FALSE, nullptr);
+  contents_->AddVisual(grip_.Get(), FALSE, nullptr);
+
   // Folded, the shape shows the tool in hand at a slant, the stroke it has just drawn trailing from its point.
   badge_ = compositor_.CreateVisual();
   badge_effect_ = compositor_.CreateEffectGroup();
@@ -243,18 +247,22 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   popover_alpha_.Bind(popover_effect_.Get(), opacity);
   popover_pop_.Bind(popover_scale_.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX));
   popover_pop_.Bind(popover_scale_.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleY));
-  landing_x_.Bind(landing_.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX));
-  landing_y_.Bind(landing_.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
-  landing_w_.Bind(landing_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight));
-  landing_h_.Bind(landing_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetBottom));
-  landing_alpha_.Bind(landing_effect_.Get(), opacity);
+  lift_scale_.Bind(lift_.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX));
+  lift_scale_.Bind(lift_.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleY));
+  grip_left_.Bind(grip_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetLeft));
+  grip_top_.Bind(grip_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetTop));
+  grip_right_.Bind(grip_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight));
+  grip_bottom_.Bind(grip_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetBottom));
+  grip_round_.Bind(grip_clip_.Get(), SetClipRadii);
+  grip_alpha_.Bind(grip_effect_.Get(), opacity);
   alpha_.Snap(0.0f);
   slide_.Snap(0.0f);
   fold_hover_.Snap(0.0f);
   badge_hover_.Snap(0.0f);
   popover_alpha_.Snap(0.0f);
   popover_pop_.Snap(1.0f);
-  landing_alpha_.Snap(0.0f);
+  lift_scale_.Snap(1.0f);
+  grip_alpha_.Snap(config::kToolbarGripAlpha);
   Layout();
   Morph(false, TimeBase{}, true);
   RenderBadge();
@@ -275,106 +283,108 @@ Image MarkupToolbar::ToolImage(Tool tool, bool percent, int turns) const {
 }
 
 void MarkupToolbar::RenderTool(Slot& slot) {
-  slot.art = compositor_.CreateSurface(ToolImage(slot.tool, true, Turns()), false);
+  slot.art = compositor_.CreateSurface(ToolImage(slot.tool, true, turns_), false);
   slot.visual->SetContent(slot.art.Get());
 }
 
 ToolbarSide MarkupToolbar::side() const {
-  switch (dock_) {
-    case ToolbarDock::kTopLeft:
-    case ToolbarDock::kTop:
-    case ToolbarDock::kTopRight:
-      return ToolbarSide::kTop;
-    case ToolbarDock::kLeft:
-      return ToolbarSide::kLeft;
-    case ToolbarDock::kRight:
-      return ToolbarSide::kRight;
-    default:
-      return ToolbarSide::kBottom;
-  }
+  if (upright_) return turns_ == 1 ? ToolbarSide::kLeft : ToolbarSide::kRight;
+  const RECT room = Room(false);
+  if (panel_.top >= room.bottom) return ToolbarSide::kBottom;
+  if (panel_.top <= room.top) return ToolbarSide::kTop;
+  return ToolbarSide::kNone;
 }
 
-int MarkupToolbar::Turns() const {
-  switch (side()) {
-    case ToolbarSide::kTop:
-      return 2;
-    case ToolbarSide::kLeft:
-      return 1;
-    case ToolbarSide::kRight:
-      return 3;
-    default:
-      return 0;
-  }
+SIZE MarkupToolbar::Extent(bool upright) const {
+  const LONG length = std::lround(width_);
+  const LONG depth = std::lround(height_);
+  return upright ? SIZE{depth, length} : SIZE{length, depth};
 }
 
-RECT MarkupToolbar::DockRect(ToolbarDock dock) const {
+RECT MarkupToolbar::Room(bool upright) const {
   const LONG margin = Px(config::kEditorMargin, scale_);
-  const LONG w = std::lround(width_);
-  const LONG h = std::lround(height_);
-  const LONG top = std::lround(ceiling_);
-  const LONG bottom = monitor_.cy - margin;
-  const LONG middle = std::lround((static_cast<float>(monitor_.cx) - width_) * 0.5f);
-  const LONG upright = std::clamp(std::lround((static_cast<float>(top + bottom) - width_) * 0.5f), top, std::max(bottom - w, top));
-  switch (dock) {
-    case ToolbarDock::kBottomLeft:
-      return RECT{margin, bottom - h, margin + w, bottom};
-    case ToolbarDock::kBottomRight:
-      return RECT{monitor_.cx - margin - w, bottom - h, monitor_.cx - margin, bottom};
-    case ToolbarDock::kTopLeft:
-      return RECT{margin, top, margin + w, top + h};
-    case ToolbarDock::kTop:
-      return RECT{middle, top, middle + w, top + h};
-    case ToolbarDock::kTopRight:
-      return RECT{monitor_.cx - margin - w, top, monitor_.cx - margin, top + h};
-    case ToolbarDock::kLeft:
-      return RECT{margin, upright, margin + h, upright + w};
-    case ToolbarDock::kRight:
-      return RECT{monitor_.cx - margin - h, upright, monitor_.cx - margin, upright + w};
-    default:
-      return RECT{middle, bottom - h, middle + w, bottom};
-  }
+  const SIZE extent = Extent(upright);
+  return RECT{margin, std::lround(ceiling_), monitor_.cx - margin - extent.cx, monitor_.cy - margin - extent.cy};
 }
 
-// Standing up along a side needs the height of the toolbar's length below the controls; lying along an edge, the
-// places at either end need room apart from the middle.
-bool MarkupToolbar::Fits(ToolbarDock dock) const {
-  const LONG margin = Px(config::kEditorMargin, scale_);
-  if (Upright(dock)) return static_cast<float>(monitor_.cy - margin) - ceiling_ >= width_;
-  if (dock == ToolbarDock::kBottom || dock == ToolbarDock::kTop) return true;
-  return static_cast<float>(monitor_.cx - margin * 2) >= width_ * 1.4f;
+// Standing up along a side needs the toolbar's length below the controls.
+bool MarkupToolbar::UprightFits() const {
+  const RECT room = Room(true);
+  return room.bottom >= room.top;
 }
 
-ToolbarDock MarkupToolbar::NearestDock(POINT center) const {
-  ToolbarDock nearest = ToolbarDock::kBottom;
-  double best = 1e300;
-  for (int i = 0; i < kToolbarDocks; ++i) {
-    const auto dock = static_cast<ToolbarDock>(i);
-    if (!Fits(dock)) continue;
-    const RECT rect = DockRect(dock);
-    const double dx = (rect.left + rect.right) * 0.5 - center.x;
-    const double dy = (rect.top + rect.bottom) * 0.5 - center.y;
-    if (dx * dx + dy * dy < best) {
-      best = dx * dx + dy * dy;
-      nearest = dock;
-    }
-  }
-  return nearest;
+// Lying across, the grid runs both ways over the room; standing, it runs down either side. Each way it is evenly spaced
+// from one end of the room to the other, so the toolbar can rest against every edge and in the very middle.
+RECT MarkupToolbar::Settle(POINT center, bool upright) const {
+  const RECT room = Room(upright);
+  const SIZE extent = Extent(upright);
+  const float step = config::kToolbarGrid * scale_;
+  const auto snap = [step](LONG from, LONG to, float at) {
+    if (to <= from) return (from + to) / 2;
+    const float travel = static_cast<float>(to - from);
+    const int steps = std::max(2, 2 * static_cast<int>(std::lround(travel / (step * 2.0f))));
+    const float each = travel / static_cast<float>(steps);
+    const int index = std::clamp(static_cast<int>(std::lround((at - static_cast<float>(from)) / each)), 0, steps);
+    return from + std::lround(each * static_cast<float>(index));
+  };
+  const LONG x = upright ? (center.x * 2 < monitor_.cx ? room.left : room.right)
+                         : snap(room.left, room.right, static_cast<float>(center.x) - static_cast<float>(extent.cx) * 0.5f);
+  const LONG y = snap(room.top, room.bottom, static_cast<float>(center.y) - static_cast<float>(extent.cy) * 0.5f);
+  return RECT{x, y, x + extent.cx, y + extent.cy};
 }
 
-RECT MarkupToolbar::ButtonRect(bool right) const {
+// The tools point toward the middle of the screen: up from its lower half, down from its upper half, and across from
+// either side.
+int MarkupToolbar::TurnsAt(const RECT& rect, bool upright) const {
+  if (upright) return rect.left + rect.right < monitor_.cx ? 1 : 3;
+  return rect.top + rect.bottom < monitor_.cy ? 2 : 0;
+}
+
+// The corner of the room nearest to the toolbar. One across the middle, to within rounding, folds to the left.
+RECT MarkupToolbar::ButtonRect(const RECT& from) const {
   const LONG margin = Px(config::kEditorMargin, scale_);
   const LONG button = Px(config::kMarkupButton, scale_);
-  const LONG left = right ? monitor_.cx - margin - button : margin;
-  return RECT{left, monitor_.cy - margin - button, left + button, monitor_.cy - margin};
+  const LONG left = from.left + from.right > monitor_.cx + 1 ? monitor_.cx - margin - button : margin;
+  const LONG top = from.top + from.bottom < monitor_.cy ? std::lround(ceiling_) : monitor_.cy - margin - button;
+  return RECT{left, top, left + button, top + button};
 }
 
-// Laid along an edge the tools stand side by side across the toolbar's depth, then the colors three by two, then the
-// button that folds it; standing along a side, the same from the top down, the colors two by three. The tools lie
-// turned to point away from the edge, their bodies running on past it.
+void MarkupToolbar::Keep() const {
+  ToolBox& tools = Tools();
+  const RECT room = Room(upright_);
+  tools.toolbar_upright = upright_;
+  tools.toolbar_x = room.right > room.left ? static_cast<float>(panel_.left - room.left) / static_cast<float>(room.right - room.left) : 0.5f;
+  tools.toolbar_y = room.bottom > room.top ? static_cast<float>(panel_.top - room.top) / static_cast<float>(room.bottom - room.top) : 0.5f;
+}
+
+// The grip lies along the middle of the edge the tools point to, and stretches and thickens while held.
+void MarkupToolbar::PlaceGrip(bool held, const TimeBase& now, bool immediate) {
+  IDCompositionDevice* dc = compositor_.device();
+  const float length = std::round((held ? config::kToolbarGripHeldLength : config::kToolbarGripLength) * scale_);
+  const float thickness = std::round((held ? config::kToolbarGripHeldThickness : config::kToolbarGripThickness) * scale_);
+  const bool across = turns_ % 2 == 1;
+  const float half_w = (across ? thickness : length) * 0.5f;
+  const float half_h = (across ? length : thickness) * 0.5f;
+  const auto set = [&](AnimFloat& value, float target) {
+    if (immediate || dc == nullptr) {
+      value.Snap(target);
+    } else {
+      value.To(dc, now, target, config::kToolbarGrip);
+    }
+  };
+  set(grip_left_, std::round(grip_x_ - half_w));
+  set(grip_top_, std::round(grip_y_ - half_h));
+  set(grip_right_, std::round(grip_x_ - half_w) + half_w * 2.0f);
+  set(grip_bottom_, std::round(grip_y_ - half_h) + half_h * 2.0f);
+  set(grip_round_, thickness * 0.5f);
+}
+
+// Lying across, the tools stand side by side across the toolbar's depth, then the colors three by two, then the button
+// that folds it; standing along a side, the same from the top down, the colors two by three. The tools lie turned to
+// point inward, their bodies running on past the far edge.
 void MarkupToolbar::Layout() {
-  const int turns = Turns();
-  const bool upright = Upright(dock_);
-  panel_ = DockRect(dock_);
+  const int turns = turns_;
+  const bool upright = upright_;
   const LONG pw = panel_.right - panel_.left;
   const LONG ph = panel_.bottom - panel_.top;
   const bool turned = turns != laid_turns_;
@@ -451,17 +461,48 @@ void MarkupToolbar::Layout() {
   const LONG icon = Px(config::kEditorIcon, scale_);
   fold_icon_->SetOffsetX(static_cast<float>(button.x + (fold - icon) / 2));
   fold_icon_->SetOffsetY(static_cast<float>(button.y + (fold - icon) / 2));
+
+  const float inset = config::kToolbarGripInset * scale_;
+  const LONG reach = Px(config::kToolbarGripReach, scale_);
+  const LONG grip_depth = Px(config::kToolbarGripDepth, scale_);
+  const LONG mid_x = panel_.left + pw / 2;
+  const LONG mid_y = panel_.top + ph / 2;
+  switch (turns) {
+    case 2:
+      grip_x_ = static_cast<float>(pw) * 0.5f;
+      grip_y_ = static_cast<float>(ph) - inset;
+      grip_rect_ = RECT{mid_x - reach / 2, panel_.bottom - grip_depth, mid_x + reach / 2, panel_.bottom};
+      break;
+    case 1:
+      grip_x_ = static_cast<float>(pw) - inset;
+      grip_y_ = static_cast<float>(ph) * 0.5f;
+      grip_rect_ = RECT{panel_.right - grip_depth, mid_y - reach / 2, panel_.right, mid_y + reach / 2};
+      break;
+    case 3:
+      grip_x_ = inset;
+      grip_y_ = static_cast<float>(ph) * 0.5f;
+      grip_rect_ = RECT{panel_.left, mid_y - reach / 2, panel_.left + grip_depth, mid_y + reach / 2};
+      break;
+    default:
+      grip_x_ = static_cast<float>(pw) * 0.5f;
+      grip_y_ = inset;
+      grip_rect_ = RECT{mid_x - reach / 2, panel_.top, mid_x + reach / 2, panel_.top + grip_depth};
+      break;
+  }
+  if (turned || reshaped) PlaceGrip(false, TimeBase{}, true);
   Lift(TimeBase{});
 }
 
-void MarkupToolbar::Land(ToolbarDock dock, const TimeBase& now) {
+void MarkupToolbar::Land(const RECT& rect, bool upright, const TimeBase& now) {
   IDCompositionDevice* dc = compositor_.device();
-  const int turns = laid_turns_;
-  dock_ = dock;
-  Tools().dock = static_cast<int>(dock);
+  const int turns = turns_;
+  upright_ = upright;
+  panel_ = rect;
+  turns_ = TurnsAt(rect, upright);
+  Keep();
   Layout();
   // Turned another way, the contents and the shadow are laid out again unseen and come back once the shape has moved.
-  if (laid_turns_ != turns && dc != nullptr) {
+  if (turns_ != turns && dc != nullptr) {
     contents_alpha_.Snap(0.0f);
     wide_shadow_alpha_.Snap(0.0f);
   }
@@ -522,7 +563,7 @@ void MarkupToolbar::RenderBadge() {
   badge_line_->SetContent(compositor_.CreateSurface(line, false).Get());
 }
 
-// Between the toolbar at its dock and the round button in a bottom corner, or between two docks: the shape slides and
+// Between the toolbar at its place and the round button in a corner, or between two places: the shape slides and
 // changes size, its contents fading out first, and grows back with them fading in after.
 void MarkupToolbar::Morph(bool fold, const TimeBase& now, bool immediate) {
   IDCompositionDevice* dc = compositor_.device();
@@ -585,10 +626,10 @@ void MarkupToolbar::RenderSwatches() {
   }
 }
 
-// The chosen tool, and the one under the pointer, stand out from the edge the toolbar rests along.
+// The chosen tool, and the one under the pointer, stand out toward the edge the tools point to.
 void MarkupToolbar::Lift(const TimeBase& now) {
   const Tool current = Tools().tool;
-  const int turns = Turns();
+  const int turns = turns_;
   const float inward = turns == 1 || turns == 2 ? 1.0f : -1.0f;
   const bool snap = now.seconds <= 0.0 || compositor_.device() == nullptr;
   for (size_t i = 0; i < slots_.size(); ++i) {
@@ -612,7 +653,8 @@ void MarkupToolbar::Show(const TimeBase& now, double delay) {
   if (shown_) return;
   shown_ = true;
   IDCompositionDevice* dc = compositor_.device();
-  const float away = side() == ToolbarSide::kTop && !folded_ ? -1.0f : 1.0f;
+  const RECT& rect = folded_ ? button_rect_ : panel_;
+  const float away = rect.top + rect.bottom < monitor_.cy ? -1.0f : 1.0f;
   if (alpha_.ValueAt(now.seconds) < 0.02f) slide_.Snap(24.0f * scale_ * away);
   alpha_.To(dc, now, 1.0f, config::kEditorFade, delay);
   slide_.To(dc, now, 0.0f, config::kEditorToolbar, delay);
@@ -622,14 +664,23 @@ void MarkupToolbar::Hide(const TimeBase& now) {
   shown_ = false;
   IDCompositionDevice* dc = compositor_.device();
   ClosePopover(now);
-  const float away = side() == ToolbarSide::kTop && !folded_ ? -1.0f : 1.0f;
+  const RECT& rect = folded_ ? button_rect_ : panel_;
+  const float away = rect.top + rect.bottom < monitor_.cy ? -1.0f : 1.0f;
   alpha_.To(dc, now, 0.0f, config::kEditorFade);
   slide_.To(dc, now, 16.0f * scale_ * away, config::kEditorFade);
   fold_hover_.To(dc, now, 0.0f, config::kQuickFade);
   badge_hover_.To(dc, now, 0.0f, config::kQuickFade);
-  landing_alpha_.To(dc, now, 0.0f, config::kQuickFade);
+  // Put away while carried, it waits at its place for the next time it shows.
+  if (gripping_) {
+    lift_scale_.Snap(1.0f);
+    PlaceGrip(false, now, true);
+    Morph(folded_, now, true);
+  }
+  over_grip_ = false;
+  grip_alpha_.Snap(config::kToolbarGripAlpha);
   hover_slot_ = -1;
   pressing_ = false;
+  gripping_ = false;
   carrying_ = false;
 }
 
@@ -638,10 +689,9 @@ void MarkupToolbar::Fold(bool fold, const TimeBase& now) {
   folded_ = fold;
   IDCompositionDevice* dc = compositor_.device();
   ClosePopover(now);
-  // Folded, it goes to whichever bottom corner is nearer.
+  // Folded, it goes to the corner nearest to it, and unfolds back to where it was.
   if (fold) {
-    button_right_ = panel_.left + panel_.right > monitor_.cx;
-    button_rect_ = ButtonRect(button_right_);
+    button_rect_ = ButtonRect(panel_);
     RenderBadge();
   }
   Morph(fold, now, !shown_);
@@ -662,13 +712,17 @@ bool MarkupToolbar::Contains(POINT point) const {
   return folded_ ? PtInRect(&button_rect_, point) != FALSE : PtInRect(&panel_, point) != FALSE;
 }
 
+bool MarkupToolbar::OnGrip(POINT point) const {
+  return shown_ && !folded_ && (gripping_ || PtInRect(&grip_rect_, point) != FALSE);
+}
+
 RECT MarkupToolbar::Inner(float left, float top, float width, float height) const {
   const LONG x = popover_rect_.left + Px(left, scale_);
   const LONG y = popover_rect_.top + Px(top, scale_);
   return RECT{x, y, x + Px(width, scale_), y + Px(height, scale_)};
 }
 
-// A popover opens on the side of the toolbar facing into the screen, beside what opened it.
+// A popover opens on the side of the toolbar the tools point to, beside what opened it.
 void MarkupToolbar::OpenPopover(Popover kind, POINT anchor, const TimeBase& now) {
   if (popover_ == kind) {
     ClosePopover(now);
@@ -692,18 +746,18 @@ void MarkupToolbar::OpenPopover(Popover kind, POINT anchor, const TimeBase& now)
   LONG y = panel_.top - gap - h;
   float center_x = static_cast<float>(std::clamp(anchor.x - x, 0L, w));
   float center_y = static_cast<float>(h);
-  switch (side()) {
-    case ToolbarSide::kTop:
+  switch (turns_) {
+    case 2:
       y = panel_.bottom + gap;
       center_y = 0.0f;
       break;
-    case ToolbarSide::kLeft:
+    case 1:
       x = panel_.right + gap;
       y = across_y;
       center_x = 0.0f;
       center_y = static_cast<float>(std::clamp(anchor.y - y, 0L, h));
       break;
-    case ToolbarSide::kRight:
+    case 3:
       x = panel_.left - gap - w;
       y = across_y;
       center_x = static_cast<float>(w);
@@ -874,17 +928,32 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
     }
     return ToolbarEvent::kNone;
   }
-  // A press may go on to carry the toolbar, or the button, somewhere else. The button unfolds when let go unmoved.
+  // The folded button stays in its corner and unfolds when let go over it.
   const RECT& under = folded_ ? button_rect_ : panel_;
   if (!PtInRect(&under, point)) return ToolbarEvent::kNone;
-  pressing_ = true;
-  carrying_ = false;
-  pressed_ = point;
   last_point_ = point;
-  grab_ = POINT{point.x - under.left, point.y - under.top};
-  if (folded_) return ToolbarEvent::kNone;
+  if (folded_) {
+    pressing_ = true;
+    return ToolbarEvent::kNone;
+  }
+  // Held by its grip, the toolbar rises a little about it as the grip stretches, and follows the pointer.
+  if (PtInRect(&grip_rect_, point)) {
+    IDCompositionDevice* dc = compositor_.device();
+    ClosePopover(now);
+    pressing_ = true;
+    gripping_ = true;
+    carrying_ = false;
+    grab_ = POINT{point.x - std::lround(shape_x_.ValueAt(now.seconds)), point.y - std::lround(shape_y_.ValueAt(now.seconds))};
+    hover_slot_ = -1;
+    Lift(now);
+    lift_->SetCenterX(grip_x_);
+    lift_->SetCenterY(grip_y_);
+    lift_scale_.To(dc, now, config::kToolbarLiftScale, config::kToolbarLift);
+    PlaceGrip(true, now, false);
+    grip_alpha_.To(dc, now, config::kToolbarGripHeldAlpha, config::kQuickFade);
+    return ToolbarEvent::kNone;
+  }
   if (PtInRect(&fold_, point)) {
-    pressing_ = false;
     Fold(true, now);
     return ToolbarEvent::kFolded;
   }
@@ -923,44 +992,15 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
 
 ToolbarEvent MarkupToolbar::Drag(POINT point, const TimeBase& now) {
   if (pressing_ && !dragging_opacity_) {
+    if (point.x == last_point_.x && point.y == last_point_.y) return ToolbarEvent::kNone;
     last_point_ = point;
-    IDCompositionDevice* dc = compositor_.device();
-    const bool starting = !carrying_;
-    if (starting) {
-      const LONG slop = Px(config::kToolbarDragSlop, scale_);
-      if (std::abs(point.x - pressed_.x) <= slop && std::abs(point.y - pressed_.y) <= slop) return ToolbarEvent::kNone;
+    if (!gripping_) return ToolbarEvent::kNone;
+    if (!carrying_) {
       carrying_ = true;
-      ClosePopover(now);
-      hover_slot_ = -1;
-      Lift(now);
-      fold_hover_.To(dc, now, 0.0f, config::kQuickFade);
-      badge_hover_.To(dc, now, 0.0f, config::kQuickFade);
-      const float button = static_cast<float>(button_rect_.right - button_rect_.left);
-      SetClipRadii(landing_clip_.Get(), folded_ ? button * 0.5f : config::kToolbarRadius * scale_, nullptr);
-      landing_alpha_.To(dc, now, 1.0f, config::kQuickFade);
+      fold_hover_.To(compositor_.device(), now, 0.0f, config::kQuickFade);
     }
-    // It follows the pointer, and where it would land shows under it.
     shape_x_.Snap(static_cast<float>(point.x - grab_.x));
     shape_y_.Snap(static_cast<float>(point.y - grab_.y));
-    RECT target{};
-    if (folded_) {
-      target = ButtonRect(point.x * 2 > monitor_.cx);
-    } else {
-      const POINT center{point.x - grab_.x + (panel_.right - panel_.left) / 2, point.y - grab_.y + (panel_.bottom - panel_.top) / 2};
-      landing_dock_ = NearestDock(center);
-      target = DockRect(landing_dock_);
-    }
-    const auto place = [&](AnimFloat& value, LONG to) {
-      if (starting || dc == nullptr) {
-        value.Snap(static_cast<float>(to));
-      } else {
-        value.To(dc, now, static_cast<float>(to), config::kEditorToolbar);
-      }
-    };
-    place(landing_x_, target.left);
-    place(landing_y_, target.top);
-    place(landing_w_, target.right - target.left);
-    place(landing_h_, target.bottom - target.top);
     return ToolbarEvent::kNone;
   }
   if (!dragging_opacity_ || popover_ != Popover::kInk) return ToolbarEvent::kNone;
@@ -977,34 +1017,46 @@ ToolbarEvent MarkupToolbar::Drag(POINT point, const TimeBase& now) {
   return ToolbarEvent::kInk;
 }
 
+// Let go, the carried toolbar settles on the grid's place nearest to where it was left, standing up along a side when
+// the pointer is let go near one.
 ToolbarEvent MarkupToolbar::Release(const TimeBase& now) {
   dragging_opacity_ = false;
   const bool pressing = pressing_;
+  const bool gripping = gripping_;
   const bool carrying = carrying_;
   pressing_ = false;
+  gripping_ = false;
   carrying_ = false;
   if (!pressing) return ToolbarEvent::kNone;
-  if (carrying) landing_alpha_.To(compositor_.device(), now, 0.0f, config::kQuickFade);
   if (folded_) {
-    if (!carrying) {
-      Fold(false, now);
-      return ToolbarEvent::kUnfolded;
-    }
-    button_right_ = last_point_.x * 2 > monitor_.cx;
-    button_rect_ = ButtonRect(button_right_);
-    Morph(true, now, false);
-    return ToolbarEvent::kNone;
+    if (!PtInRect(&button_rect_, last_point_)) return ToolbarEvent::kNone;
+    Fold(false, now);
+    return ToolbarEvent::kUnfolded;
   }
-  if (!carrying) return ToolbarEvent::kNone;
-  const bool moved = landing_dock_ != dock_;
-  Land(landing_dock_, now);
-  return moved ? ToolbarEvent::kDocked : ToolbarEvent::kNone;
+  if (!gripping) return ToolbarEvent::kNone;
+  IDCompositionDevice* dc = compositor_.device();
+  ToolbarEvent event = ToolbarEvent::kNone;
+  if (carrying) {
+    const LONG reach = Px(config::kEditorMargin + config::kToolbarSideReach, scale_) + std::lround(height_);
+    const bool upright = UprightFits() && (last_point_.x < reach || last_point_.x >= monitor_.cx - reach);
+    const POINT center{last_point_.x - grab_.x + (panel_.right - panel_.left) / 2, last_point_.y - grab_.y + (panel_.bottom - panel_.top) / 2};
+    const RECT target = Settle(center, upright);
+    if (upright != upright_ || !EqualRect(&target, &panel_)) event = ToolbarEvent::kPlaced;
+    Land(target, upright, now);
+  }
+  lift_scale_.To(dc, now, 1.0f, config::kToolbarLift);
+  PlaceGrip(false, now, false);
+  over_grip_ = PtInRect(&grip_rect_, last_point_) != FALSE;
+  grip_alpha_.To(dc, now, over_grip_ ? config::kToolbarGripHoverAlpha : config::kToolbarGripAlpha, config::kEditorFade);
+  return event;
 }
 
 void MarkupToolbar::Hover(POINT point, const TimeBase& now) {
-  if (carrying_) return;
+  if (gripping_) return;
+  IDCompositionDevice* dc = compositor_.device();
+  const bool on_grip = shown_ && !folded_ && PtInRect(&grip_rect_, point);
   int over = -1;
-  if (shown_ && !folded_ && PtInRect(&panel_, point)) {
+  if (shown_ && !folded_ && !on_grip && PtInRect(&panel_, point)) {
     for (size_t i = 0; i < slots_.size(); ++i) {
       if (PtInRect(&slots_[i].rect, point)) over = static_cast<int>(i);
     }
@@ -1013,10 +1065,14 @@ void MarkupToolbar::Hover(POINT point, const TimeBase& now) {
     hover_slot_ = over;
     Lift(now);
   }
+  if (on_grip != over_grip_) {
+    over_grip_ = on_grip;
+    grip_alpha_.To(dc, now, on_grip ? config::kToolbarGripHoverAlpha : config::kToolbarGripAlpha, config::kQuickFade);
+  }
   const bool on_fold = shown_ && !folded_ && PtInRect(&fold_, point);
-  fold_hover_.To(compositor_.device(), now, on_fold ? palette_.hover_alpha : 0.0f, config::kQuickFade);
+  fold_hover_.To(dc, now, on_fold ? palette_.hover_alpha : 0.0f, config::kQuickFade);
   const bool on_button = shown_ && folded_ && PtInRect(&button_rect_, point);
-  badge_hover_.To(compositor_.device(), now, on_button ? palette_.hover_alpha : 0.0f, config::kQuickFade);
+  badge_hover_.To(dc, now, on_button ? palette_.hover_alpha : 0.0f, config::kQuickFade);
 }
 
 void MarkupToolbar::Refresh(const TimeBase& now) {

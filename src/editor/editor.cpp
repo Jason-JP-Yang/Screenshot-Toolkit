@@ -361,7 +361,7 @@ void Editor::BuildVisuals() {
   root_->AddVisual(chrome_layer_.Get(), FALSE, nullptr);
   capsule_ = std::make_unique<Capsule>(compositor_, chrome_layer_.Get(), scale_, size_, palette.capsule);
   chrome_ = std::make_unique<EditorChrome>(compositor_, chrome_layer_.Get(), scale_, size_, palette);
-  toolbar_ = std::make_unique<MarkupToolbar>(compositor_, chrome_layer_.Get(), scale_, size_, chrome_->bottom() + config::kToolbarDockGap * scale_, palette);
+  toolbar_ = std::make_unique<MarkupToolbar>(compositor_, chrome_layer_.Get(), scale_, size_, chrome_->bottom() + config::kToolbarTopGap * scale_, palette);
   bin_layer_ = compositor_.CreateVisual();
   root_->AddVisual(bin_layer_.Get(), FALSE, nullptr);
 
@@ -701,7 +701,7 @@ RectF Editor::Area() const {
   float left = side;
   float right = static_cast<float>(size_.cx) - side;
   float bottom = static_cast<float>(size_.cy) - top;
-  // The picture keeps clear of the toolbar, along whichever edge it rests.
+  // The picture keeps clear of the toolbar resting against an edge; anywhere else the toolbar floats over it.
   if (phase_ != Phase::kChoosing && toolbar_->shown() && !toolbar_->folded()) {
     const RECT panel = toolbar_->panel();
     const float gap = config::kEditorPictureBottom * scale_;
@@ -715,8 +715,10 @@ RectF Editor::Area() const {
       case ToolbarSide::kRight:
         right = std::min(right, static_cast<float>(panel.left) - gap);
         break;
-      default:
+      case ToolbarSide::kBottom:
         bottom = static_cast<float>(panel.top) - gap;
+        break;
+      default:
         break;
     }
   }
@@ -1765,7 +1767,7 @@ void Editor::HandleToolbar(ToolbarEvent event, const TimeBase& now) {
       break;
     case ToolbarEvent::kFolded:
     case ToolbarEvent::kUnfolded:
-    case ToolbarEvent::kDocked:
+    case ToolbarEvent::kPlaced:
       Refit(config::kEditorToolbar, now);
       break;
     default:
@@ -1962,6 +1964,7 @@ void Editor::UpdateCursor(POINT point) {
       }
     }
   }
+  if (phase_ == Phase::kEditing && toolbar_->OnGrip(point)) cursor = LoadCursorW(nullptr, IDC_SIZEALL);
   if (ring) {
     ShowBrushRing(point);
   } else {

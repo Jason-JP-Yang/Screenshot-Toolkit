@@ -1,9 +1,10 @@
 // The markup toolbar: the tools standing in a row with the chosen one raised, the colors, and a button that folds it
-// away into a round one in the bottom corner nearer to it. Pressing the chosen tool again opens its popover: widths and
-// opacity for one that lays down color, widths and kind for the eraser. The last swatch opens a grid of colors.
+// away into a round one in the screen's corner nearest to it. Pressing the chosen tool again opens its popover: widths
+// and opacity for one that lays down color, widths and kind for the eraser. The last swatch opens a grid of colors.
 //
-// Dragged, it lands at the nearest of a few places: along the bottom or the top, at the left, middle, or right, or
-// standing up along either side. Its tools always point into the screen, and their labels stay upright.
+// Only the grip on its edge carries it. Let go, it settles on the nearest place of an even grid over the screen, lying
+// across, or standing up along a side when let go near one. Its tools point toward the middle of the screen, and their
+// labels stay upright.
 #pragma once
 
 #include "sstk/config/colors.h"
@@ -16,17 +17,14 @@
 
 namespace sstk {
 
-enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kDocked };
+enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kPlaced };
 
-enum class ToolbarDock { kBottomLeft, kBottom, kBottomRight, kTopLeft, kTop, kTopRight, kLeft, kRight };
-inline constexpr int kToolbarDocks = 8;
-
-// The edge of the screen a dock keeps the toolbar along.
-enum class ToolbarSide { kBottom, kTop, kLeft, kRight };
+// The edge of the screen the toolbar rests against, or none where it floats over the picture.
+enum class ToolbarSide { kNone, kBottom, kTop, kLeft, kRight };
 
 class MarkupToolbar {
  public:
-  // `ceiling` is the top of the space below the controls along the top, where the toolbar may dock.
+  // `ceiling` is the top of the space below the controls along the top, where the toolbar and its button may go.
   MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent, float scale, SIZE monitor, float ceiling, const config::EditorPalette& palette);
   MarkupToolbar(const MarkupToolbar&) = delete;
   MarkupToolbar& operator=(const MarkupToolbar&) = delete;
@@ -46,6 +44,7 @@ class MarkupToolbar {
   ToolbarSide side() const;
 
   bool Contains(POINT point) const;
+  bool OnGrip(POINT point) const;  // Under the pointer, or held.
   bool popover_open() const { return popover_ != Popover::kNone; }
   ToolbarEvent Press(POINT point, const TimeBase& now);
   ToolbarEvent Drag(POINT point, const TimeBase& now);
@@ -91,15 +90,17 @@ class MarkupToolbar {
   void PlaceKnob();
   RECT Inner(float left, float top, float width, float height) const;
 
-  // Docking.
-  bool Upright(ToolbarDock dock) const { return dock == ToolbarDock::kLeft || dock == ToolbarDock::kRight; }
-  bool Fits(ToolbarDock dock) const;
-  RECT DockRect(ToolbarDock dock) const;
-  ToolbarDock NearestDock(POINT center) const;
-  RECT ButtonRect(bool right) const;
-  int Turns() const;  // How the tools are turned from standing upright, to point into the screen.
-  void Layout();      // Places everything inside the toolbar for its dock.
-  void Land(ToolbarDock dock, const TimeBase& now);
+  // Placing.
+  SIZE Extent(bool upright) const;
+  RECT Room(bool upright) const;  // Where the toolbar's corner may go.
+  bool UprightFits() const;
+  RECT Settle(POINT center, bool upright) const;  // The grid's place nearest to a center.
+  int TurnsAt(const RECT& rect, bool upright) const;  // How the tools there are turned from standing, to point inward.
+  RECT ButtonRect(const RECT& from) const;  // The corner nearest to the toolbar.
+  void Keep() const;  // Remembers the place for the next panel.
+  void Layout();      // Places everything inside the toolbar for its place.
+  void PlaceGrip(bool held, const TimeBase& now, bool immediate);
+  void Land(const RECT& rect, bool upright, const TimeBase& now);
 
   Compositor& compositor_;
   float scale_;
@@ -109,12 +110,10 @@ class MarkupToolbar {
 
   // One shape that is the toolbar unfolded and the round button folded, and slides and narrows from one to the other.
   ComPtr<IDCompositionVisual> layer_;
-  ComPtr<IDCompositionVisual> landing_;
-  ComPtr<IDCompositionEffectGroup> landing_effect_;
-  ComPtr<IDCompositionRectangleClip> landing_clip_;
   ComPtr<IDCompositionVisual> root_;
   ComPtr<IDCompositionEffectGroup> root_effect_;
   ComPtr<IDCompositionVisual> shape_;
+  ComPtr<IDCompositionScaleTransform> lift_;  // Raises the toolbar held by its grip, about the grip.
   ComPtr<IDCompositionVisual> wide_shadow_;
   ComPtr<IDCompositionEffectGroup> wide_shadow_effect_;
   ComPtr<IDCompositionVisual> round_shadow_;
@@ -131,6 +130,9 @@ class MarkupToolbar {
   ComPtr<IDCompositionVisual> fold_veil_;
   ComPtr<IDCompositionEffectGroup> fold_veil_effect_;
   ComPtr<IDCompositionVisual> fold_icon_;
+  ComPtr<IDCompositionVisual> grip_;
+  ComPtr<IDCompositionEffectGroup> grip_effect_;
+  ComPtr<IDCompositionRectangleClip> grip_clip_;
   ComPtr<IDCompositionVisual> badge_;
   ComPtr<IDCompositionEffectGroup> badge_effect_;
   ComPtr<IDCompositionVisual> badge_art_;
@@ -140,7 +142,7 @@ class MarkupToolbar {
   AnimFloat alpha_, slide_, fold_hover_, badge_hover_;
   AnimFloat shape_x_, shape_y_, shape_w_, shape_h_, shape_r_;
   AnimFloat contents_alpha_, badge_alpha_, wide_shadow_alpha_, round_shadow_alpha_;
-  AnimFloat landing_x_, landing_y_, landing_w_, landing_h_, landing_alpha_;
+  AnimFloat lift_scale_, grip_left_, grip_top_, grip_right_, grip_bottom_, grip_round_, grip_alpha_;
   uint32_t badge_state_ = 0xFFFFFFFFu;
 
   ComPtr<IDCompositionVisual> popover_root_;
@@ -155,20 +157,23 @@ class MarkupToolbar {
   RECT panel_{};
   RECT fold_{};
   RECT button_rect_{};
-  float width_ = 0.0f;   // Lying along the bottom or the top.
+  RECT grip_rect_{};  // Where a press takes hold of the grip.
+  float grip_x_ = 0.0f;  // The grip's middle, inside the toolbar.
+  float grip_y_ = 0.0f;
+  float width_ = 0.0f;   // Lying across the screen.
   float height_ = 0.0f;
-  ToolbarDock dock_ = ToolbarDock::kBottom;
-  bool button_right_ = false;  // Folded into the bottom right corner rather than the bottom left.
+  bool upright_ = false;
+  int turns_ = 0;
   int laid_turns_ = -1;
   int laid_upright_ = -1;
 
-  // A press on the toolbar or the button, which carries it once it moves far enough.
-  POINT pressed_{};
+  // A press on the grip, which carries the toolbar, or on the folded button, which unfolds it when let go over it.
   POINT grab_{};  // From the shape's corner to the press.
   POINT last_point_{};
   bool pressing_ = false;
+  bool gripping_ = false;
   bool carrying_ = false;
-  ToolbarDock landing_dock_ = ToolbarDock::kBottom;
+  bool over_grip_ = false;
 
   Popover popover_ = Popover::kNone;
   RECT popover_rect_{};
