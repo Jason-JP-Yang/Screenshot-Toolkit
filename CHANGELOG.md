@@ -2,6 +2,33 @@
 
 Built programs are kept per version in the local `release/` folder, created by `scripts\release.cmd`. Each version is also tagged in git as `vMajor.Minor.Patch`.
 
+## Unreleased
+
+### Added
+
+- Dragged over the markup toolbar or its folded button, the ruler goes faint, and let go there it is put away as its button would.
+- With the highlighter chosen, Shift and the wheel turn its chisel, five degrees a notch, and the pointer shows it turning. For any other tool they do nothing.
+- The ink brush soaks in where it rests. After 0.3 seconds held still, the longer it stays, the wider and farther it bleeds, the darker its bleed, and the deeper its middle, past the ink color itself. It shows live while the brush is held, and moving on leaves the soaked ink behind for a little way.
+- A pixel eraser stroke that rubs out a stroke's whole width, alone or with erasers before it, cuts the stroke into a piece on each side, and the object eraser then takes only the piece it touches. An eraser that only nibbles an edge leaves the stroke whole, and nothing on screen changes when the pieces are made.
+- With a pen, the eraser's pressure sizes it, from 40% of its set size at the lightest touch. With a mouse it is its set size at an ordinary pace, exactly as its preview shows, and grows smoothly as the mouse sweeps faster: from 250 pixels a second on screen to twice its size at 1600, over about 0.15 seconds as the sweep picks up and 0.45 seconds back. Once grown, it keeps half of its largest growth for the rest of the stroke. The pointer's preview grows and shrinks with it, eases back while the mouse is held still, and returns to the set size once the stroke is let go. The object eraser keeps its set size.
+- With the object eraser chosen, the eraser in the markup toolbar shows a cross on its barrel, where the other tools show their opacity.
+
+### Changed
+
+- The ruler has no ends: it crosses every edge of the screen wherever it goes, and its marks never jump. It comes out level, at 0 degrees, across the middle of the space, instead of at 45 degrees.
+- The ruler turns about the place on its middle line under the pointer, marked by a small ring while it turns, instead of about its center. The wheel turns it a degree a notch at an easy pace and up to twelve when spun fast, gliding there rather than jumping, and stops at every 45 degrees on the way; with Shift, a tenth of a degree a notch and no stops. Dragged round with the right button, it turns about where it was pressed, finer the farther out the pointer goes, and settles on every 45 degrees near enough unless Shift is held. It comes to rest on a whole degree, or a tenth with Shift.
+- The ruler's angle reads out beside its pivot to a tenth of a degree, and stays on the screen.
+- With a mouse, the ink pen and the brush narrow at an end only where the stroke was flicked: moving fast, with no rest before moving off or after stopping. A short pause keeps the end full. The first mark waits for the mouse to move, so a stroke starts as wide as it goes instead of as a full-width dot.
+- With a mouse, the ink pen thins more gently, by the hand's own speed on screen, to no less than 74% of its width. The pen's and the brush's widths follow the speed gradually along the stroke, over about 28 pixels, and a rest no longer counts as slow movement, so a quick moment between the mouse's reports shows no bump and a pause no swelling.
+- Shift and the wheel no longer pan the picture sideways; a sideways wheel still does.
+
+### Fixed
+
+- The pointer showed a tool's nominal width and stopped growing at 124 pixels, so zoomed in it fell well short of the mark. It now shows the mark the tool lays where a mouse sets it down, following every change of zoom: the share of the width a mouse presses, the highlighter's chisel as turned and with the picture, with its corners in full, and the crayon's ragged edge. The ink pen's shows round. It is a white ring in a soft dark halo with a dot at its center, so it reads on light and dark pictures alike. Past 256 pixels across, the ring is drawn over the picture and follows the pointer, which becomes the dot alone.
+- The highlighter vanished on dark pictures, and translucent ink there turned muddy. A stroke now looks at the picture where it begins: over a dark ground the highlighter lifts the dark toward its color, leaving light text light, translucent ink mixes as light does and keeps its color bright, and a soaked brush goes denser rather than darker. Over a light ground every tool is as before.
+- The picture past the crop dimmed unevenly, in blocks around markup, and looked washed out in the light theme. It now shows in full under one black layer: 50% in the light theme, 66% in the dark.
+- The highlighter's edges came out in fine steps. Each mark is now its chisel swept on to the next, so the edges are as smooth as the stroke's path.
+
 ## 1.0.0
 
 The first production release.
