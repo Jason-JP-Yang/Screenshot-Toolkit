@@ -181,39 +181,67 @@ void SetClipRadii(void* object, float value, IDCompositionAnimation* animation) 
   }
 }
 
-void FramePacer::Start(HWND target, UINT message) {
-  if (running()) return;
-  running_.store(true, std::memory_order_relaxed);
-  posted_.store(false, std::memory_order_relaxed);
-  thread_ = std::thread([this, target, message] {
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-
-    // The compositor clock arrived with Windows 11, and until then the next present is the closest thing.
-    using WaitForClock = DWORD(WINAPI*)(UINT, const HANDLE*, DWORD);
-    using BoostClock = HRESULT(WINAPI*)(BOOL);
-    HMODULE dcomp = GetModuleHandleW(L"dcomp.dll");
-    auto wait = dcomp != nullptr ? reinterpret_cast<WaitForClock>(GetProcAddress(dcomp, "DCompositionWaitForCompositorClock")) : nullptr;
-    auto boost = dcomp != nullptr ? reinterpret_cast<BoostClock>(GetProcAddress(dcomp, "DCompositionBoostCompositorClock")) : nullptr;
-    if (boost != nullptr) boost(TRUE);
-
-    while (running_.load(std::memory_order_relaxed)) {
-      const double before = NowSeconds();
-      if (wait != nullptr) {
-        wait(0, nullptr, 50);
-      } else {
-        DwmFlush();
-      }
-      // Both can return at once when nothing is being composed, which must not turn into a spin.
-      if (NowSeconds() - before < 0.002) Sleep(2);
-      if (!posted_.exchange(true, std::memory_order_relaxed)) PostMessageW(target, message, 0, 0);
-    }
-    if (boost != nullptr) boost(FALSE);
-  });
+FramePacer::~FramePacer() {
+  if (!thread_.joinable()) return;
+  alive_.store(false);
+  active_.store(false);
+  SetEvent(wake_);
+  thread_.join();
+  CloseHandle(wake_);
 }
 
-void FramePacer::Stop() {
-  running_.store(false, std::memory_order_relaxed);
-  if (thread_.joinable()) thread_.join();
+void FramePacer::Start(HWND target, UINT message, Delivery delivery) {
+  if (running()) return;
+  target_.store(target);
+  message_.store(message);
+  paint_.store(delivery == Delivery::kPaint);
+  posted_.store(false);
+  active_.store(true);
+  if (!thread_.joinable()) {
+    wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    alive_.store(true);
+    thread_ = std::thread([this] { Run(); });
+  }
+  SetEvent(wake_);
+}
+
+void FramePacer::Stop() { active_.store(false); }
+
+void FramePacer::Run() {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
+  // The compositor clock arrived with Windows 11, and until then the next present is the closest thing.
+  using WaitForClock = DWORD(WINAPI*)(UINT, const HANDLE*, DWORD);
+  using BoostClock = HRESULT(WINAPI*)(BOOL);
+  HMODULE dcomp = GetModuleHandleW(L"dcomp.dll");
+  auto wait = dcomp != nullptr ? reinterpret_cast<WaitForClock>(GetProcAddress(dcomp, "DCompositionWaitForCompositorClock")) : nullptr;
+  auto boost = dcomp != nullptr ? reinterpret_cast<BoostClock>(GetProcAddress(dcomp, "DCompositionBoostCompositorClock")) : nullptr;
+  bool boosted = false;
+
+  while (alive_.load()) {
+    if (!active_.load()) {
+      if (boosted) boost(FALSE);
+      boosted = false;
+      WaitForSingleObject(wake_, INFINITE);
+      continue;
+    }
+    if (!boosted && boost != nullptr) boosted = SUCCEEDED(boost(TRUE));
+    const double before = NowSeconds();
+    if (wait != nullptr) {
+      wait(0, nullptr, 50);
+    } else {
+      DwmFlush();
+    }
+    // Both can return at once when nothing is being composed, which must not turn into a spin.
+    if (NowSeconds() - before < 0.002) Sleep(2);
+    if (!active_.load() || posted_.exchange(true)) continue;
+    if (paint_.load()) {
+      InvalidateRect(target_.load(), nullptr, FALSE);
+    } else {
+      PostMessageW(target_.load(), message_.load(), 0, 0);
+    }
+  }
+  if (boosted) boost(FALSE);
 }
 
 }  // namespace sstk

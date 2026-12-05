@@ -80,6 +80,21 @@ float AnimFloat::ValueAt(double time) const {
   return value;
 }
 
+float AnimFloat::VelocityAt(double time) const {
+  float value;
+  float velocity;
+  Sample(time, &value, &velocity);
+  return velocity;
+}
+
+void AnimFloat::Launch(IDCompositionDevice* device, const TimeBase& now, float from, float velocity, float target, const SpringSpec& spec) {
+  if (device == nullptr) {
+    Snap(target);
+    return;
+  }
+  Start(device, now, from, from, velocity, target, spec, 0.0);
+}
+
 void AnimFloat::Snap(float value) {
   target_ = value;
   displacement_ = 0.0f;

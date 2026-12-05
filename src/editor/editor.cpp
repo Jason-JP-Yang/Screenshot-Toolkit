@@ -26,7 +26,6 @@ namespace {
 
 constexpr wchar_t kEditorClass[] = L"ScreenshotToolkit.Editor";
 constexpr wchar_t kShieldClass[] = L"ScreenshotToolkit.Shield";
-constexpr UINT kFrameMessage = WM_APP + 60;
 constexpr UINT_PTR kBeatTimer = 1;
 constexpr float kDegrees = 3.14159265f / 180.0f;
 constexpr int kUploadRows = 512;
@@ -806,6 +805,10 @@ void Editor::SetTurns(int turns) {
   outside_plane_->SetTransform(matrix);
 }
 
+// The picture in its new way up, turned back by the same angle, looks just as it did a moment ago, and turns forward
+// from there. Everything under the turn is taken where it is at this moment and as fast as it moves, not where it was
+// heading, so a turn that comes while another is still under way joins it: the picture keeps moving as it was, and
+// only has further to go.
 void Editor::AnimateTurn(int from, int to, const TimeBase& now) {
   const int delta = ((to - from) % 4 + 4) % 4;
   SetTurns(to);
@@ -813,24 +816,57 @@ void Editor::AnimateTurn(int from, int to, const TimeBase& now) {
     Refit(config::kEditorView, now);
     return;
   }
+  IDCompositionDevice* dc = compositor_.device();
+  const double t = now.seconds;
+  if (t >= angle_.end_time()) {
+    const RectF area = Area();
+    turn_pivot_ = PointF{(area.left + area.right) * 0.5f, (area.top + area.bottom) * 0.5f};
+    rotate_->SetCenterX(turn_pivot_.x);
+    rotate_->SetCenterY(turn_pivot_.y);
+  }
+  const PointF pivot = turn_pivot_;
   const float degrees = delta == 3 ? -90.0f : static_cast<float>(delta) * 90.0f;
-  const RectF area = Area();
-  const PointF pivot{(area.left + area.right) * 0.5f, (area.top + area.bottom) * 0.5f};
-  rotate_->SetCenterX(pivot.x);
-  rotate_->SetCenterY(pivot.y);
-  // The picture in its new way up, turned back by the same angle, which looks just as it did a moment ago.
-  const float c = std::cos(degrees * kDegrees);
-  const float s = std::sin(degrees * kDegrees);
-  const auto turn = [&](float x, float y) { return PointF{pivot.x + (x - pivot.x) * c - (y - pivot.y) * s, pivot.y + (x - pivot.x) * s + (y - pivot.y) * c}; };
-  const PointF shift = turn(view_.x, view_.y);
-  const PointF a = turn(frame_.left, frame_.top);
-  const PointF b = turn(frame_.right, frame_.bottom);
-  const RectF frame{std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)};
-  ApplyView(EditorView{view_.scale, shift.x, shift.y}, frame, nullptr, now);
-  angle_.Snap(-degrees);
-  angle_.To(compositor_.device(), now, 0.0f, config::kEditorView);
+  const float c = std::round(std::cos(degrees * kDegrees));
+  const float s = std::round(std::sin(degrees * kDegrees));
+  struct Moving {
+    float x, y, vx, vy;
+  };
+  const auto turned = [&](AnimFloat& ax, AnimFloat& ay) {
+    const float x = ax.ValueAt(t) - pivot.x;
+    const float y = ay.ValueAt(t) - pivot.y;
+    const float vx = ax.VelocityAt(t);
+    const float vy = ay.VelocityAt(t);
+    return Moving{pivot.x + x * c - y * s, pivot.y + x * s + y * c, vx * c - vy * s, vx * s + vy * c};
+  };
+  const SpringSpec& spec = config::kEditorView;
+  const EditorView fit = Fit(doc_.crop, to, Area());
+  const RectF frame = FrameOf(fit, doc_.crop, to);
+  const Moving shift = turned(x_, y_);
+  x_.Launch(dc, now, shift.x, shift.vx, fit.x, spec);
+  y_.Launch(dc, now, shift.y, shift.vy, fit.y, spec);
+  s_.Launch(dc, now, s_.ValueAt(t), s_.VelocityAt(t), fit.scale, spec);
+  // A rectangle's corners turn into its other corners.
+  const auto turn_rect = [&](AnimFloat& left, AnimFloat& top, AnimFloat& right, AnimFloat& bottom) {
+    const Moving a = turned(left, top);
+    const Moving b = turned(right, bottom);
+    const Moving& low_x = a.x <= b.x ? a : b;
+    const Moving& high_x = a.x <= b.x ? b : a;
+    const Moving& low_y = a.y <= b.y ? a : b;
+    const Moving& high_y = a.y <= b.y ? b : a;
+    left.Launch(dc, now, low_x.x, low_x.vx, frame.left, spec);
+    right.Launch(dc, now, high_x.x, high_x.vx, frame.right, spec);
+    top.Launch(dc, now, low_y.y, low_y.vy, frame.top, spec);
+    bottom.Launch(dc, now, high_y.y, high_y.vy, frame.bottom, spec);
+  };
+  turn_rect(fl_, ft_, fr_, fb_);
+  turn_rect(il_, it_, ir_, ib_);
+  const Moving middle = turned(fcx_, fcy_);
+  fcx_.Launch(dc, now, middle.x, middle.vx, (frame.left + frame.right) * 0.5f, spec);
+  fcy_.Launch(dc, now, middle.y, middle.vy, (frame.top + frame.bottom) * 0.5f, spec);
+  angle_.Launch(dc, now, angle_.ValueAt(t) - degrees, angle_.VelocityAt(t), 0.0f, spec);
   ClearSelection();
-  Refit(config::kEditorView, now);
+  // Already on their way there, so this only keeps the view's own account.
+  ApplyView(fit, frame, &spec, now);
 }
 
 PointF Editor::ToPlane(float x, float y) const {
@@ -1227,8 +1263,10 @@ LRESULT Editor::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_TIMER:
       if (wparam == kBeatTimer) EditorHeartbeat();
       return 0;
-    case kFrameMessage:
-      OnFrame();
+    case WM_PAINT:
+      // Frames come as paints, which wait for any input already in the queue.
+      ValidateRect(window_, nullptr);
+      if (pacer_.Acknowledge()) OnFrame();
       return 0;
     default:
       break;
@@ -1599,7 +1637,8 @@ void Editor::Move(const Contact* contacts, size_t count) {
   }
   if (drag_ != Drag::kCrop) last_point_ = point;
   PlaceBrushRing(point);
-  compositor_.Commit();
+  // A stroke only gathers points here and shows them in the next frame, so nothing is left to send unless its ring moved.
+  if (drag_ != Drag::kDraw || brush_ring_on_) compositor_.Commit();
 }
 
 void Editor::Release(const Contact& contact) {
@@ -3192,7 +3231,7 @@ void Editor::Abort() {
 void Editor::WantFrames() {
   if (window_ == nullptr || pacer_.running()) return;
   last_frame_ = compositor_.Now().seconds;
-  pacer_.Start(window_, kFrameMessage);
+  pacer_.Start(window_, 0, FramePacer::Delivery::kPaint);
 }
 
 bool Editor::NeedsFrames() const {
@@ -3201,7 +3240,6 @@ bool Editor::NeedsFrames() const {
 }
 
 void Editor::OnFrame() {
-  pacer_.Acknowledge();
   const TimeBase now = compositor_.Now();
   const float dt = std::clamp(static_cast<float>(now.seconds - last_frame_), 0.0f, config::kMaxFrameTime);
   last_frame_ = now.seconds;

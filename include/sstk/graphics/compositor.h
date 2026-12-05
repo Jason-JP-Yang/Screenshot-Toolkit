@@ -65,22 +65,37 @@ class Compositor {
 // Sets every corner radius of a rectangle clip, to a value or to an animation. Fits AnimFloat::Setter.
 void SetClipRadii(void* clip, float value, IDCompositionAnimation* animation);
 
-// Posts a message to the UI thread once per composed frame, for the moments when something on screen
-// follows the pointer. It samples nothing itself, and at most one message is ever waiting.
+// Asks the UI thread for a frame once per composed frame, for the moments when something on screen follows the
+// pointer. It samples nothing itself, and at most one request is ever waiting. Posted, a request is taken before any
+// input waiting on the thread; as a paint, only once no input is waiting, so that frames never hold input back.
+// Its thread stays, idle, between runs, so starting and stopping never wait on it.
 class FramePacer {
  public:
-  ~FramePacer() { Stop(); }
+  enum class Delivery { kPosted, kPaint };
 
-  void Start(HWND target, UINT message);
+  FramePacer() = default;
+  FramePacer(const FramePacer&) = delete;
+  FramePacer& operator=(const FramePacer&) = delete;
+  ~FramePacer();
+
+  // `message` is posted, or for a paint the whole window is invalidated, and the paint must be validated.
+  void Start(HWND target, UINT message, Delivery delivery = Delivery::kPosted);
   void Stop();
-  bool running() const { return thread_.joinable(); }
+  bool running() const { return active_.load(std::memory_order_relaxed); }
 
-  // Called on receiving the message; another may be posted from here on.
-  void Acknowledge() { posted_.store(false, std::memory_order_relaxed); }
+  // Called on receiving a request; true when one was waiting. Another may be made from here on.
+  bool Acknowledge() { return posted_.exchange(false, std::memory_order_relaxed); }
 
  private:
+  void Run();
+
   std::thread thread_;
-  std::atomic<bool> running_{false};
+  HANDLE wake_ = nullptr;
+  std::atomic<HWND> target_{nullptr};
+  std::atomic<UINT> message_{0};
+  std::atomic<bool> paint_{false};
+  std::atomic<bool> alive_{false};
+  std::atomic<bool> active_{false};
   std::atomic<bool> posted_{false};
 };
 

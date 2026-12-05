@@ -56,7 +56,11 @@ class AnimFloat {
   // Hands sinks without a bias an animation built elsewhere, which runs until the next Snap or To.
   void Play(IDCompositionDevice* device, IDCompositionAnimation* animation);
 
+  // A spring from any place and speed, for a value that takes over another's motion as it was at this moment.
+  void Launch(IDCompositionDevice* device, const TimeBase& now, float from, float velocity, float target, const SpringSpec& spec);
+
   float ValueAt(double time) const;
+  float VelocityAt(double time) const;
   float target() const { return target_; }
   double end_time() const { return end_time_; }
 

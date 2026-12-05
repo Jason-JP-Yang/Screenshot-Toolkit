@@ -362,6 +362,7 @@ class Editor {
   AnimFloat root_alpha_, body_alpha_, flash_alpha_, photo_alpha_, outside_alpha_, line_alpha_, ring_alpha_, handles_alpha_;
   AnimFloat preview_alpha_, sharp_alpha_, ruler_alpha_, ruler_pivot_alpha_;
   AnimFloat s_, x_, y_, angle_;
+  PointF turn_pivot_{};  // What the picture turns about, kept while a turn is under way.
   AnimFloat fl_, ft_, fr_, fb_, fcx_, fcy_;
   AnimFloat il_, it_, ir_, ib_, radius_, inner_radius_;
 
