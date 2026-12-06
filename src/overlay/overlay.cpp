@@ -2167,7 +2167,8 @@ void Overlay::OnEditorWheel(POINT point, int delta, LPARAM flags) {
 }
 
 void Overlay::OnEditorJob(std::unique_ptr<EditorJobResult> result) {
-  if (result->kind == EditorJobResult::Kind::kSharp) {
+  if (result->kind == EditorJobResult::Kind::kSharp || result->kind == EditorJobResult::Kind::kErase ||
+      result->kind == EditorJobResult::Kind::kEraseProgress) {
     if (editor_) editor_->OnJob(*result);
     return;
   }

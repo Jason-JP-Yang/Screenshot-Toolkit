@@ -12,6 +12,7 @@ struct Settings {
   bool capture_includes_thumbnails;
   bool delete_to_recycle_bin;
   bool auto_update;
+  std::wstring erase_model;  // Empty for models\ beside the program.
 };
 
 // As read when the program started.

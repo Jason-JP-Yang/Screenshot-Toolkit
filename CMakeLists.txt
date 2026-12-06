@@ -60,7 +60,9 @@ add_executable(ScreenshotToolkit WIN32
   src/editor/document.cpp
   src/editor/editor.cpp
   src/editor/jobs.cpp
+  src/editor/marquee.cpp
   src/editor/toolbar.cpp
+  src/erase/client.cpp
   src/graphics/compositor.cpp
   src/graphics/image.cpp
   src/graphics/motion.cpp
@@ -118,10 +120,38 @@ target_link_libraries(ScreenshotToolkit PRIVATE
   d3d11 dxgi dcomp dwmapi psapi windowscodecs wtsapi32 userenv cabinet winhttp bcrypt shcore runtimeobject delayimp
 )
 
+# AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml, whose DLLs go in ai\ beside the
+# program and whose weights sit in models\. Without third_party/ggml the program builds without the tool.
+set(SSTK_GGML ${CMAKE_SOURCE_DIR}/third_party/ggml)
+if(EXISTS ${SSTK_GGML}/include/ggml.h)
+  target_sources(ScreenshotToolkit PRIVATE
+    src/erase/flux.cpp
+    src/erase/model.cpp
+    src/erase/resize.cpp
+    src/erase/vae.cpp
+    src/erase/worker.cpp
+  )
+  target_include_directories(ScreenshotToolkit SYSTEM PRIVATE ${SSTK_GGML}/include)
+  target_compile_definitions(ScreenshotToolkit PRIVATE SSTK_AI_ERASE GGML_SHARED GGML_BACKEND_SHARED)
+  target_link_libraries(ScreenshotToolkit PRIVATE ${SSTK_GGML}/lib/ggml.lib ${SSTK_GGML}/lib/ggml-base.lib)
+  target_link_options(ScreenshotToolkit PRIVATE /DELAYLOAD:ggml.dll /DELAYLOAD:ggml-base.dll)
+  file(GLOB SSTK_GGML_RUNTIME ${SSTK_GGML}/bin/*)
+  file(COPY ${SSTK_GGML_RUNTIME} DESTINATION ${CMAKE_BINARY_DIR}/ai)
+  set(SSTK_ERASE_MODEL ${CMAKE_SOURCE_DIR}/third_party/osor/osor-flux-phase2-f8.gguf)
+  foreach(SSTK_PLACE ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION})
+    if(EXISTS ${SSTK_ERASE_MODEL} AND NOT EXISTS ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf)
+      file(MAKE_DIRECTORY ${SSTK_PLACE}/models)
+      file(CREATE_LINK ${SSTK_ERASE_MODEL} ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf RESULT SSTK_LINKED)
+    endif()
+  endforeach()
+  set(SSTK_RELEASE_ERASE COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/ai ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ai)
+endif()
+
 # Publishes the built program to release/<version>, which is not versioned by git.
 add_custom_target(release
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ScreenshotToolkit>
           ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ScreenshotToolkit.exe
+  ${SSTK_RELEASE_ERASE}
   DEPENDS ScreenshotToolkit
   VERBATIM
 )

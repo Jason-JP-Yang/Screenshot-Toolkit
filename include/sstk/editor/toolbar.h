@@ -1,6 +1,7 @@
 // The markup toolbar: the tools standing in a row with the chosen one raised, the colors, and a button that folds it
 // away into a round one in the screen's corner nearest to it. Pressing the chosen tool again opens its popover: widths
-// and opacity for one that lays down color, widths and kind for the eraser. The last swatch opens a grid of colors.
+// and opacity for one that lays down color, widths and kind for the eraser, widths for the AI eraser. The last swatch
+// opens a grid of colors. Once the AI eraser has painted something, the button that erases it stands beside it.
 //
 // Only the grip on its edge carries it. Let go, it settles on the nearest place of an even grid over the screen, lying
 // across, or standing up along a side when let go near one. Its tools point toward the middle of the screen, and their
@@ -17,7 +18,10 @@
 
 namespace sstk {
 
-enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kPlaced };
+enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kPlaced, kErase };
+
+// The AI erase button: away, ready to erase what is painted, or showing that it is being erased.
+enum class EraseButton { kHidden, kReady, kWorking };
 
 // The edge of the screen the toolbar rests against, or none where it floats over the picture.
 enum class ToolbarSide { kNone, kBottom, kTop, kLeft, kRight };
@@ -55,8 +59,11 @@ class MarkupToolbar {
   // Brings the tools and colors in line with Tools(), after a change made elsewhere.
   void Refresh(const TimeBase& now);
 
+  // It shows beside the AI eraser while the toolbar is open and no popover is.
+  void SetErase(EraseButton state, const TimeBase& now);
+
  private:
-  enum class Popover { kNone, kInk, kEraser, kColors };
+  enum class Popover { kNone, kInk, kEraser, kAiErase, kColors };
 
   struct Slot {
     Tool tool;
@@ -89,6 +96,14 @@ class MarkupToolbar {
   void RenderPopover();
   void PlaceKnob();
   RECT Inner(float left, float top, float width, float height) const;
+  Slot* SlotOf(Tool tool);
+
+  // The AI erase button.
+  void BuildErase();
+  void RenderErase();
+  void PlaceErase();
+  void ShowErase(const TimeBase& now);  // In or out, as its state and the toolbar's call for.
+  void SpinErase(float period, const TimeBase& now);
 
   // Placing.
   SIZE Extent(bool upright) const;
@@ -152,8 +167,34 @@ class MarkupToolbar {
   ComPtr<IDCompositionVisual> knob_;
   AnimFloat popover_alpha_, popover_pop_;
 
-  std::array<Slot, kToolCount> slots_;
+  std::vector<Slot> slots_;  // The tools this program has, in order.
   std::vector<Swatch> swatches_;
+
+  // The AI erase button: a rim of the AI's hue turning under a face like the toolbar's, a sparkle and a label on it, and
+  // a glow of the same hue beneath.
+  ComPtr<IDCompositionVisual> erase_root_;
+  ComPtr<IDCompositionEffectGroup> erase_effect_;
+  ComPtr<IDCompositionScaleTransform> erase_scale_;
+  ComPtr<IDCompositionVisual> erase_shadow_;
+  ComPtr<IDCompositionVisual> erase_glow_;
+  ComPtr<IDCompositionVisual> erase_rim_;
+  ComPtr<IDCompositionRectangleClip> erase_clip_;
+  ComPtr<IDCompositionVisual> erase_sweep_;
+  ComPtr<IDCompositionRotateTransform> erase_turn_;
+  ComPtr<IDCompositionVisual> erase_face_;
+  ComPtr<IDCompositionVisual> erase_veil_;
+  ComPtr<IDCompositionEffectGroup> erase_veil_effect_;
+  ComPtr<IDCompositionVisual> erase_icon_;
+  ComPtr<IDCompositionVisual> erase_label_;
+  AnimFloat erase_alpha_, erase_pop_, erase_hover_;
+  EraseButton erase_state_ = EraseButton::kHidden;
+  EraseButton erase_drawn_ = EraseButton::kHidden;  // The state its images were made for.
+  RECT erase_rect_{};
+  SIZE erase_size_{};
+  bool erase_shown_ = false;
+  float erase_angle_ = 0.0f;  // Where its rim was when it last started turning,
+  double erase_spun_at_ = 0.0;
+  float erase_period_ = 0.0f;  // and how fast, 0 when still.
   RECT panel_{};
   RECT fold_{};
   RECT button_rect_{};

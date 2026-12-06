@@ -136,6 +136,19 @@ inline constexpr float kToolbarLiftScale = 1.025f;       // The toolbar held by 
 inline constexpr SpringSpec kToolLift{0.30f, 0.72f};
 inline constexpr SpringSpec kPopover{0.26f, 0.84f};
 inline constexpr float kPopoverFrom = 0.94f;
+// AI erase.
+inline constexpr float kMarqueeTurn = 2.6f;       // Seconds for the colors to run once around what is painted,
+inline constexpr float kMarqueeWorkTurn = 1.1f;   // and while it is erased.
+inline constexpr float kEraseRimTurn = 3.2f;      // The button's rim, the same.
+inline constexpr float kEraseRimWorkTurn = 1.2f;
+inline constexpr double kMarqueeStep = 1.0 / 60.0;  // The light is drawn again no more often than this.
+inline constexpr float kScanEase = 0.35f;         // Seconds the line crossing it takes to catch up with the erase.
+inline constexpr SpringSpec kEraseButton{0.36f, 0.78f};
+inline constexpr float kEraseButtonFrom = 0.86f;
+inline constexpr float kRevealTime = 1.15f;       // The old picture breaking up,
+inline constexpr float kParticleLife = 0.80f;     // and each particle flying off it.
+inline constexpr float kParticleSpeed = 120.0f;   // Device independent pixels a second.
+inline constexpr float kParticleRise = 70.0f;     // How much they drift upward, the same.
 inline constexpr SpringSpec kEditorToBin{0.40f, 0.94f};
 inline constexpr float kEditorBinScale = 0.22f;  // Of the screen's height, the picture's height on its way into the bin.
 inline constexpr double kEditorBinPullDelay = 0.16;

@@ -202,6 +202,12 @@ void InkCanvas::Redraw(const StrokeList& strokes, const RECT& area) {
   }
 }
 
+void InkCanvas::Rebase(std::shared_ptr<const Image> base, const StrokeList& strokes, const RECT& area) {
+  if (!base || base->width() != width() || base->height() != height()) return;
+  base_ = std::move(base);
+  Redraw(strokes, area);
+}
+
 void InkCanvas::Begin() { live_.clear(); }
 
 void InkCanvas::Extend(const Stroke& stroke, size_t first) {

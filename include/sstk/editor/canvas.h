@@ -49,6 +49,8 @@ class InkCanvas {
 
   // Every tile under `area`, plane pixels, made again from the strokes.
   void Redraw(const StrokeList& strokes, const RECT& area);
+  // The picture under the markup, changed over `area`, where the tiles are made again over it.
+  void Rebase(std::shared_ptr<const Image> base, const StrokeList& strokes, const RECT& area);
 
   // A stroke being drawn, laid over the tiles as they were when it began: stamps from `first` on, or all of them again.
   void Begin();

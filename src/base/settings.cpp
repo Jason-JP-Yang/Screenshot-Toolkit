@@ -35,7 +35,7 @@ bool IsAbsolute(const std::wstring& path) {
 }  // namespace
 
 Settings ReadSettings() {
-  Settings settings{L"", config::kDwellSeconds, config::kCaptureIncludesThumbnails, config::kDeleteToRecycleBin, config::kAutoUpdate};
+  Settings settings{L"", config::kDwellSeconds, config::kCaptureIncludesThumbnails, config::kDeleteToRecycleBin, config::kAutoUpdate, L""};
   const std::wstring path = SettingsPath();
   if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return settings;
 
@@ -54,6 +54,8 @@ Settings ReadSettings() {
   settings.capture_includes_thumbnails = ReadFlag(path, L"CaptureIncludesThumbnails", settings.capture_includes_thumbnails);
   settings.delete_to_recycle_bin = ReadFlag(path, L"DeleteToRecycleBin", settings.delete_to_recycle_bin);
   settings.auto_update = ReadFlag(path, L"AutoUpdate", settings.auto_update);
+  const std::wstring model = ReadString(path, L"EraseModel");
+  if (IsAbsolute(model)) settings.erase_model = model;
   return settings;
 }
 

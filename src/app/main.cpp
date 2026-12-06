@@ -9,12 +9,14 @@
 //   --about         The About window.
 //   --elevated <install|uninstall> <window>   The setup steps, run elevated for the window.
 //   --quit          Asks the running application to exit. It stays down until the next sign-in.
+//   --erase [cpu]   The editor's AI erase, one picture over standard handles. See erase/worker.h.
 #include "sstk/base/platform.h"
 #include "sstk/base/product.h"
 #include "sstk/capture/capture.h"
 #include "sstk/capture/hook.h"
 #include "sstk/config/core.h"
 #include "sstk/editor/jobs.h"
+#include "sstk/erase/worker.h"
 #include "sstk/graphics/compositor.h"
 #include "sstk/overlay/dragdrop.h"
 #include "sstk/overlay/overlay.h"
@@ -479,6 +481,9 @@ int RunElevatedSteps(const std::vector<std::wstring>& arguments, int at) {
 
 int Dispatch() {
   const std::vector<std::wstring> arguments = Arguments();
+#ifdef SSTK_AI_ERASE
+  if (Find(arguments, L"--erase") >= 0) return RunEraseWorker(Find(arguments, L"cpu") >= 0);
+#endif
   const bool quiet = Find(arguments, L"--quiet") >= 0;
   if (Find(arguments, L"--service") >= 0) return RunService();
   if (Find(arguments, L"--run") >= 0) return RunApplication(Find(arguments, L"--takeover") >= 0);

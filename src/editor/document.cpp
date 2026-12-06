@@ -14,12 +14,14 @@ ToolBox::ToolBox() {
 float ToolBox::WidthOf(Tool which, int index) const {
   index = std::clamp(index, 0, 4);
   if (which == Tool::kEraser) return config::kEraserWidths[index];
+  if (which == Tool::kAiErase) return config::kAiEraseWidths[index];
   if (!IsInk(which)) return 0.0f;
   return config::kInkDefaults[static_cast<int>(which)].widths[index];
 }
 
 float ToolBox::CurrentWidth() const {
   if (tool == Tool::kEraser) return WidthOf(Tool::kEraser, eraser_width);
+  if (tool == Tool::kAiErase) return WidthOf(Tool::kAiErase, ai_width);
   if (!IsInk(tool)) return 0.0f;
   return WidthOf(tool, inks[static_cast<int>(tool)].width);
 }

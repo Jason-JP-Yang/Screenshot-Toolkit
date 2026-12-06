@@ -14,9 +14,11 @@
 
 namespace sstk {
 
-// In the toolbar's order. The first kInkTools lay down color.
-enum class Tool { kPen, kMonoline, kHighlighter, kPencil, kCrayon, kBrush, kEraser, kLasso, kRuler };
-inline constexpr int kToolCount = 9;
+class Image;
+
+// In the toolbar's order. The first kInkTools lay down color. The AI eraser paints what the AI erase is to clear.
+enum class Tool { kPen, kMonoline, kHighlighter, kPencil, kCrayon, kBrush, kEraser, kAiErase, kLasso, kRuler };
+inline constexpr int kToolCount = 10;
 inline constexpr int kInkTools = 6;
 
 inline bool IsInk(Tool tool) { return static_cast<int>(tool) < kInkTools; }
@@ -64,8 +66,19 @@ struct Stroke {
 
 using StrokeList = std::vector<std::shared_ptr<const Stroke>>;
 
+// A part of a picture the AI erase made again: its colors, and in alpha how much of them takes the picture's place.
+// The markup stays over it.
+struct ErasePatch {
+  int source = 0;
+  RECT rect{};  // Plane pixels.
+  std::shared_ptr<const Image> pixels;
+};
+
+using PatchList = std::vector<std::shared_ptr<const ErasePatch>>;
+
 struct EditDocument {
   StrokeList strokes;
+  PatchList patches;  // In the order they were made.
   RECT crop{};     // The part kept.
   int option = 0;  // The panel's option it came from; 0 is a part chosen by hand.
   int source = 0;  // The picture it is cut from: the screen's, or one of a window or a scrolling screenshot.
@@ -83,6 +96,7 @@ struct ToolBox {
   Tool last_ink = Tool::kPen;
   std::array<Ink, kInkTools> inks{};
   int eraser_width = config::kEraserWidth;
+  int ai_width = config::kAiEraseWidth;
   float chisel = config::kChiselAngleDegrees;  // Turned by Shift and the wheel.
   bool object_eraser = false;
   uint32_t custom_color = 0x8E5CF7;

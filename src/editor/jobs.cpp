@@ -48,9 +48,59 @@ EditorJobs::~EditorJobs() {
   {
     std::lock_guard lock(mutex_);
     stopping_ = true;
+    if (erasing_ != nullptr) erasing_->Cancel();
   }
   wake_.notify_all();
+  erase_wake_.notify_all();
   thread_.join();
+  if (erase_thread_.joinable()) erase_thread_.join();
+}
+
+void EditorJobs::Erase(EraseJob job) {
+  {
+    std::lock_guard lock(mutex_);
+    erases_.push_back(std::move(job));
+    if (!erase_thread_.joinable()) erase_thread_ = std::thread([this] { EraseMain(); });
+  }
+  erase_wake_.notify_all();
+}
+
+void EditorJobs::CancelErase() {
+  std::lock_guard lock(mutex_);
+  erases_.clear();
+  if (erasing_ != nullptr) {
+    erasing_->Cancel();
+    erase_cancelled_ = true;
+  }
+}
+
+void EditorJobs::EraseMain() {
+  std::unique_lock lock(mutex_);
+  for (;;) {
+    erase_wake_.wait(lock, [&] { return stopping_ || !erases_.empty(); });
+    if (stopping_) break;
+    EraseJob job = std::move(erases_.front());
+    erases_.pop_front();
+    EraseProcess process;
+    erasing_ = &process;
+    erase_cancelled_ = false;
+    lock.unlock();
+    const uint64_t ticket = job.ticket;
+    auto result = std::make_unique<EditorJobResult>();
+    result->kind = EditorJobResult::Kind::kErase;
+    result->ticket = ticket;
+    result->pixels = process.Run(*job.picture, job.mask, [&](float progress) {
+      auto update = std::make_unique<EditorJobResult>();
+      update->kind = EditorJobResult::Kind::kEraseProgress;
+      update->ticket = ticket;
+      update->progress = progress;
+      Post(std::move(update));
+    });
+    job = EraseJob{};
+    lock.lock();
+    erasing_ = nullptr;
+    if (!erase_cancelled_ && !stopping_) Post(std::move(result));
+  }
 }
 
 void EditorJobs::Sharpen(SharpenJob job) {

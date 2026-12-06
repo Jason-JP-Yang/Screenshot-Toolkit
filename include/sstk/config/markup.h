@@ -24,6 +24,9 @@ inline constexpr InkDefaults kInkDefaults[] = {
 };
 inline constexpr float kEraserWidths[] = {6.0f, 12.0f, 20.0f, 32.0f, 50.0f};
 inline constexpr int kEraserWidth = 2;
+// The AI eraser paints round, its whole width at any pressure.
+inline constexpr float kAiEraseWidths[] = {14.0f, 24.0f, 38.0f, 56.0f, 80.0f};
+inline constexpr int kAiEraseWidth = 2;
 
 // How each tool lays down its marks.
 struct BrushTuning {

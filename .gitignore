@@ -11,6 +11,9 @@
 *.exe
 *.res
 
+# The AI erase runtime (ggml) and the hard-linked OSOR-FLUX weights stay local
+/third_party/
+
 # Local tooling
 /.vs/
 /.vscode/

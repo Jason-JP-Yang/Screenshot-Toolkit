@@ -172,6 +172,16 @@ inline constexpr uint32_t kPencilWood = 0xE9C793;
 inline constexpr uint32_t kNibSteel = 0xA9ADB4;
 inline constexpr uint32_t kEraserRubber = 0xF4A3B4;
 
+// AI erase, the one place the panel shows hue of its own: blue running into violet around what is to be cleared, on the
+// button that clears it, and at the front of the picture coming through.
+inline constexpr uint32_t kAiBlue = 0x0A84FF;
+inline constexpr uint32_t kAiViolet = 0xBF5AF2;
+inline constexpr uint32_t kAiSpark = 0xFFFFFF;
+inline constexpr float kAiVeilAlpha = 0.16f;   // Over what is painted.
+inline constexpr float kAiGlowAlpha = 0.62f;   // At its edge, fading outward.
+inline constexpr float kAiScanAlpha = 0.55f;   // The line crossing it while it is erased.
+inline constexpr float kAiButtonGlowAlpha = 0.50f;
+
 // Shadows are always neutral black. Blur and offset are in device independent pixels.
 struct ShadowSpec {
   float sigma;

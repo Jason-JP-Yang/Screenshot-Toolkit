@@ -3,6 +3,7 @@
 #pragma once
 
 #include "sstk/editor/canvas.h"
+#include "sstk/erase/client.h"
 #include "sstk/scroll/longimage.h"
 #include "sstk/storage/store.h"
 
@@ -16,13 +17,14 @@
 namespace sstk {
 
 struct EditorJobResult {
-  enum class Kind { kSharp, kThumbnail, kPicture };
+  enum class Kind { kSharp, kThumbnail, kPicture, kErase, kEraseProgress };
   Kind kind = Kind::kSharp;
-  uint64_t ticket = 0;  // The sharpening it answers, or the version of the edit it was made from.
+  uint64_t ticket = 0;  // The sharpening or erase it answers, or the version of the edit it was made from.
   std::shared_ptr<Shot> shot;
-  Image pixels;  // The sharpened view, or the thumbnail.
+  Image pixels;  // The sharpened view, the thumbnail, or the erase's result, empty when it failed.
   RECT screen{};  // Where the sharpened view goes, in monitor pixels.
   std::shared_ptr<const LongImage> picture;
+  float progress = 0.0f;
 };
 
 // A view of the turned picture: screen = scale * turned + offset.
@@ -49,6 +51,12 @@ struct ExportJob {
   SIZE thumbnail{};
 };
 
+struct EraseJob {
+  uint64_t ticket = 0;
+  std::shared_ptr<const Image> picture;  // The part of the screenshot the model sees.
+  std::vector<uint8_t> mask;             // A byte per pixel of it, nonzero where to clear.
+};
+
 // Area-averaged pixels of the turned picture under `screen`, for a view that shrinks it.
 Image Sharpen(const CanvasSnapshot& canvas, int turns, const EditorView& view, const RECT& screen);
 
@@ -63,8 +71,13 @@ class EditorJobs {
   void Sharpen(SharpenJob job);
   void Export(ExportJob job);
 
+  // AI erases, one at a time on a thread of their own, as each takes seconds. Progress comes back as kEraseProgress.
+  void Erase(EraseJob job);
+  void CancelErase();  // Drops those waiting and stops the one running, which then answers nothing.
+
  private:
   void Main();
+  void EraseMain();
   void Run(SharpenJob& job);
   void Run(ExportJob& job);
   void Post(std::unique_ptr<EditorJobResult> result);
@@ -76,6 +89,11 @@ class EditorJobs {
   std::deque<ExportJob> exports_;
   bool stopping_ = false;
   std::thread thread_;
+  std::condition_variable erase_wake_;
+  std::deque<EraseJob> erases_;
+  EraseProcess* erasing_ = nullptr;
+  bool erase_cancelled_ = false;
+  std::thread erase_thread_;
 };
 
 }  // namespace sstk

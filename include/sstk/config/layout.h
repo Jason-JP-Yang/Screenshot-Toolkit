@@ -145,6 +145,26 @@ inline constexpr wchar_t kLabelCustom[] = L"Custom";
 inline constexpr wchar_t kLabelPixelEraser[] = L"Pixel Eraser";
 inline constexpr wchar_t kLabelObjectEraser[] = L"Object Eraser";
 
+// AI erase: the button beside the toolbar once something is painted, the light around what is painted, and the old
+// picture breaking up as the erased one comes through. Lengths on screen.
+inline constexpr float kEraseButtonHeight = 40.0f;
+inline constexpr float kEraseButtonRim = 1.6f;
+inline constexpr float kEraseButtonSide = 15.0f;  // From each end to what it shows.
+inline constexpr float kEraseButtonIcon = 18.0f;
+inline constexpr float kEraseButtonGap = 7.0f;    // Between the icon and the label.
+inline constexpr float kEraseButtonFontSize = 14.0f;
+inline constexpr float kEraseButtonGlow = 8.0f;   // The blur of the colored glow beneath it.
+inline constexpr wchar_t kLabelErase[] = L"Erase";
+inline constexpr wchar_t kLabelErasing[] = L"Erasing";
+inline constexpr float kMarqueeLine = 1.3f;    // Half the bright edge.
+inline constexpr float kMarqueeGlow = 16.0f;   // How far the light reaches out past it,
+inline constexpr float kMarqueeInner = 9.0f;   // and in.
+inline constexpr float kMarqueeScan = 30.0f;   // The trail behind the line crossing it.
+inline constexpr int kMarqueeBudget = 4000000;  // Pixels the light is drawn in at most; past that it is drawn coarser.
+inline constexpr float kRevealMargin = 80.0f;   // Room around the erased part for its particles.
+inline constexpr int kRevealParticles = 2600;
+inline constexpr int kRevealBudget = 2500000;
+
 // Type, tried in order. Windows 11's display cut is tighter and cleaner, and older systems have only the static face.
 inline constexpr const wchar_t* kLabelFaces[] = {L"Segoe UI Variable Display Semib", L"Segoe UI Semibold"};
 inline constexpr float kLabelWeight = 0.92f;  // Below 1 thickens light text on a saturated body.

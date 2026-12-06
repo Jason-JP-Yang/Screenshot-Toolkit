@@ -2,6 +2,14 @@
 
 Built programs are kept per version in the local `release/` folder, created by `scripts\release.cmd`. Each version is also tagged in git as `vMajor.Minor.Patch`.
 
+## Unreleased
+
+### Added
+
+- An AI eraser in the markup toolbar, after the eraser. It paints round sweeps, in five widths, over what to clear, lit around their edge in blue running into violet. Once something is painted, an **Erase** button stands beside the toolbar. Pressed, it sends the painted part with some of the picture around it to the OSOR-FLUX model; while it works, the button reads **Erasing**, the light runs faster, and a line crosses the painted area as far as the erase has come. The erased picture then comes through as the old one breaks up into particles from the middle outward.
+- Only the screenshot is erased: the markup stays on top and can still be edited and rubbed out, and undo, redo, and reset take an erase back like any other change. While the AI eraser is chosen and has painted something, they act on its sweeps instead. Choosing another tool, folding the toolbar, or Escape lets go of what is painted.
+- The model runs in a process of its own, on the graphics card through Vulkan where there is one and on the processor otherwise, streaming its 12 GB of weights from disk through 3 GB of memory. On an RTX 4060 Laptop GPU a 634 by 959 picture takes about 6 seconds, as long as OSOR's own program. Its runtime goes in `ai\` beside the program and its weights in `models\`; Setup links the weights there, or, on another drive, records where they are as `EraseModel` in the settings. The AI eraser shows only where both are present.
+
 ## 1.1.0
 
 ### Added

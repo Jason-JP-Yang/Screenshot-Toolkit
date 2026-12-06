@@ -15,6 +15,7 @@
 #include "sstk/editor/chrome.h"
 #include "sstk/editor/document.h"
 #include "sstk/editor/jobs.h"
+#include "sstk/editor/marquee.h"
 #include "sstk/editor/toolbar.h"
 #include "sstk/graphics/compositor.h"
 #include "sstk/overlay/card.h"
@@ -118,7 +119,7 @@ class Editor {
 
  private:
   enum class Phase { kOpening, kChoosing, kEditing, kLanding, kDeleting, kGone };
-  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kLasso, kMove, kPanView, kPanCrop, kRuler, kRulerTurn };
+  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kAiPaint, kLasso, kMove, kPanView, kPanCrop, kRuler, kRulerTurn };
 
   struct Contact {
     float x = 0.0f;
@@ -131,9 +132,12 @@ class Editor {
     bool eraser = false;  // The pen's other end.
   };
 
-  // A picture to cut from. Past the crop it shows under a black layer of its own, which fades with it.
+  // A picture to cut from. Past the crop it shows under a black layer of its own, which fades with it. Loaded, its pixels
+  // are the picture as taken with the AI erase's patches laid in.
   struct Source {
     std::shared_ptr<const Image> pixels;
+    std::shared_ptr<const Image> original;
+    PatchList patches;
     std::shared_ptr<const LongImage> packed;
     RECT rect{};  // Plane pixels.
     ComPtr<IDCompositionVirtualSurface> surface;
@@ -278,6 +282,26 @@ class Editor {
   void RenderLasso();
   void Recolor(uint32_t color, const TimeBase& now);
   void DeleteSelection(const TimeBase& now);
+
+  // AI erase.
+  bool AiMode() const;  // Undo, redo, and reset act on what the AI eraser painted.
+  void BeginAiSweep(PointF plane);
+  void ExtendAiSweep(PointF plane);
+  void EndAiSweep(const TimeBase& now);
+  void SetAiMask(AiMask mask, const TimeBase& now);
+  void DropAiMask(const TimeBase& now);  // What is painted is let go.
+  void StopErase(const TimeBase& now);   // The erase under way is given up.
+  void StartErase(const TimeBase& now);
+  void FinishErase(EditorJobResult& result, const TimeBase& now);
+  void UpdateEraseButton(const TimeBase& now);
+  void ApplyPatches(int index);  // Lays the document's patches into a loaded picture, where they changed.
+  const AiMask* LitMask() const;
+  RECT MarqueeArea(float* k) const;
+  void ShowMarquee(const TimeBase& now);
+  void FadeMarquee(const TimeBase& now);
+  void DrawMarquee(float dt, const TimeBase& now);
+  void StartReveal(const CanvasSnapshot& before, const ErasePatch& patch, const std::vector<float>& weight, const TimeBase& now);
+  void DrawReveal(const TimeBase& now);
 
   // The ruler.
   void ShowRuler(bool show, const TimeBase& now);
@@ -485,6 +509,37 @@ class Editor {
   PointF move_from_{};
   POINT move_delta_{};
   RECT float_bounds_{};
+
+  // AI erase: what the AI eraser has painted and its own history, the light around it, the erase under way, and the old
+  // picture breaking up once it is done.
+  struct Erasing {
+    uint64_t ticket = 0;
+    int source = 0;
+    RECT rect{};               // The part of the picture sent, in plane pixels.
+    std::vector<float> cover;  // Over it, the painted area with its edge softened.
+    AiMask mask;
+    float progress = 0.0f;
+    float shown = 0.0f;  // The progress the light shows, easing after it.
+  };
+  AiMask ai_mask_;
+  std::shared_ptr<AiStroke> ai_live_;
+  std::vector<AiMask> ai_undo_;
+  std::vector<AiMask> ai_redo_;
+  std::unique_ptr<Marquee> marquee_;
+  ComPtr<IDCompositionVisual> marquee_visual_;
+  ComPtr<IDCompositionEffectGroup> marquee_effect_;
+  ComPtr<IDCompositionSurface> marquee_surface_;
+  AnimFloat marquee_alpha_;
+  float marquee_turn_ = 0.0f;
+  double marquee_drawn_at_ = 0.0;
+  double marquee_gone_at_ = 0.0;
+  bool marquee_stale_ = false;  // Made for a view that has gone.
+  std::unique_ptr<Erasing> erasing_;
+  std::unique_ptr<Reveal> reveal_;
+  ComPtr<IDCompositionVisual> reveal_visual_;
+  ComPtr<IDCompositionSurface> reveal_surface_;
+  double reveal_start_ = 0.0;
+  double reveal_drawn_at_ = 0.0;
 
   // The ruler, on screen: a band without ends along the line through its center, which its marks count from and which
   // is kept near the middle of the screen a whole number of long marks at a time.

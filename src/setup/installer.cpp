@@ -2,6 +2,7 @@
 
 #include "sstk/base/product.h"
 #include "sstk/base/settings.h"
+#include "sstk/erase/client.h"
 #include "sstk/version.h"
 
 #include <knownfolders.h>
@@ -148,6 +149,39 @@ bool CopyProgram() {
   }
   DeleteFileW(staged.c_str());
   return false;
+}
+
+std::wstring FolderOf(const std::wstring& path) { return path.substr(0, path.find_last_of(L"\\/")); }
+
+bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// The AI erase runtime beside this copy goes beside the installed one. Without it the editor has no AI erase.
+void CopyEraseRuntime() {
+  const std::wstring from = FolderOf(ExecutablePath()) + L"\\ai";
+  const std::wstring to = InstallDirectory() + L"\\ai";
+  if (SamePath(from, to) || !Exists(from)) return;
+  CreateDirectoryW(to.c_str(), nullptr);
+  WIN32_FIND_DATAW entry{};
+  HANDLE find = FindFirstFileW((from + L"\\*").c_str(), &entry);
+  if (find == INVALID_HANDLE_VALUE) return;
+  do {
+    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+    CopyFileW((from + L"\\" + entry.cFileName).c_str(), (to + L"\\" + entry.cFileName).c_str(), FALSE);
+  } while (FindNextFileW(find, &entry));
+  FindClose(find);
+}
+
+// The weights are linked into models\, never copied. Across volumes, where a link cannot go, the settings point at them.
+void PlaceEraseModel() {
+  const std::wstring source = FolderOf(ExecutablePath()) + L"\\models\\" + kEraseModelFile;
+  const std::wstring folder = InstallDirectory() + L"\\models";
+  const std::wstring target = folder + L"\\" + kEraseModelFile;
+  if (SamePath(source, target) || !Exists(source)) return;
+  CreateDirectoryW(folder.c_str(), nullptr);
+  DeleteFileW(target.c_str());
+  if (CreateHardLinkW(target.c_str(), source.c_str(), nullptr)) return;
+  RemoveDirectoryW(folder.c_str());
+  WritePrivateProfileStringW(L"General", L"EraseModel", source.c_str(), SettingsPath().c_str());
 }
 
 // An existing file is the user's and stays as it is.
@@ -409,8 +443,10 @@ int Install(HWND window) {
   RemoveProductKey();
   step(1);
   if (!CopyProgram()) return kFailCopy;
+  CopyEraseRuntime();
   step(2);
   if (!WriteSettings()) return kFailSettings;
+  PlaceEraseModel();
   step(3);
   if (!WriteUninstallEntry(target) || !CreateStartShortcut(target)) return kFailRegister;
   AllowThroughFolderProtection(true);
