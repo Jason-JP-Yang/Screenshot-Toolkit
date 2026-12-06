@@ -160,14 +160,14 @@ inline constexpr wchar_t kLabelErasing[] = L"Erasing";
 // The light over what is painted, drawn by the graphics card: the bright edge, the glow past it near and far, the glow
 // within it, the cells the glints twinkle in and their size, and the size of the flowing light's features on the
 // picture as shown at 100%.
-inline constexpr float kLightEdge = 0.95f;
-inline constexpr float kLightBloomNear = 4.0f;
-inline constexpr float kLightBloomFar = 14.0f;
-inline constexpr float kLightInner = 6.0f;
+inline constexpr float kLightEdge = 0.7f;
+inline constexpr float kLightBloomNear = 2.5f;
+inline constexpr float kLightBloomFar = 8.0f;
+inline constexpr float kLightInner = 5.0f;
 inline constexpr float kLightGlintCell = 34.0f;
-inline constexpr float kLightGlintSize = 3.4f;
+inline constexpr float kLightGlintSize = 2.4f;
 inline constexpr float kLightGrain = 110.0f;
-inline constexpr float kLightReach = 64.0f;     // How far its distances are kept past what is painted, at the first view.
+inline constexpr float kLightReach = 40.0f;     // How far its distances are kept past what is painted, at the first view.
 inline constexpr int kLightBudget = 6000000;    // Pixels the light is drawn in at most; past that it is drawn coarser,
 inline constexpr int kFieldBudget = 2000000;    // and the cells its distances are kept in.
 inline constexpr int kParticleBudget = 7000;

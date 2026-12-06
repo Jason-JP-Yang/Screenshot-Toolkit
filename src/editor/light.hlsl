@@ -1,8 +1,9 @@
-// The AI erase's light, drawn by the graphics card into a layer over the picture. What is painted glows from within with
-// slowly flowing light, its edge is lit by bands sweeping across it and by twinkling glints, and what was just painted
-// flares and settles. While it is erased, light fills it from the edge inward as far as the erase has come. Done, it
-// breaks up from the middle outward along a bright front, into particles of the same light, as the erased picture
-// comes through.
+// The AI erase's light, drawn by the graphics card into a layer over the picture. What is painted holds a faint veil of
+// slowly flowing light, fine threads and motes of light drifting in it, under a fine edge with a fainter line just
+// within; a band of light sweeps along the edge now and then, and glints twinkle. What was just painted flares and
+// settles. While it is erased, the light gathers, a little sooner near the edge but with no front: the threads, motes,
+// and glints multiply and brighten as the erase goes on. Done, it breaks up from the middle outward along a fine front,
+// into particles of the same light, as the erased picture comes through. Detail carries it, not strength.
 //
 // Everything comes from one field of signed distances to the edge of the whole painted area, so sweeps that overlap
 // light as one. Lengths are plane pixels unless said. Light is added over the picture with little alpha, so that it
@@ -110,7 +111,7 @@ float3 Glints(float2 plane, float unit, float t, float density) {
       if (Hash12(c + 7.13) > density) continue;
       const float2 center = (c + 0.2 + 0.6 * Hash22(c)) * cell;
       if (DistanceAt(center) > 2.0 * unit) continue;
-      const float period = 1.4 + 2.2 * Hash12(c + 3.31);
+      const float period = 2.6 + 3.4 * Hash12(c + 3.31);
       const float phase = frac(t / period + Hash12(c + 9.77));
       const float twinkle = phase < 0.45 ? pow(saturate(sin(phase * 2.2 * 3.14159265)), 3.0) : 0.0;
       const float own = size * (0.7 + 0.6 * Hash12(c + 1.91));
@@ -118,6 +119,18 @@ float3 Glints(float2 plane, float unit, float t, float density) {
     }
   }
   return sum;
+}
+
+// Motes of light, one at most to a small cell laid on the picture, each slowly waxing and waning.
+float Dust(float2 plane, float unit, float t, float density) {
+  const float cell = 9.0 * layer_size.z;
+  const float2 c = floor(plane / cell);
+  if (Hash12(c + 2.71) > density) return 0.0;
+  const float2 center = (c + 0.2 + 0.6 * Hash22(c + 5.3)) * cell;
+  const float period = 3.0 + 4.0 * Hash12(c + 8.1);
+  const float wax = 0.5 + 0.5 * sin(kTau * (t / period + Hash12(c + 1.3)));
+  const float2 d = (plane - center) / (0.75 * unit);
+  return exp(-dot(d, d)) * wax * wax;
 }
 
 // ---- The light ------------------------------------------------------------------------------------------------------
@@ -141,59 +154,64 @@ float4 LightPixel(float4 position : SV_Position) : SV_Target {
   const float depth = saturate(-d / max(field_place.w, 1.0));
   const float2 grain = plane / (sweep.z * layer_size.z);
 
-  // Light flowing within, noise bent by noise, drifting faster while it erases.
-  const float drift = t * lerp(0.05, 0.13, work);
-  const float2 warp = float2(Fbm(grain * 1.2 + float2(0.0, drift)), Fbm(grain * 1.2 + float2(5.2, 1.3) - float2(drift, 0.0)));
-  const float n = Fbm(grain * 0.9 + warp * 1.7 + drift * 0.6);
-  const float3 hue = Palette(0.30 + 0.45 * n + 0.05 * t + dot(grain, float2(0.08, 0.06)));
-  const float silk = pow(saturate(1.0 - abs(n) * 2.4), 5.0);
-  const float shimmer = 0.5 + 0.5 * Noise(grain * 6.0 + float2(t * 0.9, -t * 0.7));
+  // Light flowing within, noise bent by noise, drifting slowly, a little less slowly while it erases.
+  const float drift = t * lerp(0.022, 0.04, work);
+  const float2 warp = float2(Fbm(grain * 1.1 + float2(0.0, drift)), Fbm(grain * 1.1 + float2(5.2, 1.3) - float2(drift, 0.0)));
+  const float n = Fbm(grain * 0.9 + warp * 1.6 + drift * 0.5);
+  const float3 hue = Palette(0.30 + 0.42 * n + 0.012 * t + dot(grain, float2(0.08, 0.06)));
+  const float silk = pow(saturate(1.0 - abs(n) * 2.6), 6.0);
+  // Finer threads running through it, bent the same way.
+  const float fine = Fbm(grain * 2.6 + warp * 2.2 - drift * 0.8);
+  const float threads = pow(saturate(1.0 - abs(fine) * 4.0), 10.0);
+  const float shimmer = 0.5 + 0.5 * Noise(grain * 5.0 + float2(t * 0.22, -t * 0.17));
 
-  // Bands of light sweeping across, which run along the edge where they cross it.
-  const float along = dot(grain, float2(0.8, 0.6)) * 0.55 - t / lerp(sweep.x, sweep.y, work) + 0.12 * warp.x;
-  const float sheen = pow(0.5 + 0.5 * cos(kTau * along), 24.0);
+  // Now and then a narrow band of light sweeps slowly across, running along the edge where it crosses it.
+  const float along = dot(grain, float2(0.8, 0.6)) * 0.5 - t / lerp(sweep.x, sweep.y, work) + 0.10 * warp.x;
+  const float sheen = pow(0.5 + 0.5 * cos(kTau * along), 40.0);
 
   // Just painted, it flares and settles.
   const float age = max(t - birth_map.SampleLevel(smooth_sampler, FieldUv(plane), 0), 0.0);
   const float flare = inside * exp(-age / look.z);
 
-  // Erasing, light fills it from the edge in, a soft bright wave at the front.
-  const float front = charge * 1.06;
-  const float charged = work * smoothstep(front + 0.02, front - 0.10, depth);
-  const float wave = work * exp(-pow((depth - front) / 0.05, 2.0)) * (1.0 - smoothstep(0.95, 1.05, front));
+  // Erasing, the light gathers everywhere at once, a little sooner near the edge, with no front to divide it.
+  const float charged = work * smoothstep(0.0, 1.0, saturate(charge * 1.3 - depth * 0.4));
 
-  // Over the picture: a veil tinted by the flowing light.
-  const float veil = inside * (0.14 + 0.08 * silk + 0.12 * flare + 0.20 * charged);
+  // Over the picture: a faint veil tinted by the flowing light.
+  const float veil = inside * (0.10 + 0.05 * silk + 0.06 * flare + 0.10 * charged);
   float4 over = float4(hue * veil, veil);
 
   float3 light = 0.0;
-  light += hue * inside * silk * (0.16 + 0.30 * charged);
-  light += lerp(hue, 1.0, 0.4) * flare * 0.45;
-  light += hue * inside * exp(s / sizes.w) * (0.35 + 0.25 * shimmer + 0.30 * work);
-  light += hue * charged * (0.08 + 0.22 * shimmer);
-  light += lerp(hue, 1.0, 0.55) * wave * 0.55;
+  light += hue * inside * silk * (0.10 + 0.10 * charged);
+  light += lerp(hue, 1.0, 0.5) * inside * threads * (0.03 + 0.16 * charged);
+  light += lerp(hue, 1.0, 0.6) * inside * Dust(plane, unit, t, 0.25 + 0.35 * charged) * (0.18 + 0.25 * charged);
+  light += lerp(hue, 1.0, 0.3) * flare * 0.22;
+  light += hue * inside * exp(s / sizes.w) * (0.16 + 0.08 * shimmer + 0.10 * charged);
 
+  // The edge: a fine bright line and a fainter one just within it, both lit where the sheen passes.
   const float edge = exp(-(s * s) / (sizes.x * sizes.x));
-  const float pulse = 0.5 + 0.5 * sin(t * 4.0);
-  light += lerp(hue, 1.0, 0.35 + 0.55 * sheen) * edge * (0.70 + 1.6 * sheen + 0.35 * shimmer + 0.45 * work * pulse);
+  const float within = inside * exp(-pow((s + 2.4) / 0.55, 2.0));
+  const float breathe = 0.5 + 0.5 * sin(t * kTau * 0.35);
+  light += lerp(hue, 1.0, 0.45 + 0.4 * sheen) * edge * (0.42 + 0.75 * sheen + 0.12 * shimmer + 0.12 * work * breathe);
+  light += lerp(hue, 1.0, 0.3) * within * (0.08 + 0.25 * sheen);
 
+  // Past the edge, only a slight halo.
   const float past = max(s, 0.0);
-  float bloom = (0.50 * exp(-past / sizes.y) + 0.22 * exp(-past / sizes.z)) * (1.0 - inside);
-  bloom *= (0.75 + 1.5 * sheen + 0.25 * shimmer + 0.5 * work) * smoothstep(field_size.z, field_size.z * 0.6, d);
+  float bloom = (0.16 * exp(-past / sizes.y) + 0.05 * exp(-past / sizes.z)) * (1.0 - inside);
+  bloom *= (0.8 + 0.8 * sheen + 0.2 * work) * smoothstep(field_size.z, field_size.z * 0.6, d);
   light += hue * bloom;
 
-  light += Glints(plane, unit, t, lerp(0.24, 0.62, work));
+  light += Glints(plane, unit, t, lerp(0.10, 0.26, charged)) * 0.6;
 
-  // Some of the glow also tints, so that it shows over white.
-  const float tint = saturate(edge * 0.55 + bloom * 0.45);
+  // A little of the edge also tints, so that it shows over white.
+  const float tint = saturate(edge * 0.32 + bloom * 0.10);
   over.rgb = hue * tint + over.rgb * (1.0 - tint);
   over.a = tint + over.a * (1.0 - tint);
 
   if (reveal >= 0.0) {
     const float threshold = RevealThreshold(d, grain);
     const float at = RevealFront(reveal);
-    const float keep = smoothstep(at, at + 0.05, threshold);
-    const float burst = exp(-pow((threshold - at) / 0.022, 2.0));
+    const float keep = smoothstep(at, at + 0.04, threshold);
+    const float burst = exp(-pow((threshold - at) / 0.016, 2.0));
     const float flash = exp(-pow((reveal - 0.08) / 0.09, 2.0));
     const float2 old_uv = (plane - old_place.xy) * old_place.zw;
     const float4 old = old_map.SampleLevel(smooth_sampler, old_uv, 0);
@@ -201,10 +219,10 @@ float4 LightPixel(float4 position : SV_Position) : SV_Target {
     // The old picture holds under the light until the front reaches it, and both go together.
     const float old_alpha = has_old * keep;
     over *= keep;
-    light *= keep * (1.0 + 1.6 * flash);
+    light *= keep * (1.0 + 0.6 * flash);
     over.rgb += old.rgb * old_alpha * (1.0 - over.a);
     over.a += old_alpha * (1.0 - over.a);
-    light += lerp(hue, 1.0, 0.6) * burst * max(has_old, inside) * 1.4;
+    light += lerp(hue, 1.0, 0.55) * burst * max(has_old, inside) * 0.7;
   }
 
   float4 color;
@@ -240,13 +258,13 @@ ParticleOut ParticleVertex(float2 origin : ORIGIN, float4 seed : SEED, uint corn
   away = span > 0.5 ? away / span : float2(cos(seed.y * kTau), sin(seed.y * kTau));
   const float turn = (seed.y - 0.5) * 1.6;
   away = float2(away.x * cos(turn) - away.y * sin(turn), away.x * sin(turn) + away.y * cos(turn));
-  const float speed = (30.0 + 150.0 * seed.z) * unit;
+  const float speed = (24.0 + 110.0 * seed.z) * unit;
   float2 at = origin + away * speed * life * (a - 0.5 * a * a);
   at.y -= (25.0 + 45.0 * seed.w) * unit * age * a;
   at.x += sin(age * 6.0 + seed.w * kTau) * 4.0 * unit * a;
 
-  const float size = (1.1 + 2.4 * seed.w * seed.w) * unit * (1.0 - 0.4 * a);
-  const float star = seed.x > 0.72 ? 1.0 : 0.0;
+  const float size = (0.85 + 1.8 * seed.w * seed.w) * unit * (1.0 - 0.4 * a);
+  const float star = seed.x > 0.82 ? 1.0 : 0.0;
   const float reach = star > 0.5 ? 4.0 : 2.0;
   const float2 offset = float2((corner & 1) ? 1.0 : -1.0, (corner & 2) ? 1.0 : -1.0);
   const float2 pixel = (at - layer_place.xy + offset * size * reach) * layer_place.z;
@@ -255,7 +273,7 @@ ParticleOut ParticleVertex(float2 origin : ORIGIN, float4 seed : SEED, uint corn
   const float3 picture = old_map.SampleLevel(smooth_sampler, (origin - old_place.xy) * old_place.zw, 0).rgb;
   float3 color = lerp(picture, Palette(seed.y + 0.25 * a + 0.1 * clock.x), saturate(0.35 + a * 1.4));
   color = lerp(color, 1.0, (1.0 - saturate(a / 0.15)) * 0.7);
-  const float strength = (alive ? 1.0 : 0.0) * pow(1.0 - a, 1.3) * (0.55 + 0.45 * seed.z) * look.x;
+  const float strength = (alive ? 1.0 : 0.0) * pow(1.0 - a, 1.3) * (0.40 + 0.35 * seed.z) * look.x;
   output.color = float4(color * strength, strength);
   output.star = star;
   return output;

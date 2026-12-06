@@ -137,8 +137,8 @@ inline constexpr SpringSpec kToolLift{0.30f, 0.72f};
 inline constexpr SpringSpec kPopover{0.26f, 0.84f};
 inline constexpr float kPopoverFrom = 0.94f;
 // AI erase.
-inline constexpr float kLightSweep = 3.0f;        // Seconds between the bands of light sweeping across what is painted,
-inline constexpr float kLightWorkSweep = 1.5f;    // and while it is erased.
+inline constexpr float kLightSweep = 6.0f;        // Seconds between the bands of light sweeping across what is painted,
+inline constexpr float kLightWorkSweep = 4.0f;    // and while it is erased.
 inline constexpr float kLightFlare = 0.5f;        // Seconds over which what was just painted settles from its flare.
 inline constexpr float kLightFade = 0.14f;        // Seconds for the light to come most of the way in or out.
 inline constexpr float kLightWork = 0.45f;        // Seconds for it to change into the look of erasing and back.
