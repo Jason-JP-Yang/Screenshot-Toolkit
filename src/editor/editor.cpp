@@ -249,9 +249,6 @@ void Editor::BuildVisuals() {
   preview_ = compositor_.CreateVisual();
   preview_effect_ = effect_of(preview_.Get());
   inside_view_->AddVisual(preview_.Get(), FALSE, nullptr);
-  sharp_ = compositor_.CreateVisual();
-  sharp_effect_ = effect_of(sharp_.Get());
-  inner_holder_->AddVisual(sharp_.Get(), FALSE, nullptr);
 
   inside_ink_ = compositor_.CreateVisual();
   outside_ink_ = compositor_.CreateVisual();
@@ -262,10 +259,6 @@ void Editor::BuildVisuals() {
   inside_plane_->AddVisual(inside_float_.Get(), FALSE, nullptr);
   outside_plane_->AddVisual(outside_ink_.Get(), FALSE, nullptr);
   outside_plane_->AddVisual(outside_float_.Get(), FALSE, nullptr);
-  // The picture past the crop is darkened by one layer over it and its markup, so that it stays even wherever markup
-  // lies, rather than faded out over the body, which washed it out.
-  outside_scrim_ = compositor_.CreateSolidVisual(static_cast<uint32_t>(std::lround(palette.outside_scrim * 255.0f)) << 24, 0.0f, 0.0f);
-  outside_plane_->AddVisual(outside_scrim_.Get(), FALSE, nullptr);
 
   // The crop frame's handles sit just outside it, so that they never hide what is kept.
   handles_ = compositor_.CreateVisual();
@@ -373,7 +366,6 @@ void Editor::BuildVisuals() {
   ring_alpha_.Bind(ring_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   handles_alpha_.Bind(handles_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   preview_alpha_.Bind(preview_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-  sharp_alpha_.Bind(sharp_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   ruler_alpha_.Bind(ruler_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   ruler_pivot_alpha_.Bind(ruler_pivot_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
 
@@ -386,7 +378,6 @@ void Editor::BuildVisuals() {
   ring_alpha_.Snap(0.0f);
   handles_alpha_.Snap(0.0f);
   preview_alpha_.Snap(0.0f);
-  sharp_alpha_.Snap(0.0f);
   ruler_alpha_.Snap(0.0f);
   ruler_pivot_alpha_.Snap(0.0f);
   angle_.Snap(0.0f);
@@ -506,28 +497,39 @@ bool Editor::LoadSource(int index) {
   };
   place(source.inside, source.inside_effect, inside_plane_.Get());
   place(source.outside, source.outside_effect, outside_plane_.Get());
+  AddScrim(source.outside.Get(), static_cast<float>(pixels.width()), static_cast<float>(pixels.height()));
   source.alpha.Bind(source.inside_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   source.alpha.Bind(source.outside_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   source.alpha.Snap(0.0f);
   return true;
 }
 
+// Fading, the picture comes in over the others, which stay whole beneath it until it covers them and only then go, so
+// that nothing behind ever shows through two pictures half gone.
 void Editor::ShowSource(int index, const TimeBase& now, bool fade) {
-  if (index >= 0 && index < static_cast<int>(sources_.size())) {
-    const RECT& rect = sources_[static_cast<size_t>(index)].rect;
-    outside_scrim_->SetTransform(D2D_MATRIX_3X2_F{static_cast<float>(rect.right - rect.left), 0.0f, 0.0f, static_cast<float>(rect.bottom - rect.top),
-                                                  static_cast<float>(rect.left), static_cast<float>(rect.top)});
-  }
+  IDCompositionDevice* dc = compositor_.device();
+  const double covered = SpringSettleTime(config::kEditorFade);
   for (size_t i = 0; i < sources_.size(); ++i) {
     Source& source = sources_[i];
     if (!source.surface) continue;
-    const float target = static_cast<int>(i) == index ? 1.0f : 0.0f;
-    if (fade) {
-      source.alpha.To(compositor_.device(), now, target, config::kEditorFade);
-    } else {
-      source.alpha.Snap(target);
+    const bool shown = static_cast<int>(i) == index;
+    if (!fade) {
+      source.alpha.Snap(shown ? 1.0f : 0.0f);
+    } else if (shown) {
+      inside_plane_->RemoveVisual(source.inside.Get());
+      inside_plane_->AddVisual(source.inside.Get(), FALSE, inside_ink_.Get());
+      outside_plane_->RemoveVisual(source.outside.Get());
+      outside_plane_->AddVisual(source.outside.Get(), FALSE, outside_ink_.Get());
+      source.alpha.To(dc, now, 1.0f, config::kEditorFade);
+    } else if (source.alpha.target() > 0.0f) {
+      source.alpha.To(dc, now, 0.0f, config::kQuickFade, covered);
     }
   }
+}
+
+void Editor::AddScrim(IDCompositionVisual* visual, float width, float height) {
+  const uint32_t black = static_cast<uint32_t>(std::lround(palette_->outside_scrim * 255.0f)) << 24;
+  visual->AddVisual(compositor_.CreateSolidVisual(black, width, height).Get(), FALSE, nullptr);
 }
 
 void Editor::MakeCanvas(int index) {
@@ -577,6 +579,7 @@ void Editor::ShowInkTile(const CanvasSnapshot& snapshot, int index) {
   };
   tile.inside = place(inside_ink_.Get());
   tile.outside = place(outside_ink_.Get());
+  AddScrim(tile.outside.Get(), static_cast<float>(pixels.width()), static_cast<float>(pixels.height()));
 }
 
 void Editor::BindCapsule(const TimeBase& now) {
@@ -765,7 +768,9 @@ void Editor::ApplyView(const EditorView& view, const RectF& frame, const SpringS
   set(radius_, 0.0f);
   ApplyInner(frame, 0.0f, spec, now);
   view_until_ = spec != nullptr ? now.seconds + delay + SpringSettleTime(*spec) : now.seconds;
-  HideSharp();
+  // What is sharpened goes on showing, moving with the picture, until one made for the new view comes.
+  CancelSharp();
+  if (view.scale >= 0.999f) FadeSharp(now);
   sharpen_at_ = std::max(view_until_, now.seconds) + config::kEditorSharpDelay;
   if (!lasso_path_.empty()) RenderLasso();
   if (window_ != nullptr && dc != nullptr) WantFrames();
@@ -890,19 +895,45 @@ RectF Editor::PictureOnScreen() const {
                view_.scale * turned.bottom + view_.y};
 }
 
-void Editor::HideSharp() {
-  if (!sharp_shown_ && !sharp_waiting_) return;
-  sharp_alpha_.Snap(0.0f);
-  sharp_shown_ = false;
+void Editor::CancelSharp() {
+  if (!sharp_waiting_) return;
   sharp_waiting_ = false;
   ++sharp_ticket_;
   sharp_dirty_.clear();
 }
 
+// Where a view needs no sharpening, the sharpened picture gives way to the picture itself as the view gets there.
+void Editor::FadeSharp(const TimeBase& now) {
+  const double gone = now.seconds + SpringSettleTime(config::kEditorFade);
+  for (const auto& layer : sharps_) {
+    if (layer->gone_at > 0.0) continue;
+    layer->alpha.To(compositor_.device(), now, 0.0f, config::kEditorFade);
+    layer->gone_at = gone;
+  }
+  WantFrames();
+}
+
+void Editor::RetireSharp(double now) {
+  for (auto it = sharps_.begin(); it != sharps_.end();) {
+    const SharpLayer& layer = **it;
+    if (layer.gone_at <= 0.0 || now < layer.gone_at) {
+      ++it;
+      continue;
+    }
+    inside_plane_->RemoveVisual(layer.inside.Get());
+    outside_plane_->RemoveVisual(layer.outside.Get());
+    it = sharps_.erase(it);
+  }
+}
+
+// The whole picture as it shows on the screen, inside the crop and past it, short of its edges' partial pixels.
 void Editor::RequestSharp() {
   if (!canvas_ || (phase_ != Phase::kEditing && phase_ != Phase::kChoosing) || view_.scale >= 0.999f) return;
   if (drag_ == Drag::kCrop || drag_ == Drag::kPanView || drag_ == Drag::kPanCrop || crop_gesture_ || touches_.size() >= 2) return;
-  const RECT screen = Intersect(Outward(frame_), RECT{0, 0, size_.cx, size_.cy});
+  const RectF picture = PictureOnScreen();
+  const RECT inward{static_cast<LONG>(std::ceil(picture.left)), static_cast<LONG>(std::ceil(picture.top)), static_cast<LONG>(std::floor(picture.right)),
+                    static_cast<LONG>(std::floor(picture.bottom))};
+  const RECT screen = Intersect(inward, RECT{0, 0, size_.cx, size_.cy});
   if (Empty(screen)) return;
   SharpenJob job;
   job.ticket = ++sharp_ticket_;
@@ -912,41 +943,76 @@ void Editor::RequestSharp() {
   job.screen = screen;
   jobs_.Sharpen(std::move(job));
   sharp_waiting_ = true;
-  sharp_rect_ = screen;
+  sharp_view_ = view_;
+  sharp_turns_ = doc_.turns;
   sharp_dirty_.clear();
 }
 
+// The new one comes in over the one before, which goes once covered.
 void Editor::OnJob(EditorJobResult& result) {
   if (result.kind != EditorJobResult::Kind::kSharp || result.ticket != sharp_ticket_ || !sharp_waiting_ || !result.pixels) return;
   sharp_waiting_ = false;
-  sharp_surface_ = compositor_.CreateSurface(result.pixels, true);
-  if (!sharp_surface_) return;
-  sharp_->SetContent(sharp_surface_.Get());
-  sharp_->SetOffsetX(static_cast<float>(result.screen.left));
-  sharp_->SetOffsetY(static_cast<float>(result.screen.top));
-  sharp_rect_ = result.screen;
-  sharp_shown_ = true;
-  sharp_alpha_.Snap(0.0f);
-  sharp_alpha_.To(compositor_.device(), compositor_.Now(), 1.0f, config::kQuickFade);
+  auto layer = std::make_unique<SharpLayer>();
+  layer->surface = compositor_.CreateSurface(result.pixels, true);
+  if (!layer->surface) return;
+  layer->view = sharp_view_;
+  layer->turns = sharp_turns_;
+  layer->screen = result.screen;
+  // From its pixels to the plane: back through the view it was made for, then the turns.
+  const float k = 1.0f / layer->view.scale;
+  const D2D_MATRIX_3X2_F turn = TurnMatrix(4 - layer->turns);
+  const float tx = (static_cast<float>(result.screen.left) - layer->view.x) * k;
+  const float ty = (static_cast<float>(result.screen.top) - layer->view.y) * k;
+  const D2D_MATRIX_3X2_F place{k * turn._11, k * turn._12, k * turn._21, k * turn._22, tx * turn._11 + ty * turn._21, tx * turn._12 + ty * turn._22};
+  const auto make = [&](ComPtr<IDCompositionVisual>& visual, ComPtr<IDCompositionEffectGroup>& effect, IDCompositionVisual* plane, IDCompositionVisual* below) {
+    visual = compositor_.CreateVisual();
+    visual->SetContent(layer->surface.Get());
+    visual->SetTransform(place);
+    effect = compositor_.CreateEffectGroup();
+    visual->SetEffect(effect.Get());
+    plane->AddVisual(visual.Get(), FALSE, below);
+  };
+  make(layer->inside, layer->inside_effect, inside_plane_.Get(), inside_float_.Get());
+  make(layer->outside, layer->outside_effect, outside_plane_.Get(), outside_float_.Get());
+  AddScrim(layer->outside.Get(), static_cast<float>(result.pixels.width()), static_cast<float>(result.pixels.height()));
+  const TimeBase now = compositor_.Now();
+  layer->alpha.Bind(layer->inside_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  layer->alpha.Bind(layer->outside_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  layer->alpha.Snap(0.0f);
+  layer->alpha.To(compositor_.device(), now, 1.0f, config::kQuickFade);
+  // Beneath it they make no difference, and where they reached past it, as from another picture, they fade.
+  const double covered = SpringSettleTime(config::kQuickFade);
+  for (const auto& older : sharps_) {
+    if (older->gone_at > 0.0) continue;
+    older->alpha.To(compositor_.device(), now, 0.0f, config::kEditorFade, covered);
+    older->gone_at = now.seconds + covered + SpringSettleTime(config::kEditorFade);
+  }
+  sharps_.push_back(std::move(layer));
   std::vector<RECT> dirty;
   dirty.swap(sharp_dirty_);
   for (const RECT& rect : dirty) PatchSharp(rect);
+  WantFrames();
   compositor_.Commit();
 }
 
+// Each sharpened picture still showing is mended in the view it was made for.
 void Editor::PatchSharp(const RECT& plane) {
-  if (sharp_waiting_) {
-    sharp_dirty_.push_back(plane);
-    return;
+  if (sharp_waiting_) sharp_dirty_.push_back(plane);
+  if (!canvas_) return;
+  for (const auto& layer : sharps_) {
+    if (layer->gone_at > 0.0) continue;
+    const auto shown = [&](float x, float y) {
+      const PointF turned = Turn(PointF{x, y}, layer->turns);
+      return PointF{layer->view.scale * turned.x + layer->view.x, layer->view.scale * turned.y + layer->view.y};
+    };
+    const PointF a = shown(static_cast<float>(plane.left), static_cast<float>(plane.top));
+    const PointF b = shown(static_cast<float>(plane.right), static_cast<float>(plane.bottom));
+    RECT screen = Outward(RectF{std::min(a.x, b.x) - 1.0f, std::min(a.y, b.y) - 1.0f, std::max(a.x, b.x) + 1.0f, std::max(a.y, b.y) + 1.0f});
+    screen = Intersect(screen, layer->screen);
+    if (Empty(screen)) continue;
+    const Image pixels = Sharpen(canvas_->Snapshot(), layer->turns, layer->view, screen);
+    if (pixels) compositor_.Upload(layer->surface.Get(), POINT{screen.left - layer->screen.left, screen.top - layer->screen.top}, pixels);
   }
-  if (!sharp_shown_ || !canvas_ || !sharp_surface_) return;
-  const PointF a = ToScreen(PointF{static_cast<float>(plane.left), static_cast<float>(plane.top)});
-  const PointF b = ToScreen(PointF{static_cast<float>(plane.right), static_cast<float>(plane.bottom)});
-  RECT screen = Outward(RectF{std::min(a.x, b.x) - 1.0f, std::min(a.y, b.y) - 1.0f, std::max(a.x, b.x) + 1.0f, std::max(a.y, b.y) + 1.0f});
-  screen = Intersect(screen, sharp_rect_);
-  if (Empty(screen)) return;
-  const Image pixels = Sharpen(canvas_->Snapshot(), doc_.turns, view_, screen);
-  if (pixels) compositor_.Upload(sharp_surface_.Get(), POINT{screen.left - sharp_rect_.left, screen.top - sharp_rect_.top}, pixels);
 }
 
 void Editor::FlushCanvas() {
@@ -2455,9 +2521,15 @@ void Editor::BeginMove(PointF plane) {
       DrawStroke(stroke, float_bounds_, mask.data(), width);
       PaintStroke(stroke, mask.data(), width, reinterpret_cast<uint32_t*>(floating.data()), width, width, height);
     }
-    ComPtr<IDCompositionSurface> surface = compositor_.CreateSurface(floating, false);
+    inside_float_->SetContent(compositor_.CreateSurface(floating, false).Get());
+    // Past the crop the strokes show darkened, as the picture under them is.
+    const float keep = 1.0f - palette_->outside_scrim;
+    uint8_t* bytes = floating.data();
+    for (size_t i = 0; i < static_cast<size_t>(width) * height * 4; i += 4) {
+      for (size_t c = 0; c < 3; ++c) bytes[i + c] = static_cast<uint8_t>(std::lround(bytes[i + c] * keep));
+    }
+    outside_float_->SetContent(compositor_.CreateSurface(floating, false).Get());
     for (IDCompositionVisual* visual : {inside_float_.Get(), outside_float_.Get()}) {
-      visual->SetContent(surface.Get());
       visual->SetOffsetX(static_cast<float>(float_bounds_.left));
       visual->SetOffsetY(static_cast<float>(float_bounds_.top));
     }
@@ -3082,7 +3154,7 @@ void Editor::Land(EditorEnd end, const TimeBase& now) {
   handles_alpha_.To(dc, now, 0.0f, config::kQuickFade);
   outside_alpha_.To(dc, now, 0.0f, config::kEditorFade);
   body_alpha_.To(dc, now, 0.0f, config::kEditorFade, 0.06);
-  HideSharp();
+  CancelSharp();
   sharpen_at_ = 0.0;
   refit_at_ = 0.0;
   chrome_->Hide(now);
@@ -3123,7 +3195,7 @@ void Editor::Delete(const TimeBase& now) {
   IDCompositionDevice* dc = compositor_.device();
   const RectF frame = phase_ == Phase::kChoosing ? PictureOnScreen() : frame_;
   phase_ = Phase::kDeleting;
-  HideSharp();
+  CancelSharp();
   sharpen_at_ = 0.0;
   refit_at_ = 0.0;
   chrome_->Hide(now);
@@ -3235,7 +3307,8 @@ void Editor::WantFrames() {
 }
 
 bool Editor::NeedsFrames() const {
-  return vanish_frames_ > 0 || covering_frames_ > 0 || live_ != nullptr || crop_gesture_ || refit_at_ > 0.0 || sharpen_at_ > 0.0 ||
+  const bool retiring = std::any_of(sharps_.begin(), sharps_.end(), [](const auto& layer) { return layer->gone_at > 0.0; });
+  return vanish_frames_ > 0 || covering_frames_ > 0 || live_ != nullptr || crop_gesture_ || refit_at_ > 0.0 || sharpen_at_ > 0.0 || retiring ||
          ruler_angle_ != ruler_goal_ || ruler_pivot_until_ > 0.0 || eraser_grow_ > 1.0f || phase_ == Phase::kDeleting || phase_ == Phase::kLanding;
 }
 
@@ -3302,6 +3375,7 @@ void Editor::OnFrame() {
     }
   }
   StepRuler(dt, now);
+  RetireSharp(now.seconds);
   if (phase_ == Phase::kDeleting && bin_) StepDelete(dt);
   if (phase_ == Phase::kLanding && now.seconds >= arrive_at_ && thumbnail_ready_) {
     host_.EditorArrived(*this, outcome_);

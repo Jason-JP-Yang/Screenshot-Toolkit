@@ -131,6 +131,7 @@ class Editor {
     bool eraser = false;  // The pen's other end.
   };
 
+  // A picture to cut from. Past the crop it shows under a black layer of its own, which fades with it.
   struct Source {
     std::shared_ptr<const Image> pixels;
     std::shared_ptr<const LongImage> packed;
@@ -141,6 +142,21 @@ class Editor {
     ComPtr<IDCompositionEffectGroup> inside_effect;
     ComPtr<IDCompositionEffectGroup> outside_effect;
     AnimFloat alpha;
+  };
+
+  // The picture as it shows on screen at rest, sharpened, made for one view and laid in the plane, so that it moves,
+  // grows, and turns with the picture until a sharper one made for the new view takes its place.
+  struct SharpLayer {
+    ComPtr<IDCompositionSurface> surface;
+    ComPtr<IDCompositionVisual> inside;
+    ComPtr<IDCompositionVisual> outside;
+    ComPtr<IDCompositionEffectGroup> inside_effect;
+    ComPtr<IDCompositionEffectGroup> outside_effect;
+    AnimFloat alpha;
+    EditorView view{};
+    int turns = 0;
+    RECT screen{};          // Where it lay on screen in that view.
+    double gone_at = 0.0;   // Once covered or faded out, it is taken away.
   };
 
   struct Option {
@@ -167,6 +183,8 @@ class Editor {
   int AddSource(std::shared_ptr<const Image> pixels, std::shared_ptr<const LongImage> packed, const RECT& rect);
   bool LoadSource(int index);
   void ShowSource(int index, const TimeBase& now, bool fade);
+  // Darkens what a visual shows from its corner to `width` by `height`, as the picture past the crop is.
+  void AddScrim(IDCompositionVisual* visual, float width, float height);
   void MakeCanvas(int index);
   void ShowInkTile(const CanvasSnapshot& snapshot, int index);
   void BindCapsule(const TimeBase& now);
@@ -187,7 +205,9 @@ class Editor {
   void SetTurns(int turns);
 
   // Sharpening the view at rest.
-  void HideSharp();
+  void CancelSharp();  // Drops a sharpening on its way, as made for a view that has gone.
+  void FadeSharp(const TimeBase& now);
+  void RetireSharp(double now);
   void RequestSharp();
   void PatchSharp(const RECT& plane);
   void FlushCanvas();
@@ -314,7 +334,6 @@ class Editor {
   ComPtr<IDCompositionEffectGroup> outside_effect_;
   ComPtr<IDCompositionVisual> outside_view_;
   ComPtr<IDCompositionVisual> outside_plane_;
-  ComPtr<IDCompositionVisual> outside_scrim_;
   ComPtr<IDCompositionVisual> frame_holder_;
   ComPtr<IDCompositionRectangleClip> frame_clip_;
   ComPtr<IDCompositionEffectGroup> line_effect_;
@@ -327,8 +346,6 @@ class Editor {
   ComPtr<IDCompositionVisual> inside_plane_;
   ComPtr<IDCompositionVisual> preview_;
   ComPtr<IDCompositionEffectGroup> preview_effect_;
-  ComPtr<IDCompositionVisual> sharp_;
-  ComPtr<IDCompositionEffectGroup> sharp_effect_;
   ComPtr<IDCompositionVisual> handles_;
   ComPtr<IDCompositionEffectGroup> handles_effect_;
   // Kept here, as the tree shows a visual without keeping the object that its springs set alive.
@@ -357,10 +374,10 @@ class Editor {
   ComPtr<IDCompositionVisual> outside_ink_;
   ComPtr<IDCompositionVisual> inside_float_;
   ComPtr<IDCompositionVisual> outside_float_;
-  ComPtr<IDCompositionSurface> sharp_surface_;
+  std::vector<std::unique_ptr<SharpLayer>> sharps_;  // The newest last, and on top.
 
   AnimFloat root_alpha_, body_alpha_, flash_alpha_, photo_alpha_, outside_alpha_, line_alpha_, ring_alpha_, handles_alpha_;
-  AnimFloat preview_alpha_, sharp_alpha_, ruler_alpha_, ruler_pivot_alpha_;
+  AnimFloat preview_alpha_, ruler_alpha_, ruler_pivot_alpha_;
   AnimFloat s_, x_, y_, angle_;
   PointF turn_pivot_{};  // What the picture turns about, kept while a turn is under way.
   AnimFloat fl_, ft_, fr_, fb_, fcx_, fcy_;
@@ -405,9 +422,9 @@ class Editor {
   int covering_frames_ = -1;
 
   uint64_t sharp_ticket_ = 0;
-  bool sharp_shown_ = false;
   bool sharp_waiting_ = false;
-  RECT sharp_rect_{};
+  EditorView sharp_view_{};  // The view and turns the one on its way is made for.
+  int sharp_turns_ = 0;
   std::vector<RECT> sharp_dirty_;
 
   // The pointer.
