@@ -40,6 +40,8 @@ double SpringSettleTime(const SpringSpec& spec) {
   return spec.damping < 0.999 ? 7.6 / (spec.damping * omega) : 9.5 / omega;
 }
 
+float SpringStopSpeed(const SpringSpec& spec, float distance) { return static_cast<float>(kTwoPi / spec.response) * distance; }
+
 void SpringValue::Snap(float to) {
   value = target = to;
   velocity = 0.0f;

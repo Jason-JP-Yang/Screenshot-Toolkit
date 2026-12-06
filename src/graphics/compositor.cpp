@@ -143,6 +143,13 @@ TimeBase Compositor::Now() {
   return now;
 }
 
+TimeBase Compositor::Current() {
+  TimeBase now;
+  QueryPerformanceCounter(&now.ticks);
+  now.seconds = static_cast<double>(now.ticks.QuadPart) / static_cast<double>(QpcFrequency());
+  return now;
+}
+
 void Compositor::Commit() {
   HRESULT hr = device_->Commit();
   if (FAILED(hr)) Trace("Commit failed: %08lx", hr);

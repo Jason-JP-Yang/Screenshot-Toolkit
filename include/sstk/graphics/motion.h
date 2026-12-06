@@ -36,6 +36,9 @@ struct TimeBase {
 };
 
 double SpringSettleTime(const SpringSpec& spec);
+// The fastest a critically damped spring can set off toward its target from `distance` away and still come to rest
+// there without passing it.
+float SpringStopSpeed(const SpringSpec& spec, float distance);
 
 class AnimFloat {
  public:

@@ -197,7 +197,7 @@ class Editor {
   void ApplyView(const EditorView& view, const RectF& frame, const SpringSpec* spec, const TimeBase& now, double delay = 0.0);
   void ApplyInner(const RectF& inner, float radius, const SpringSpec* spec, const TimeBase& now);
   void Refit(const SpringSpec& spec, const TimeBase& now);
-  void AnimateTurn(int from, int to, const TimeBase& now);
+  void AnimateTurn(int from, int to);
   PointF ToPlane(float x, float y) const;
   PointF ToScreen(PointF plane) const;
   RECT SourceTurned() const;

@@ -813,9 +813,12 @@ void Editor::SetTurns(int turns) {
 // The picture in its new way up, turned back by the same angle, looks just as it did a moment ago, and turns forward
 // from there. Everything under the turn is taken where it is at this moment and as fast as it moves, not where it was
 // heading, so a turn that comes while another is still under way joins it: the picture keeps moving as it was, and
-// only has further to go.
-void Editor::AnimateTurn(int from, int to, const TimeBase& now) {
+// only has further to go, though never more than one whole turn.
+void Editor::AnimateTurn(int from, int to) {
   const int delta = ((to - from) % 4 + 4) % 4;
+  // Begun now, not at the next frame as estimated, which comes sooner once the compositor speeds up: the springs would
+  // hold the view where it was while the new way up already shows, and the picture would vanish for a frame.
+  const TimeBase now = compositor_.Current();
   SetTurns(to);
   if (delta == 0) {
     Refit(config::kEditorView, now);
@@ -868,7 +871,15 @@ void Editor::AnimateTurn(int from, int to, const TimeBase& now) {
   const Moving middle = turned(fcx_, fcy_);
   fcx_.Launch(dc, now, middle.x, middle.vx, (frame.left + frame.right) * 0.5f, spec);
   fcy_.Launch(dc, now, middle.y, middle.vy, (frame.top + frame.bottom) * 0.5f, spec);
-  angle_.Launch(dc, now, angle_.ValueAt(t) - degrees, angle_.VelocityAt(t), 0.0f, spec);
+  // More than a whole turn still to go loses its whole turns, which change nothing on screen, and the picture then
+  // sets off no faster than it can stop in its new way up.
+  float angle = angle_.ValueAt(t) - degrees;
+  float spin = angle_.VelocityAt(t);
+  if (std::fabs(angle) > 360.0f) {
+    angle -= std::copysign((std::ceil(std::fabs(angle) / 360.0f) - 1.0f) * 360.0f, angle);
+    if (angle * spin < 0.0f) spin = std::copysign(std::min(std::fabs(spin), SpringStopSpeed(spec, std::fabs(angle))), spin);
+  }
+  angle_.Launch(dc, now, angle, spin, 0.0f, spec);
   ClearSelection();
   // Already on their way there, so this only keeps the view's own account.
   ApplyView(fit, frame, &spec, now);
@@ -1080,7 +1091,7 @@ void Editor::ApplyDocument(const EditDocument& target, const TimeBase& now) {
     FlushCanvas();
   }
   if (from.turns != target.turns) {
-    AnimateTurn(from.turns, target.turns, now);
+    AnimateTurn(from.turns, target.turns);
   } else if (!Same(from.crop, target.crop) || from.source != target.source) {
     Refit(config::kEditorView, now);
   }
@@ -1119,7 +1130,7 @@ void Editor::Rotate(int direction, const TimeBase& now) {
   const EditDocument before = doc_;
   doc_.turns = ((doc_.turns + direction) % 4 + 4) % 4;
   Commit(before, now);
-  AnimateTurn(before.turns, doc_.turns, now);
+  AnimateTurn(before.turns, doc_.turns);
 }
 
 int Editor::OptionFor(const RECT& crop, int source) const {

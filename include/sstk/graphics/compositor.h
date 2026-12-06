@@ -47,7 +47,11 @@ class Compositor {
   // Creates a visual showing a solid color across width x height, sampled without any edge softening.
   ComPtr<IDCompositionVisual> CreateSolidVisual(uint32_t argb, float width, float height);
 
+  // The time estimated for the next frame, so that an animation begun now shows from its very start.
   TimeBase Now();
+  // This moment. An animation begun later than the frame that takes it does not start until then, so one that must
+  // agree in that frame with a change shown at once begins here, and shows a moment into its course instead.
+  TimeBase Current();
   void Commit();
   // Sends uploads on their way, so that surfaces changed again and again while shown are composed as drawn.
   void Flush();
