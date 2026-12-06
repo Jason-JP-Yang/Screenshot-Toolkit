@@ -116,6 +116,10 @@ size_t Model::LargestBlock() const {
 
 void BindUnit(const Unit& unit, ggml_backend_buffer_t buffer, uint8_t* base) {
   for (const auto& [key, tensor] : unit.tensors) {
+    // A block comes back into a different place every erase.
+    tensor->buffer = nullptr;
+    tensor->data = nullptr;
+    tensor->extra = nullptr;
     const ggml_status status = ggml_backend_tensor_alloc(buffer, tensor, base + unit.places.at(key));
     SSTK_ERASE_CHECK(status == GGML_STATUS_SUCCESS, "cannot place %s.%s", unit.name.c_str(), key.c_str());
   }
@@ -143,6 +147,23 @@ void RingReader::Stop() {
   ready_.notify_all();
   for (std::thread& thread : threads_) thread.join();
   threads_.clear();
+}
+
+void RingReader::Restart(int first) {
+  // The threads end by themselves once the last unit is read.
+  for (std::thread& thread : threads_) thread.join();
+  threads_.clear();
+  {
+    std::lock_guard lock(mutex_);
+    SSTK_ERASE_CHECK(live_.empty() && error_.empty(), "the model was still being read");
+    for (size_t i = static_cast<size_t>(first); i < states_.size(); ++i) states_[i] = UnitState{};
+    next_allocation_ = first;
+    current_ = -1;
+    current_next_ = 0;
+    released_ = first;
+    stopping_ = false;
+  }
+  Start();
 }
 
 bool RingReader::Allocate(size_t size, size_t& position) {

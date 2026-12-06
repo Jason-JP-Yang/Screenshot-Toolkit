@@ -48,18 +48,31 @@ EditorJobs::~EditorJobs() {
   {
     std::lock_guard lock(mutex_);
     stopping_ = true;
-    if (erasing_ != nullptr) erasing_->Cancel();
   }
+  erase_worker_.Stop();
   wake_.notify_all();
   erase_wake_.notify_all();
   thread_.join();
   if (erase_thread_.joinable()) erase_thread_.join();
 }
 
+void EditorJobs::PrepareErase(bool load) {
+  {
+    std::lock_guard lock(mutex_);
+    erase_unloading_ = false;
+    if (!load) return;
+    erase_wanted_ = true;
+    if (!erase_thread_.joinable()) erase_thread_ = std::thread([this] { EraseMain(); });
+  }
+  erase_wake_.notify_all();
+}
+
 void EditorJobs::Erase(EraseJob job) {
   {
     std::lock_guard lock(mutex_);
     erases_.push_back(std::move(job));
+    erase_wanted_ = true;
+    erase_unloading_ = false;
     if (!erase_thread_.joinable()) erase_thread_ = std::thread([this] { EraseMain(); });
   }
   erase_wake_.notify_all();
@@ -68,39 +81,80 @@ void EditorJobs::Erase(EraseJob job) {
 void EditorJobs::CancelErase() {
   std::lock_guard lock(mutex_);
   erases_.clear();
-  if (erasing_ != nullptr) {
-    erasing_->Cancel();
+  if (erase_busy_) {
     erase_cancelled_ = true;
+    erase_worker_.Stop();
   }
 }
 
+void EditorJobs::ReleaseErase(double seconds) {
+  {
+    std::lock_guard lock(mutex_);
+    if (!erase_thread_.joinable()) return;
+    erase_unloading_ = true;
+    erase_unload_at_ = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+  }
+  erase_wake_.notify_all();
+}
+
+// Erases first, then an unload that has come due, then loading what is wanted. A worker stopped with an erase comes
+// back loaded as long as it is still wanted.
 void EditorJobs::EraseMain() {
   std::unique_lock lock(mutex_);
   for (;;) {
-    erase_wake_.wait(lock, [&] { return stopping_ || !erases_.empty(); });
+    const auto due = [&] { return erase_unloading_ && std::chrono::steady_clock::now() >= erase_unload_at_; };
+    const auto work = [&] { return stopping_ || !erases_.empty() || due() || (erase_wanted_ && !erase_loaded_); };
+    if (erase_unloading_) {
+      erase_wake_.wait_until(lock, erase_unload_at_, work);
+    } else {
+      erase_wake_.wait(lock, work);
+    }
     if (stopping_) break;
-    EraseJob job = std::move(erases_.front());
-    erases_.pop_front();
-    EraseProcess process;
-    erasing_ = &process;
-    erase_cancelled_ = false;
-    lock.unlock();
-    const uint64_t ticket = job.ticket;
-    auto result = std::make_unique<EditorJobResult>();
-    result->kind = EditorJobResult::Kind::kErase;
-    result->ticket = ticket;
-    result->pixels = process.Run(*job.picture, job.mask, [&](float progress) {
-      auto update = std::make_unique<EditorJobResult>();
-      update->kind = EditorJobResult::Kind::kEraseProgress;
-      update->ticket = ticket;
-      update->progress = progress;
-      Post(std::move(update));
-    });
-    job = EraseJob{};
-    lock.lock();
-    erasing_ = nullptr;
-    if (!erase_cancelled_ && !stopping_) Post(std::move(result));
+    if (!erases_.empty()) {
+      EraseJob job = std::move(erases_.front());
+      erases_.pop_front();
+      erase_busy_ = true;
+      erase_cancelled_ = false;
+      lock.unlock();
+      const uint64_t ticket = job.ticket;
+      auto result = std::make_unique<EditorJobResult>();
+      result->kind = EditorJobResult::Kind::kErase;
+      result->ticket = ticket;
+      result->pixels = erase_worker_.Run(*job.picture, job.mask, [&](float progress) {
+        auto update = std::make_unique<EditorJobResult>();
+        update->kind = EditorJobResult::Kind::kEraseProgress;
+        update->ticket = ticket;
+        update->progress = progress;
+        Post(std::move(update));
+      });
+      job = EraseJob{};
+      const bool loaded = erase_worker_.running();
+      lock.lock();
+      erase_busy_ = false;
+      erase_loaded_ = loaded;
+      if (!erase_cancelled_ && !stopping_) Post(std::move(result));
+      continue;
+    }
+    if (due()) {
+      erase_unloading_ = false;
+      erase_wanted_ = false;
+      erase_loaded_ = false;
+      lock.unlock();
+      erase_worker_.Unload();
+      Trace("editor: AI erase unloaded");
+      lock.lock();
+      continue;
+    }
+    if (erase_wanted_ && !erase_loaded_) {
+      lock.unlock();
+      const bool started = erase_worker_.Start();
+      lock.lock();
+      erase_loaded_ = started;
+      if (!started) erase_wanted_ = false;
+    }
   }
+  lock.unlock();
+  erase_worker_.Unload();
 }
 
 void EditorJobs::Sharpen(SharpenJob job) {

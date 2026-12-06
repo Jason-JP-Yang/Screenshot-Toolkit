@@ -66,7 +66,7 @@ struct Model {
   size_t LargestBlock() const;
 };
 
-// Points every tensor of a unit into `buffer`, the unit's first byte at `base`.
+// Points every tensor of a unit into `buffer`, the unit's first byte at `base`, wherever it pointed before.
 void BindUnit(const Unit& unit, ggml_backend_buffer_t buffer, uint8_t* base);
 
 // Reads the units in order with several threads, unbuffered, into a ring the consumer frees unit by unit, in order.
@@ -81,6 +81,8 @@ class RingReader {
   uint8_t* Get(int unit);  // Waits until the unit is read, and gives its place in the ring.
   void Release(int unit);
   void Stop();
+  // Once every unit has been read and released, reads them again from `first` on.
+  void Restart(int first);
 
  private:
   struct UnitState {

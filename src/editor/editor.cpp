@@ -180,6 +180,7 @@ Editor::Editor(EditorHost& host, Compositor& compositor, Store& store, EditorJob
 
 Editor::~Editor() {
   if (erasing_) jobs_.CancelErase();
+  jobs_.ReleaseErase(0.0);
   pacer_.Stop();
   if (window_ != nullptr) {
     KillTimer(window_, kBeatTimer);
@@ -2000,8 +2001,13 @@ void Editor::HandleToolbar(ToolbarEvent event, const TimeBase& now) {
   switch (event) {
     case ToolbarEvent::kTool:
       if (Tools().tool != Tool::kLasso) ClearSelection();
-      // Another tool lets go of what the AI eraser painted.
-      if (Tools().tool != Tool::kAiErase) DropAiMask(now);
+      // Another tool lets go of what the AI eraser painted, and a while after, of the model, unless it comes back.
+      if (Tools().tool != Tool::kAiErase) {
+        DropAiMask(now);
+        jobs_.ReleaseErase(config::kEraseUnloadDelay);
+      } else {
+        jobs_.PrepareErase(false);
+      }
       UpdateChrome(now);
       break;
     case ToolbarEvent::kErase:
@@ -2850,6 +2856,8 @@ const AiMask* Editor::LitMask() const { return erasing_ ? &erasing_->mask : &ai_
 
 void Editor::BeginAiSweep(PointF plane) {
   const TimeBase now = compositor_.Now();
+  // The model loads while the hand paints, so that the erase starts at once.
+  jobs_.PrepareErase(true);
   ai_undo_.push_back(ai_mask_);
   if (ai_undo_.size() > 200) ai_undo_.erase(ai_undo_.begin());
   ai_redo_.clear();
@@ -3639,6 +3647,7 @@ void Editor::Land(EditorEnd end, const TimeBase& now) {
   ClearSelection();
   DropAiMask(now);
   StopErase(now);
+  jobs_.ReleaseErase(0.0);
   // The card shows the erased picture, which the panel's must match by the time it gets there.
   reveal_.reset();
   reveal_surface_.Reset();
@@ -3727,6 +3736,7 @@ void Editor::Delete(const TimeBase& now) {
   if (GetCapture() == window_) ReleaseCapture();
   DropAiMask(now);
   StopErase(now);
+  jobs_.ReleaseErase(0.0);
   crop_gesture_ = false;
   ClearSelection();
   IDCompositionDevice* dc = compositor_.device();
@@ -3828,6 +3838,7 @@ void Editor::Abort() {
     jobs_.CancelErase();
     erasing_.reset();
   }
+  jobs_.ReleaseErase(0.0);
   pacer_.Stop();
   if (GetCapture() == window_) ReleaseCapture();
   if (window_ != nullptr) {

@@ -7,6 +7,7 @@
 #include "sstk/scroll/longimage.h"
 #include "sstk/storage/store.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -72,8 +73,11 @@ class EditorJobs {
   void Export(ExportJob job);
 
   // AI erases, one at a time on a thread of their own, as each takes seconds. Progress comes back as kEraseProgress.
+  // The worker that runs them stays loaded from when it is first wanted until it is let go, and a while after if asked.
+  void PrepareErase(bool load);  // Keeps it loaded, and loads it now when `load`.
   void Erase(EraseJob job);
   void CancelErase();  // Drops those waiting and stops the one running, which then answers nothing.
+  void ReleaseErase(double seconds);  // Unloads it this long from now, unless wanted again before.
 
  private:
   void Main();
@@ -91,8 +95,13 @@ class EditorJobs {
   std::thread thread_;
   std::condition_variable erase_wake_;
   std::deque<EraseJob> erases_;
-  EraseProcess* erasing_ = nullptr;
+  EraseWorker erase_worker_;
+  bool erase_wanted_ = false;  // Loaded, or to be.
+  bool erase_loaded_ = false;
+  bool erase_busy_ = false;    // An erase is running.
   bool erase_cancelled_ = false;
+  bool erase_unloading_ = false;
+  std::chrono::steady_clock::time_point erase_unload_at_{};
   std::thread erase_thread_;
 };
 

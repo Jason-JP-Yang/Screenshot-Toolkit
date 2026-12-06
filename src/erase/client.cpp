@@ -10,7 +10,6 @@ namespace sstk {
 
 namespace {
 
-constexpr DWORD kExitWaitMs = 5000;
 constexpr size_t kPipeChunk = size_t{1} << 20;
 
 std::wstring ProgramDirectory() {
@@ -66,41 +65,76 @@ std::wstring EraseModelPath() {
 
 std::wstring EraseRuntimeDirectory() { return ProgramDirectory() + L"\\ai"; }
 
-EraseProcess::~EraseProcess() = default;
+EraseWorker::~EraseWorker() { Unload(); }
 
-void EraseProcess::Cancel() {
+bool EraseWorker::running() {
   std::lock_guard lock(mutex_);
-  cancelled_ = true;
+  return process_ != nullptr && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT;
+}
+
+bool EraseWorker::stopped() {
+  std::lock_guard lock(mutex_);
+  return stopped_;
+}
+
+void EraseWorker::Stop() {
+  std::lock_guard lock(mutex_);
+  stopped_ = true;
   if (process_ != nullptr) TerminateProcess(process_, 1);
 }
 
-Image EraseProcess::Run(const Image& picture, const std::vector<uint8_t>& mask, const std::function<void(float)>& progress) {
-  Image result;
-  if (!picture || mask.size() != static_cast<size_t>(picture.width()) * picture.height()) return result;
-  // A card can fail where the processor would not, short of memory most often.
-  if (Attempt(false, picture, mask, progress, result) == Outcome::kFailedOnCard) {
-    Trace("erase: the graphics card failed, trying the processor");
-    Attempt(true, picture, mask, progress, result);
-  }
-  return result;
+void EraseWorker::Unload() {
+  Stop();
+  Close();
 }
 
-EraseProcess::Outcome EraseProcess::Attempt(bool cpu, const Image& picture, const std::vector<uint8_t>& mask,
-                                            const std::function<void(float)>& progress, Image& result) {
-  const int width = picture.width();
-  const int height = picture.height();
-  const size_t pixels = static_cast<size_t>(width) * height;
-
-  SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-  HANDLE input_read = nullptr, input_write = nullptr, output_read = nullptr, output_write = nullptr;
-  if (!CreatePipe(&input_read, &input_write, &inherit, 1 << 16)) return Outcome::kFailed;
-  if (!CreatePipe(&output_read, &output_write, &inherit, 1 << 16)) {
-    Close(input_read);
-    Close(input_write);
-    return Outcome::kFailed;
+void EraseWorker::Close() {
+  HANDLE process = nullptr;
+  HANDLE job = nullptr;
+  {
+    std::lock_guard lock(mutex_);
+    process = process_;
+    job = job_;
+    process_ = nullptr;
+    job_ = nullptr;
   }
-  SetHandleInformation(input_write, HANDLE_FLAG_INHERIT, 0);
-  SetHandleInformation(output_read, HANDLE_FLAG_INHERIT, 0);
+  sstk::Close(input_);
+  sstk::Close(output_);
+  if (process != nullptr) {
+    TerminateProcess(process, 1);
+    CloseHandle(process);
+  }
+  if (job != nullptr) CloseHandle(job);
+}
+
+bool EraseWorker::Start() {
+  if (running()) return true;
+  Close();
+  {
+    std::lock_guard lock(mutex_);
+    stopped_ = false;
+  }
+  if (Launch(false)) return true;
+  Close();
+  if (stopped()) return false;
+  Trace("erase: the worker did not start on the graphics card, trying the processor");
+  if (Launch(true)) return true;
+  Close();
+  return false;
+}
+
+// The worker starts suspended, goes into a job that ends it with this program, and is let run; it then says whether a
+// graphics card runs it.
+bool EraseWorker::Launch(bool cpu) {
+  SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+  HANDLE input_read = nullptr, output_write = nullptr;
+  if (!CreatePipe(&input_read, &input_, &inherit, 1 << 16)) return false;
+  if (!CreatePipe(&output_, &output_write, &inherit, 1 << 16)) {
+    sstk::Close(input_read);
+    return false;
+  }
+  SetHandleInformation(input_, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(output_, HANDLE_FLAG_INHERIT, 0);
 
   // Only the two pipe ends go to the worker.
   SIZE_T list_size = 0;
@@ -122,16 +156,13 @@ EraseProcess::Outcome EraseProcess::Attempt(bool cpu, const Image& picture, cons
                                       EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr,
                                       &startup.StartupInfo, &info);
   if (listed) DeleteProcThreadAttributeList(list);
-  Close(input_read);
-  Close(output_write);
+  sstk::Close(input_read);
+  sstk::Close(output_write);
   if (!started) {
     Trace("erase: the worker did not start (%lu)", GetLastError());
-    Close(input_write);
-    Close(output_read);
-    return Outcome::kFailed;
+    return false;
   }
 
-  // The worker goes with this program, however it ends.
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
   if (job != nullptr) {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -141,72 +172,85 @@ EraseProcess::Outcome EraseProcess::Attempt(bool cpu, const Image& picture, cons
   }
   {
     std::lock_guard lock(mutex_);
-    if (cancelled_) TerminateProcess(info.hProcess, 1);
+    if (stopped_) TerminateProcess(info.hProcess, 1);
     process_ = info.hProcess;
+    job_ = job;
   }
   ResumeThread(info.hThread);
   CloseHandle(info.hThread);
 
-  Outcome outcome = Outcome::kFailed;
-  bool on_card = false;
-  {
-    std::vector<uint8_t> request(pixels * 3);
-    const uint8_t* source = picture.data();
-    for (size_t i = 0; i < pixels; ++i) {
-      request[i * 3 + 0] = source[i * 4 + 2];
-      request[i * 3 + 1] = source[i * 4 + 1];
-      request[i * 3 + 2] = source[i * 4 + 0];
-    }
-    const EraseRequestHeader header{kEraseMagic, width, height};
-    const bool sent = WriteAll(input_write, &header, sizeof(header)) && WriteAll(input_write, request.data(), request.size()) &&
-                      WriteAll(input_write, mask.data(), mask.size());
-    Close(input_write);
-    while (sent) {
-      EraseRecordHeader record;
-      if (!ReadAll(output_read, &record, sizeof(record))) break;
-      if (record.kind == EraseRecord::kStarted) {
-        on_card = record.width == 1;
-        Trace("erase: %dx%d on the %s", width, height, on_card ? "graphics card" : "processor");
-      } else if (record.kind == EraseRecord::kProgress) {
-        if (progress) progress(std::clamp(record.progress, 0.0f, 1.0f));
-      } else if (record.kind == EraseRecord::kResult) {
-        if (record.width != width || record.height != height) break;
-        std::vector<uint8_t> colors(pixels * 3), weights(pixels);
-        if (!ReadAll(output_read, colors.data(), colors.size()) || !ReadAll(output_read, weights.data(), weights.size())) break;
-        Image made = Image::Allocate(width, height);
-        if (!made) break;
-        uint8_t* out = made.data();
-        for (size_t i = 0; i < pixels; ++i) {
-          out[i * 4 + 0] = colors[i * 3 + 2];
-          out[i * 4 + 1] = colors[i * 3 + 1];
-          out[i * 4 + 2] = colors[i * 3 + 0];
-          out[i * 4 + 3] = weights[i];
-        }
-        result = std::move(made);
-        outcome = Outcome::kDone;
-        break;
-      }
-    }
-  }
-  Close(output_read);
-  if (WaitForSingleObject(info.hProcess, kExitWaitMs) != WAIT_OBJECT_0) TerminateProcess(info.hProcess, 1);
-  DWORD code = 0;
-  GetExitCodeProcess(info.hProcess, &code);
-  bool cancelled = false;
-  {
-    std::lock_guard lock(mutex_);
-    process_ = nullptr;
-    cancelled = cancelled_;
-  }
-  CloseHandle(info.hProcess);
-  if (job != nullptr) CloseHandle(job);
-  if (cancelled) {
+  EraseRecordHeader record;
+  if (!ReadAll(output_, &record, sizeof(record)) || record.kind != EraseRecord::kStarted) return false;
+  on_card_ = record.width == 1;
+  Trace("erase: the worker started on the %s", on_card_ ? "graphics card" : "processor");
+  return true;
+}
+
+Image EraseWorker::Run(const Image& picture, const std::vector<uint8_t>& mask, const std::function<void(float)>& progress) {
+  Image result;
+  if (!picture || mask.size() != static_cast<size_t>(picture.width()) * picture.height()) return result;
+  if (!Start()) return result;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const Outcome outcome = Exchange(picture, mask, progress, result);
+    if (outcome == Outcome::kDone) return result;
     result = Image();
-    return Outcome::kCancelled;
+    if (outcome == Outcome::kStopped) return result;
+    // A card can fail where the processor would not, short of memory most often.
+    const bool card = on_card_;
+    Trace("erase: the worker ended without a result");
+    Close();
+    if (!card || attempt == 1) break;
+    Trace("erase: the graphics card failed, trying the processor");
+    if (!Launch(true)) {
+      Close();
+      break;
+    }
   }
-  if (outcome == Outcome::kDone) return outcome;
-  Trace("erase: the worker ended without a result (exit %lu)", code);
-  return on_card ? Outcome::kFailedOnCard : Outcome::kFailed;
+  return result;
+}
+
+EraseWorker::Outcome EraseWorker::Exchange(const Image& picture, const std::vector<uint8_t>& mask, const std::function<void(float)>& progress,
+                                           Image& result) {
+  const int width = picture.width();
+  const int height = picture.height();
+  const size_t pixels = static_cast<size_t>(width) * height;
+  std::vector<uint8_t> request(pixels * 3);
+  const uint8_t* source = picture.data();
+  for (size_t i = 0; i < pixels; ++i) {
+    request[i * 3 + 0] = source[i * 4 + 2];
+    request[i * 3 + 1] = source[i * 4 + 1];
+    request[i * 3 + 2] = source[i * 4 + 0];
+  }
+  const EraseRequestHeader header{kEraseMagic, width, height};
+  if (!WriteAll(input_, &header, sizeof(header)) || !WriteAll(input_, request.data(), request.size()) || !WriteAll(input_, mask.data(), mask.size())) {
+    return stopped() ? Outcome::kStopped : Outcome::kFailed;
+  }
+  for (;;) {
+    EraseRecordHeader record;
+    if (!ReadAll(output_, &record, sizeof(record))) return stopped() ? Outcome::kStopped : Outcome::kFailed;
+    if (record.kind == EraseRecord::kStarted) {
+      on_card_ = record.width == 1;
+    } else if (record.kind == EraseRecord::kProgress) {
+      if (progress) progress(std::clamp(record.progress, 0.0f, 1.0f));
+    } else if (record.kind == EraseRecord::kResult) {
+      if (record.width != width || record.height != height) return Outcome::kFailed;
+      std::vector<uint8_t> colors(pixels * 3), weights(pixels);
+      if (!ReadAll(output_, colors.data(), colors.size()) || !ReadAll(output_, weights.data(), weights.size())) {
+        return stopped() ? Outcome::kStopped : Outcome::kFailed;
+      }
+      Image made = Image::Allocate(width, height);
+      if (!made) return Outcome::kFailed;
+      uint8_t* out = made.data();
+      for (size_t i = 0; i < pixels; ++i) {
+        out[i * 4 + 0] = colors[i * 3 + 2];
+        out[i * 4 + 1] = colors[i * 3 + 1];
+        out[i * 4 + 2] = colors[i * 3 + 0];
+        out[i * 4 + 3] = weights[i];
+      }
+      result = std::move(made);
+      return Outcome::kDone;
+    }
+  }
 }
 
 }  // namespace sstk

@@ -17,7 +17,12 @@ inline constexpr size_t kEraseHostRingBytes = size_t{3} << 30;
 inline constexpr int kEraseReadThreads = 6;
 inline constexpr size_t kEraseReadChunk = size_t{16} << 20;
 inline constexpr int kEraseMaxCardSlots = 4;            // Transformer blocks held on the card at once.
-inline constexpr size_t kEraseCardReserve = size_t{512} << 20;  // Card memory left free.
+inline constexpr size_t kEraseCardReserve = size_t{512} << 20;  // Card memory left free,
+inline constexpr size_t kEraseCardWorking = size_t{2} << 30;    // and what an erase works in, beside the blocks.
+
+// The worker stays loaded between erases: from when the AI eraser starts painting until this long after another tool
+// is chosen, or until the editing panel closes.
+inline constexpr double kEraseUnloadDelay = 60.0;
 
 // What the editor sends: the painted area with this much of the picture around it, so the model sees what to fill
 // with. Sides in screenshot pixels.
