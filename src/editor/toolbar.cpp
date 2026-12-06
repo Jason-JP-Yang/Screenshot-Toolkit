@@ -178,6 +178,17 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
     tools_->AddVisual(slot.holder.Get(), FALSE, nullptr);
     slot.lift_x.Bind(slot.visual.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX));
     slot.lift_y.Bind(slot.visual.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
+    if (slot.tool == Tool::kAiErase) {
+      const float glow_pad = static_cast<float>(Px(config::kToolGlowPad, scale));
+      slot.glow = compositor_.CreateVisual();
+      slot.glow_effect = compositor_.CreateEffectGroup();
+      slot.glow->SetEffect(slot.glow_effect.Get());
+      slot.holder->AddVisual(slot.glow.Get(), FALSE, slot.visual.Get());
+      slot.lift_x.Bind(slot.glow.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), -glow_pad);
+      slot.lift_y.Bind(slot.glow.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY), -glow_pad);
+      slot.glow_alpha.Bind(slot.glow_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+      slot.glow_alpha.Snap(0.0f);
+    }
   }
 
   for (int i = 0; i < 6; ++i) {
@@ -295,6 +306,52 @@ Image MarkupToolbar::ToolImage(Tool tool, bool percent, int turns) const {
 void MarkupToolbar::RenderTool(Slot& slot) {
   slot.art = compositor_.CreateSurface(ToolImage(slot.tool, true, turns_), false);
   slot.visual->SetContent(slot.art.Get());
+  if (slot.glow) {
+    const Image glow = RenderAiToolGlow(static_cast<int>(Px(config::kToolArtWidth, scale_)), static_cast<int>(Px(config::kToolArtHeight, scale_)),
+                                        static_cast<int>(Px(config::kToolGlowPad, scale_)));
+    const Image turned = turns_ == 0 ? Image() : TurnImage(glow, turns_);
+    slot.glow->SetContent(compositor_.CreateSurface(turns_ == 0 ? glow : turned, false).Get());
+  }
+}
+
+// The chosen AI eraser's glow comes up and breathes, in the compositor alone, for as long as it shows.
+void MarkupToolbar::Breathe(Slot& slot, bool on, const TimeBase& now) {
+  if (!slot.glow) return;
+  IDCompositionDevice* dc = compositor_.device();
+  if (now.seconds <= 0.0 || dc == nullptr) {
+    if (!on) {
+      slot.glow_alpha.Snap(0.0f);
+      slot.breathing = false;
+    } else if (!slot.breathing) {
+      slot.glow_alpha.Snap(config::kToolGlowLow);
+    }
+    return;
+  }
+  if (on == slot.breathing) return;
+  slot.breathing = on;
+  constexpr double kRise = 0.3;
+  const float middle = (1.0f + config::kToolGlowLow) * 0.5f;
+  const float swing = (1.0f - config::kToolGlowLow) * 0.5f;
+  if (on) {
+    ComPtr<IDCompositionAnimation> breath;
+    if (FAILED(dc->CreateAnimation(&breath))) {
+      slot.glow_alpha.Snap(1.0f);
+      return;
+    }
+    breath->SetAbsoluteBeginTime(now.ticks);
+    breath->AddCubic(0.0, 0.0f, static_cast<float>(1.0 / kRise), 0.0f, 0.0f);
+    breath->AddSinusoidal(kRise, middle, swing, config::kToolGlowHertz, 90.0f);
+    breath->End(kRise + 3600.0, middle);
+    slot.glow_alpha.Play(dc, breath.Get());
+    slot.breath_from = now.seconds;
+    return;
+  }
+  // Taken over where the breathing is, and let fade.
+  const double since = now.seconds - slot.breath_from;
+  float value = static_cast<float>(since / kRise);
+  if (since >= kRise) value = middle + swing * static_cast<float>(std::sin(kTwoPi * config::kToolGlowHertz * (since - kRise) + kTwoPi * 0.25));
+  slot.glow_alpha.Snap(std::clamp(value, 0.0f, 1.0f));
+  slot.glow_alpha.To(dc, now, 0.0f, config::kEditorFade);
 }
 
 ToolbarSide MarkupToolbar::side() const {
@@ -646,6 +703,7 @@ void MarkupToolbar::Lift(const TimeBase& now) {
   for (size_t i = 0; i < slots_.size(); ++i) {
     Slot& slot = slots_[i];
     const bool chosen = slot.tool == Tool::kRuler ? ruler_ : slot.tool == current;
+    Breathe(slot, chosen && shown_ && !folded_, now);
     const float raised = chosen ? config::kToolRaise * scale_ : (static_cast<int>(i) == hover_slot_ ? config::kToolHover * scale_ : 0.0f);
     if (raised == slot.raised && !snap) continue;
     slot.raised = raised;
@@ -670,6 +728,7 @@ void MarkupToolbar::Show(const TimeBase& now, double delay) {
   alpha_.To(dc, now, 1.0f, config::kEditorFade, delay);
   slide_.To(dc, now, 0.0f, config::kEditorToolbar, delay);
   ShowErase(now);
+  Lift(now);
 }
 
 void MarkupToolbar::Hide(const TimeBase& now) {
@@ -695,6 +754,7 @@ void MarkupToolbar::Hide(const TimeBase& now) {
   gripping_ = false;
   carrying_ = false;
   ShowErase(now);
+  Lift(now);
 }
 
 void MarkupToolbar::Fold(bool fold, const TimeBase& now) {

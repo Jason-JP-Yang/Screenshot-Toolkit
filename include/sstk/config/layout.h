@@ -97,6 +97,7 @@ inline constexpr float kToolCell = 44.0f;
 inline constexpr float kToolArtWidth = 30.0f;
 inline constexpr float kToolArtHeight = 106.0f;
 inline constexpr float kToolRest = 34.0f;    // From the toolbar's edge, past the grip, to a resting tool's tip.
+inline constexpr float kToolGlowPad = 14.0f;  // Room around the AI eraser for its glow.
 inline constexpr float kToolRaise = 15.0f;   // The chosen tool stands this much higher,
 inline constexpr float kToolHover = 3.5f;    // and one under the pointer this much.
 inline constexpr float kSwatch = 29.0f;
@@ -156,14 +157,21 @@ inline constexpr float kEraseButtonFontSize = 14.0f;
 inline constexpr float kEraseButtonGlow = 8.0f;   // The blur of the colored glow beneath it.
 inline constexpr wchar_t kLabelErase[] = L"Erase";
 inline constexpr wchar_t kLabelErasing[] = L"Erasing";
-inline constexpr float kMarqueeLine = 1.3f;    // Half the bright edge.
-inline constexpr float kMarqueeGlow = 16.0f;   // How far the light reaches out past it,
-inline constexpr float kMarqueeInner = 9.0f;   // and in.
-inline constexpr float kMarqueeScan = 30.0f;   // The trail behind the line crossing it.
-inline constexpr int kMarqueeBudget = 4000000;  // Pixels the light is drawn in at most; past that it is drawn coarser.
-inline constexpr float kRevealMargin = 80.0f;   // Room around the erased part for its particles.
-inline constexpr int kRevealParticles = 2600;
-inline constexpr int kRevealBudget = 2500000;
+// The light over what is painted, drawn by the graphics card: the bright edge, the glow past it near and far, the glow
+// within it, the cells the glints twinkle in and their size, and the size of the flowing light's features on the
+// picture as shown at 100%.
+inline constexpr float kLightEdge = 0.95f;
+inline constexpr float kLightBloomNear = 4.0f;
+inline constexpr float kLightBloomFar = 14.0f;
+inline constexpr float kLightInner = 6.0f;
+inline constexpr float kLightGlintCell = 34.0f;
+inline constexpr float kLightGlintSize = 3.4f;
+inline constexpr float kLightGrain = 110.0f;
+inline constexpr float kLightReach = 64.0f;     // How far its distances are kept past what is painted, at the first view.
+inline constexpr int kLightBudget = 6000000;    // Pixels the light is drawn in at most; past that it is drawn coarser,
+inline constexpr int kFieldBudget = 2000000;    // and the cells its distances are kept in.
+inline constexpr int kParticleBudget = 7000;
+inline constexpr float kParticleSpacing = 9.0f;  // On screen, about one particle to a square this wide.
 
 // Type, tried in order. Windows 11's display cut is tighter and cleaner, and older systems have only the static face.
 inline constexpr const wchar_t* kLabelFaces[] = {L"Segoe UI Variable Display Semib", L"Segoe UI Semibold"};

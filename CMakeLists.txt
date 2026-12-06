@@ -53,6 +53,7 @@ add_executable(ScreenshotToolkit WIN32
   src/capture/hook.cpp
   src/capture/screen.cpp
   src/capture/window.cpp
+  src/editor/aimask.cpp
   src/editor/art.cpp
   src/editor/brush.cpp
   src/editor/canvas.cpp
@@ -60,7 +61,7 @@ add_executable(ScreenshotToolkit WIN32
   src/editor/document.cpp
   src/editor/editor.cpp
   src/editor/jobs.cpp
-  src/editor/marquee.cpp
+  src/editor/light.cpp
   src/editor/toolbar.cpp
   src/erase/client.cpp
   src/graphics/compositor.cpp
@@ -92,6 +93,27 @@ add_executable(ScreenshotToolkit WIN32
 )
 add_dependencies(ScreenshotToolkit sstk_version sstk_icon)
 set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${SSTK_GENERATED}/app.ico;${SSTK_GENERATED}/sstk/version.h")
+
+# The AI erase's light is drawn by shaders compiled here, into headers of their bytecode.
+find_program(SSTK_FXC fxc HINTS "$ENV{WindowsSdkVerBinPath}x64" "$ENV{WindowsSdkBinPath}x64" REQUIRED)
+set(SSTK_LIGHT_SHADER ${CMAKE_SOURCE_DIR}/src/editor/light.hlsl)
+set(SSTK_SHADER_HEADERS)
+file(MAKE_DIRECTORY ${SSTK_GENERATED}/shaders)
+foreach(SSTK_ENTRY FullscreenVertex:vs_5_0 LightPixel:ps_5_0 ParticleVertex:vs_5_0 ParticlePixel:ps_5_0)
+  string(REPLACE ":" ";" SSTK_PARTS ${SSTK_ENTRY})
+  list(GET SSTK_PARTS 0 SSTK_NAME)
+  list(GET SSTK_PARTS 1 SSTK_PROFILE)
+  add_custom_command(
+    OUTPUT ${SSTK_GENERATED}/shaders/${SSTK_NAME}.h
+    COMMAND ${SSTK_FXC} /nologo /O3 /T ${SSTK_PROFILE} /E ${SSTK_NAME} /Vn k${SSTK_NAME} /Fh ${SSTK_GENERATED}/shaders/${SSTK_NAME}.h ${SSTK_LIGHT_SHADER}
+    DEPENDS ${SSTK_LIGHT_SHADER}
+    VERBATIM
+  )
+  list(APPEND SSTK_SHADER_HEADERS ${SSTK_GENERATED}/shaders/${SSTK_NAME}.h)
+endforeach()
+add_custom_target(sstk_shaders DEPENDS ${SSTK_SHADER_HEADERS})
+add_dependencies(ScreenshotToolkit sstk_shaders)
+set_source_files_properties(src/editor/light.cpp PROPERTIES OBJECT_DEPENDS "${SSTK_SHADER_HEADERS}")
 
 target_include_directories(ScreenshotToolkit PRIVATE include ${SSTK_GENERATED})
 

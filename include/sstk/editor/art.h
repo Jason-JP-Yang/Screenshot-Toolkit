@@ -55,12 +55,14 @@ Image RenderBrushPreview(float radius, float aspect, float angle, bool chisel, f
 // The ring on the ruler's middle line where it turns.
 Image RenderRulerPivot(float scale);
 
-// AI erase: its hue along the cycle (0 blue, 0.5 violet, 1 blue again), a sparkle filled with it, the cycle run twice
-// round a square for the button's rim, a disc of it for the widths, and a glow of it under a rounded box.
+// AI erase: its hue along the cycle (0 cyan, through blue and indigo, 0.5 violet, and back), a sparkle filled with it,
+// the cycle run twice round a square for the button's rim, a disc of it for the widths, a glow of it under a rounded
+// box, and the glow at the AI eraser's tip and ring, over a tool `width` by `height` with `pad` around it.
 uint32_t AiHue(float t);
 Image RenderSparkle(int size, float scale);
 Image RenderAiSweep(int size);
 Image RenderAiSpot(int diameter);
 Image RenderAiGlow(int width, int height, float radius, float sigma, int pad, float alpha);
+Image RenderAiToolGlow(int width, int height, int pad);
 
 }  // namespace sstk

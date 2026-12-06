@@ -14,8 +14,9 @@
 #include "sstk/editor/canvas.h"
 #include "sstk/editor/chrome.h"
 #include "sstk/editor/document.h"
+#include "sstk/editor/aimask.h"
 #include "sstk/editor/jobs.h"
-#include "sstk/editor/marquee.h"
+#include "sstk/editor/light.h"
 #include "sstk/editor/toolbar.h"
 #include "sstk/graphics/compositor.h"
 #include "sstk/overlay/card.h"
@@ -296,12 +297,14 @@ class Editor {
   void UpdateEraseButton(const TimeBase& now);
   void ApplyPatches(int index);  // Lays the document's patches into a loaded picture, where they changed.
   const AiMask* LitMask() const;
-  RECT MarqueeArea(float* k) const;
-  void ShowMarquee(const TimeBase& now);
-  void FadeMarquee(const TimeBase& now);
-  void DrawMarquee(float dt, const TimeBase& now);
-  void StartReveal(const CanvasSnapshot& before, const ErasePatch& patch, const std::vector<float>& weight, const TimeBase& now);
-  void DrawReveal(const TimeBase& now);
+  void PrepareLight();  // Its device, made ahead on a thread of its own.
+  bool EnsureField(const TimeBase& now);
+  RECT LightArea(float* k) const;
+  void ShowLight(const TimeBase& now);  // The field made again for the whole of the lit mask.
+  void FadeLight();
+  void ClearLight();
+  void DrawLight(float dt, const TimeBase& now);
+  void StartReveal(const CanvasSnapshot& before, const ErasePatch& patch, const TimeBase& now);
 
   // The ruler.
   void ShowRuler(bool show, const TimeBase& now);
@@ -525,21 +528,18 @@ class Editor {
   std::shared_ptr<AiStroke> ai_live_;
   std::vector<AiMask> ai_undo_;
   std::vector<AiMask> ai_redo_;
-  std::unique_ptr<Marquee> marquee_;
-  ComPtr<IDCompositionVisual> marquee_visual_;
-  ComPtr<IDCompositionEffectGroup> marquee_effect_;
-  ComPtr<IDCompositionSurface> marquee_surface_;
-  AnimFloat marquee_alpha_;
-  float marquee_turn_ = 0.0f;
-  double marquee_drawn_at_ = 0.0;
-  double marquee_gone_at_ = 0.0;
-  bool marquee_stale_ = false;  // Made for a view that has gone.
+  std::unique_ptr<AiLight> glow_;     // Made as the AI eraser is chosen, for as long as the panel is open.
+  std::unique_ptr<MaskField> field_;  // The distances the light shows, from the lit mask.
+  double light_epoch_ = 0.0;          // What the light's clock counts from.
+  float light_fade_ = 0.0f;           // How much of it shows,
+  float light_fade_to_ = 0.0f;        // and is heading to.
+  float light_work_ = 0.0f;           // How much it looks like erasing.
+  float light_charge_ = 0.0f;
+  bool light_stale_ = false;          // Its layer laid for a view that has gone.
+  double view_moved_at_ = 0.0;
   std::unique_ptr<Erasing> erasing_;
-  std::unique_ptr<Reveal> reveal_;
-  ComPtr<IDCompositionVisual> reveal_visual_;
-  ComPtr<IDCompositionSurface> reveal_surface_;
-  double reveal_start_ = 0.0;
-  double reveal_drawn_at_ = 0.0;
+  double reveal_start_ = -1.0;        // Below 0 when there is no reveal.
+  RECT reveal_rect_{};
 
   // The ruler, on screen: a band without ends along the line through its center, which its marks count from and which
   // is kept near the middle of the screen a whole number of long marks at a time.

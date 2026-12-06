@@ -73,6 +73,12 @@ class MarkupToolbar {
     ComPtr<IDCompositionSurface> art;
     AnimFloat lift_x, lift_y;
     float raised = 0.0f;
+    // The AI eraser's glow, beneath it, breathing while it is chosen.
+    ComPtr<IDCompositionVisual> glow;
+    ComPtr<IDCompositionEffectGroup> glow_effect;
+    AnimFloat glow_alpha;
+    bool breathing = false;
+    double breath_from = 0.0;
   };
 
   struct Swatch {
@@ -89,6 +95,7 @@ class MarkupToolbar {
   void Morph(bool fold, const TimeBase& now, bool immediate);
   void RenderSwatches();
   void Lift(const TimeBase& now);
+  void Breathe(Slot& slot, bool on, const TimeBase& now);
   int ChosenSwatch() const;  // -1 for none, the swatch count for the grid's color.
   Tool InkTool() const;      // The tool a color applies to.
   void SetColor(uint32_t color, bool custom, const TimeBase& now);
