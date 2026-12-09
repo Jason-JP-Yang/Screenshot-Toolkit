@@ -157,8 +157,8 @@ bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) 
 
 // The AI erase runtime beside this copy goes beside the installed one. Without it the editor has no AI erase.
 void CopyEraseRuntime() {
-  const std::wstring from = FolderOf(ExecutablePath()) + L"\\ai";
-  const std::wstring to = InstallDirectory() + L"\\ai";
+  const std::wstring from = FolderOf(ExecutablePath()) + L"\\" + kEraseRuntimeFolder;
+  const std::wstring to = InstallDirectory() + L"\\" + kEraseRuntimeFolder;
   if (SamePath(from, to) || !Exists(from)) return;
   CreateDirectoryW(to.c_str(), nullptr);
   WIN32_FIND_DATAW entry{};

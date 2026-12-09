@@ -10,7 +10,7 @@
 namespace sstk {
 
 // One sweep of the AI eraser, in plane pixels.
-struct AiStroke {
+struct AiEraserStroke {
   std::vector<PointF> points;
   float radius = 0.0f;
   RECT bounds{};
@@ -18,12 +18,12 @@ struct AiStroke {
   void Add(PointF point);
 };
 
-using AiMask = std::vector<std::shared_ptr<const AiStroke>>;
+using AiEraserMask = std::vector<std::shared_ptr<const AiEraserStroke>>;
 
-RECT MaskBounds(const AiMask& mask);
+RECT MaskBounds(const AiEraserMask& mask);
 // How much of each pixel of `rect` the mask covers, from 0 to 1, its edge pushed out by `grow` plane pixels and softened
 // over `soft`.
-std::vector<float> MaskCoverage(const AiMask& mask, const RECT& rect, float grow, float soft);
+std::vector<float> MaskCoverage(const AiEraserMask& mask, const RECT& rect, float grow, float soft);
 
 // Signed distances to the edge of what is painted, below zero inside, over `area` of the plane at `k` cells to a plane
 // pixel, kept out to `reach` past it and in to `inner` within it until settled. Each sweep also leaves when it flared:
@@ -44,10 +44,10 @@ class MaskField {
   RECT painted() const;  // The plane pixels the sweeps cover.
 
   // A sweep added from its segment `first` on, painted at `now`. Its depth is exact only near the edge until settled.
-  void Add(const AiStroke& stroke, size_t first, float now);
+  void Add(const AiEraserStroke& stroke, size_t first, float now);
   void Settle();
   // The whole mask again, painted long before.
-  void Reset(const AiMask& mask);
+  void Reset(const AiEraserMask& mask);
   // The cells changed since the last call.
   RECT TakeChanges();
 

@@ -10,11 +10,11 @@
 
 #include "sstk/capture/capture.h"
 #include "sstk/capture/screen.h"
+#include "sstk/editor/aierasermask.h"
 #include "sstk/editor/brush.h"
 #include "sstk/editor/canvas.h"
 #include "sstk/editor/chrome.h"
 #include "sstk/editor/document.h"
-#include "sstk/editor/aimask.h"
 #include "sstk/editor/jobs.h"
 #include "sstk/editor/light.h"
 #include "sstk/editor/toolbar.h"
@@ -120,7 +120,7 @@ class Editor {
 
  private:
   enum class Phase { kOpening, kChoosing, kEditing, kLanding, kDeleting, kGone };
-  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kAiPaint, kLasso, kMove, kPanView, kPanCrop, kRuler, kRulerTurn };
+  enum class Drag { kNone, kSwallow, kChrome, kToolbar, kChoose, kCrop, kDraw, kObjectErase, kAiEraserPaint, kLasso, kMove, kPanView, kPanCrop, kRuler, kRulerTurn };
 
   struct Contact {
     float x = 0.0f;
@@ -285,18 +285,18 @@ class Editor {
   void DeleteSelection(const TimeBase& now);
 
   // AI erase.
-  bool AiMode() const;  // Undo, redo, and reset act on what the AI eraser painted.
-  void BeginAiSweep(PointF plane);
-  void ExtendAiSweep(PointF plane);
-  void EndAiSweep(const TimeBase& now);
-  void SetAiMask(AiMask mask, const TimeBase& now);
-  void DropAiMask(const TimeBase& now);  // What is painted is let go.
-  void StopErase(const TimeBase& now);   // The erase under way is given up.
+  bool AiEraserMode() const;  // Undo, redo, and reset act on what the AI eraser painted.
+  void BeginAiEraserSweep(PointF plane);
+  void ExtendAiEraserSweep(PointF plane);
+  void EndAiEraserSweep(const TimeBase& now);
+  void SetAiEraserMask(AiEraserMask mask, const TimeBase& now);
+  void DropAiEraserMask(const TimeBase& now);  // What is painted is let go.
+  void StopErase(const TimeBase& now);         // The erase under way is given up.
   void StartErase(const TimeBase& now);
   void FinishErase(EditorJobResult& result, const TimeBase& now);
   void UpdateEraseButton(const TimeBase& now);
   void ApplyPatches(int index);  // Lays the document's patches into a loaded picture, where they changed.
-  const AiMask* LitMask() const;
+  const AiEraserMask* LitMask() const;
   void PrepareLight();  // Its device, made ahead on a thread of its own.
   // A field that serves for what is painted and the view, made anew where it no longer does, unless the device is not
   // made yet. `at` is a sweep about to begin there.
@@ -530,31 +530,31 @@ class Editor {
     int source = 0;
     RECT rect{};               // The part of the picture sent, in plane pixels.
     std::vector<float> cover;  // Over it, the painted area with its edge softened.
-    AiMask mask;
+    AiEraserMask mask;
     float progress = 0.0f;
     float shown = 0.0f;  // The progress the light shows, easing after it.
   };
-  AiMask ai_mask_;
-  std::shared_ptr<AiStroke> ai_live_;
-  std::vector<AiMask> ai_undo_;
-  std::vector<AiMask> ai_redo_;
+  AiEraserMask ai_eraser_mask_;
+  std::shared_ptr<AiEraserStroke> ai_eraser_live_;
+  std::vector<AiEraserMask> ai_eraser_undo_;
+  std::vector<AiEraserMask> ai_eraser_redo_;
   // Done, the light takes on the rest of its progress and holds full a moment over the picture as it still is; then it
   // gives way, the erased picture showing in the light's layer where it has; and once all is still, the erased picture
   // is laid into the picture itself beneath, and the layer's copy fades from over it.
   enum class Reveal { kNone, kFinishing, kRunning, kSettling };
-  std::unique_ptr<AiLight> glow_;     // Made as the AI eraser is chosen, for as long as the panel is open.
-  std::unique_ptr<MaskField> field_;  // The distances the light shows, from the lit mask.
-  double light_epoch_ = 0.0;          // What the light's clock counts from.
-  float light_fade_ = 0.0f;           // How much of it shows,
-  float light_fade_to_ = 0.0f;        // and is heading to.
-  float light_work_ = 0.0f;           // How much it looks like erasing.
+  std::unique_ptr<AiEraserLight> glow_;  // Made as the AI eraser is chosen, for as long as the panel is open.
+  std::unique_ptr<MaskField> field_;     // The distances the light shows, from the lit mask.
+  double light_epoch_ = 0.0;             // What the light's clock counts from.
+  float light_fade_ = 0.0f;              // How much of it shows,
+  float light_fade_to_ = 0.0f;           // and is heading to.
+  float light_work_ = 0.0f;              // How much it looks like erasing.
   float light_charge_ = 0.0f;
-  float light_sheen_ = 0.0f;          // Turns the sheen has run round the edge,
-  float light_spin_ = 0.0f;           // and the edge's hue,
-  float light_drift_ = 0.0f;          // and seconds the motes have drifted, each quicker while erasing.
+  float light_sheen_ = 0.0f;             // Turns the sheen has run round the edge,
+  float light_spin_ = 0.0f;              // and the edge's hue,
+  float light_drift_ = 0.0f;             // and seconds the motes have drifted, each quicker while erasing.
   PointF light_middle_{};
-  bool light_exact_ = false;          // Its layer laid exactly for the view at rest.
-  bool field_checked_ = false;        // Its field found to serve the view at rest.
+  bool light_exact_ = false;             // Its layer laid exactly for the view at rest.
+  bool field_checked_ = false;           // Its field found to serve the view at rest.
   double view_moved_at_ = 0.0;
   std::unique_ptr<Erasing> erasing_;
   Reveal reveal_ = Reveal::kNone;

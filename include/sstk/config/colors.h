@@ -174,14 +174,14 @@ inline constexpr uint32_t kEraserRubber = 0xF4A3B4;
 
 // AI erase, the one place the panel shows hue of its own: light running from cyan through blue and indigo to violet, in
 // what is painted to clear, on the tool and the button that clears it, and in the particles it breaks up into.
-inline constexpr uint32_t kAiCyan = 0x64D2FF;
-inline constexpr uint32_t kAiBlue = 0x0A84FF;
-inline constexpr uint32_t kAiIndigo = 0x5E5CE6;
-inline constexpr uint32_t kAiViolet = 0xBF5AF2;
-inline constexpr uint32_t kAiSpark = 0xFFFFFF;
-inline constexpr float kAiButtonGlowAlpha = 0.50f;
-inline constexpr float kAiToolGlowAlpha = 0.85f;  // The glow at the chosen AI eraser's tip, at its brightest.
-inline constexpr float kAiOutsideAlpha = 0.6f;    // The light past the crop, dimmed with the picture there.
+inline constexpr uint32_t kAiEraserCyan = 0x64D2FF;
+inline constexpr uint32_t kAiEraserBlue = 0x0A84FF;
+inline constexpr uint32_t kAiEraserIndigo = 0x5E5CE6;
+inline constexpr uint32_t kAiEraserViolet = 0xBF5AF2;
+inline constexpr uint32_t kAiEraserSpark = 0xFFFFFF;
+inline constexpr float kAiEraserButtonGlowAlpha = 0.50f;
+inline constexpr float kAiEraserToolGlowAlpha = 0.85f;  // The glow at the chosen AI eraser's tip, at its brightest.
+inline constexpr float kAiEraserOutsideAlpha = 0.6f;    // The light past the crop, dimmed with the picture there.
 // Shadows are always neutral black. Blur and offset are in device independent pixels.
 struct ShadowSpec {
   float sigma;

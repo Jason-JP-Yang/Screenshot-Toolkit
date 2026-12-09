@@ -1,4 +1,4 @@
-#include "sstk/editor/aimask.h"
+#include "sstk/editor/aierasermask.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,18 +62,18 @@ void Distance1D(const double* f, int n, double* d, int* v, double* z, int* neare
 
 }  // namespace
 
-void AiStroke::Add(PointF point) {
+void AiEraserStroke::Add(PointF point) {
   points.push_back(point);
   bounds = Union(bounds, Around(point, point, radius));
 }
 
-RECT MaskBounds(const AiMask& mask) {
+RECT MaskBounds(const AiEraserMask& mask) {
   RECT bounds{};
   for (const auto& stroke : mask) bounds = Union(bounds, stroke->bounds);
   return bounds;
 }
 
-std::vector<float> MaskCoverage(const AiMask& mask, const RECT& rect, float grow, float soft) {
+std::vector<float> MaskCoverage(const AiEraserMask& mask, const RECT& rect, float grow, float soft) {
   const int width = std::max(static_cast<int>(rect.right - rect.left), 0);
   const int height = std::max(static_cast<int>(rect.bottom - rect.top), 0);
   std::vector<float> out(static_cast<size_t>(width) * height, 0.0f);
@@ -219,7 +219,7 @@ void MaskField::Depths(const RECT& keep, const RECT& search) {
   changes_ = Union(changes_, keep);
 }
 
-void MaskField::Add(const AiStroke& stroke, size_t first, float now) {
+void MaskField::Add(const AiEraserStroke& stroke, size_t first, float now) {
   const size_t count = stroke.points.size();
   if (count == 0) return;
   const size_t segments = count > 1 ? count - 1 : 1;
@@ -240,7 +240,7 @@ void MaskField::Settle() {
   Depths(whole, whole);
 }
 
-void MaskField::Reset(const AiMask& mask) {
+void MaskField::Reset(const AiEraserMask& mask) {
   std::fill(outside_.begin(), outside_.end(), reach_);
   std::fill(signed_.begin(), signed_.end(), reach_);
   std::fill(births_.begin(), births_.end(), -1e4f);

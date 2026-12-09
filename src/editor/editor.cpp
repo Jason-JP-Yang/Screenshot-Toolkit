@@ -595,7 +595,7 @@ void Editor::MakeCanvas(int index) {
   // What the AI eraser painted belongs to the picture it was painted on.
   if (index != active_source_ && active_source_ >= 0) {
     const TimeBase now = compositor_.Now();
-    DropAiMask(now);
+    DropAiEraserMask(now);
     StopErase(now);
   }
   Source& source = sources_[static_cast<size_t>(index)];
@@ -691,7 +691,7 @@ void Editor::Open(EditorRequest request) {
   }
   SetTurns(doc_.turns);
   BuildShields();
-  if (Tools().tool == Tool::kAiErase) PrepareLight();
+  if (Tools().tool == Tool::kAiEraser) PrepareLight();
   capsule_->CenterOn(static_cast<float>(size_.cx) * 0.5f, std::round(chrome_->middle() - capsule_->height() * 0.5f), now);
 
   if (request.choose) {
@@ -1149,10 +1149,10 @@ bool Editor::Changed() const {
 }
 
 void Editor::UpdateChrome(const TimeBase& now) {
-  if (AiMode()) {
-    chrome_->Enable(ChromeAction::kUndo, !ai_undo_.empty(), now);
-    chrome_->Enable(ChromeAction::kRedo, !ai_redo_.empty(), now);
-    chrome_->Enable(ChromeAction::kReset, !ai_mask_.empty(), now);
+  if (AiEraserMode()) {
+    chrome_->Enable(ChromeAction::kUndo, !ai_eraser_undo_.empty(), now);
+    chrome_->Enable(ChromeAction::kRedo, !ai_eraser_redo_.empty(), now);
+    chrome_->Enable(ChromeAction::kReset, !ai_eraser_mask_.empty(), now);
     return;
   }
   chrome_->Enable(ChromeAction::kUndo, !undo_.empty(), now);
@@ -1197,12 +1197,12 @@ void Editor::ApplyDocument(const EditDocument& target, const TimeBase& now) {
 }
 
 void Editor::Undo(const TimeBase& now) {
-  if (AiMode()) {
-    if (ai_undo_.empty() || ai_live_) return;
-    ai_redo_.push_back(ai_mask_);
-    AiMask target = std::move(ai_undo_.back());
-    ai_undo_.pop_back();
-    SetAiMask(std::move(target), now);
+  if (AiEraserMode()) {
+    if (ai_eraser_undo_.empty() || ai_eraser_live_) return;
+    ai_eraser_redo_.push_back(ai_eraser_mask_);
+    AiEraserMask target = std::move(ai_eraser_undo_.back());
+    ai_eraser_undo_.pop_back();
+    SetAiEraserMask(std::move(target), now);
     return;
   }
   if (undo_.empty() || live_) return;
@@ -1213,12 +1213,12 @@ void Editor::Undo(const TimeBase& now) {
 }
 
 void Editor::Redo(const TimeBase& now) {
-  if (AiMode()) {
-    if (ai_redo_.empty() || ai_live_) return;
-    ai_undo_.push_back(ai_mask_);
-    AiMask target = std::move(ai_redo_.back());
-    ai_redo_.pop_back();
-    SetAiMask(std::move(target), now);
+  if (AiEraserMode()) {
+    if (ai_eraser_redo_.empty() || ai_eraser_live_) return;
+    ai_eraser_undo_.push_back(ai_eraser_mask_);
+    AiEraserMask target = std::move(ai_eraser_redo_.back());
+    ai_eraser_redo_.pop_back();
+    SetAiEraserMask(std::move(target), now);
     return;
   }
   if (redo_.empty() || live_) return;
@@ -1229,11 +1229,11 @@ void Editor::Redo(const TimeBase& now) {
 }
 
 void Editor::Reset(const TimeBase& now) {
-  if (AiMode()) {
-    if (ai_mask_.empty() || ai_live_) return;
-    ai_undo_.push_back(ai_mask_);
-    ai_redo_.clear();
-    SetAiMask(AiMask{}, now);
+  if (AiEraserMode()) {
+    if (ai_eraser_mask_.empty() || ai_eraser_live_) return;
+    ai_eraser_undo_.push_back(ai_eraser_mask_);
+    ai_eraser_redo_.clear();
+    SetAiEraserMask(AiEraserMask{}, now);
     return;
   }
   if (!Changed()) return;
@@ -1294,7 +1294,7 @@ void Editor::ChooseOption(int option, const TimeBase& now) {
 }
 
 void Editor::EnterChoosing(const TimeBase& now) {
-  DropAiMask(now);
+  DropAiEraserMask(now);
   StopErase(now);
   choosing_again_ = true;
   before_choosing_ = doc_;
@@ -1717,14 +1717,14 @@ void Editor::Press(const Contact& contact, bool pan) {
   }
   const Tool tool = contact.eraser ? Tool::kEraser : Tools().tool;
   const PointF plane = ToPlane(contact.x, contact.y);
-  if (tool == Tool::kAiErase) {
+  if (tool == Tool::kAiEraser) {
     // One erase at a time: while it runs, the AI eraser paints nothing.
     if (erasing_) {
       drag_ = Drag::kSwallow;
       return;
     }
     ClearSelection();
-    BeginAiSweep(plane);
+    BeginAiEraserSweep(plane);
     compositor_.Commit();
     return;
   }
@@ -1795,8 +1795,8 @@ void Editor::Move(const Contact* contacts, size_t count) {
       erase_last_ = plane;
       break;
     }
-    case Drag::kAiPaint:
-      for (size_t i = 0; i < count; ++i) ExtendAiSweep(ToPlane(contacts[i].x, contacts[i].y));
+    case Drag::kAiEraserPaint:
+      for (size_t i = 0; i < count; ++i) ExtendAiEraserSweep(ToPlane(contacts[i].x, contacts[i].y));
       WantFrames();
       break;
     case Drag::kLasso: {
@@ -1894,8 +1894,8 @@ void Editor::Release(const Contact& contact) {
     case Drag::kObjectErase:
       if (doc_.strokes.size() != erase_before_.strokes.size()) Commit(erase_before_, now);
       break;
-    case Drag::kAiPaint:
-      EndAiSweep(now);
+    case Drag::kAiEraserPaint:
+      EndAiEraserSweep(now);
       break;
     case Drag::kLasso:
       EndLasso(now);
@@ -1966,8 +1966,8 @@ void Editor::EndDrag(const TimeBase& now) {
     case Drag::kObjectErase:
       if (doc_.strokes.size() != erase_before_.strokes.size()) Commit(erase_before_, now);
       break;
-    case Drag::kAiPaint:
-      EndAiSweep(now);
+    case Drag::kAiEraserPaint:
+      EndAiEraserSweep(now);
       break;
     case Drag::kLasso:
       EndLasso(now);
@@ -2011,8 +2011,8 @@ void Editor::HandleToolbar(ToolbarEvent event, const TimeBase& now) {
     case ToolbarEvent::kTool:
       if (Tools().tool != Tool::kLasso) ClearSelection();
       // Another tool lets go of what the AI eraser painted, and a while after, of the model, unless it comes back.
-      if (Tools().tool != Tool::kAiErase) {
-        DropAiMask(now);
+      if (Tools().tool != Tool::kAiEraser) {
+        DropAiEraserMask(now);
         jobs_.ReleaseErase(config::kEraseUnloadDelay);
       } else {
         jobs_.PrepareErase(false);
@@ -2033,7 +2033,7 @@ void Editor::HandleToolbar(ToolbarEvent event, const TimeBase& now) {
       ShowRuler(toolbar_->ruler(), now);
       break;
     case ToolbarEvent::kFolded:
-      DropAiMask(now);
+      DropAiEraserMask(now);
       Refit(config::kEditorToolbar, now);
       break;
     case ToolbarEvent::kUnfolded:
@@ -2098,7 +2098,7 @@ HCURSOR Editor::MakeCursor(const Image& image) {
 HCURSOR Editor::BrushCursor(bool& ring) {
   const ToolBox& tools = Tools();
   TipShape tip = TipOf(tools.tool, tools.CurrentWidth() * scale_);
-  if (tools.tool == Tool::kAiErase) tip = TipShape{tools.CurrentWidth() * scale_ * 0.5f, 1.0f, 0.0f, false};
+  if (tools.tool == Tool::kAiEraser) tip = TipShape{tools.CurrentWidth() * scale_ * 0.5f, 1.0f, 0.0f, false};
   // The ink pen shows round, its nib's slant being for the line alone; the highlighter shows its chisel as turned.
   if (tools.tool == Tool::kPen) tip.aspect = 1.0f;
   if (tools.tool == Tool::kHighlighter) tip.angle = tools.chisel * kDegrees;
@@ -2230,9 +2230,9 @@ void Editor::UpdateCursor(POINT point) {
       if (tool == Tool::kLasso) {
         const bool inside = !selection_.empty() && InSelection(ToPlane(static_cast<float>(point.x), static_cast<float>(point.y)));
         cursor = LoadCursorW(nullptr, inside ? IDC_SIZEALL : IDC_CROSS);
-      } else if (tool == Tool::kAiErase && erasing_) {
+      } else if (tool == Tool::kAiEraser && erasing_) {
         cursor = LoadCursorW(nullptr, IDC_APPSTARTING);
-      } else if (IsInk(tool) || tool == Tool::kEraser || tool == Tool::kAiErase) {
+      } else if (IsInk(tool) || tool == Tool::kEraser || tool == Tool::kAiEraser) {
         cursor = BrushCursor(ring);
       }
     }
@@ -2860,49 +2860,49 @@ void Editor::DeleteSelection(const TimeBase& now) {
 // picture around it to the model, and what comes back is laid into the picture under the markup as a patch the document
 // keeps, so that undo takes it out again like any other change.
 
-bool Editor::AiMode() const { return Tools().tool == Tool::kAiErase && (!ai_undo_.empty() || !ai_redo_.empty()); }
+bool Editor::AiEraserMode() const { return Tools().tool == Tool::kAiEraser && (!ai_eraser_undo_.empty() || !ai_eraser_redo_.empty()); }
 
-const AiMask* Editor::LitMask() const { return erasing_ ? &erasing_->mask : &ai_mask_; }
+const AiEraserMask* Editor::LitMask() const { return erasing_ ? &erasing_->mask : &ai_eraser_mask_; }
 
-void Editor::BeginAiSweep(PointF plane) {
+void Editor::BeginAiEraserSweep(PointF plane) {
   const TimeBase now = compositor_.Now();
   // The model loads while the hand paints, so that the erase starts at once.
   jobs_.PrepareErase(true);
-  ai_undo_.push_back(ai_mask_);
-  if (ai_undo_.size() > 200) ai_undo_.erase(ai_undo_.begin());
-  ai_redo_.clear();
+  ai_eraser_undo_.push_back(ai_eraser_mask_);
+  if (ai_eraser_undo_.size() > 200) ai_eraser_undo_.erase(ai_eraser_undo_.begin());
+  ai_eraser_redo_.clear();
   // Painting again cuts a reveal short, as its light is what the new sweep starts from.
   if (reveal_ != Reveal::kNone) ClearLight();
-  const AiMask before = ai_mask_;
+  const AiEraserMask before = ai_eraser_mask_;
   const bool had_field = field_ != nullptr;
-  ai_live_ = std::make_shared<AiStroke>();
-  ai_live_->radius = Tools().WidthOf(Tool::kAiErase, Tools().ai_width) * scale_ * 0.5f;
-  ai_live_->Add(plane);
-  ai_mask_.push_back(ai_live_);
-  drag_ = Drag::kAiPaint;
+  ai_eraser_live_ = std::make_shared<AiEraserStroke>();
+  ai_eraser_live_->radius = Tools().WidthOf(Tool::kAiEraser, Tools().ai_eraser_width) * scale_ * 0.5f;
+  ai_eraser_live_->Add(plane);
+  ai_eraser_mask_.push_back(ai_eraser_live_);
+  drag_ = Drag::kAiEraserPaint;
   if (!erasing_ && EnsureField(&plane)) {
     // A light going out, or one left from before, starts again from what is painted now; the new sweep flares.
     if (had_field && (light_fade_to_ <= 0.0f || before.empty())) {
       field_->Reset(before);
       field_->Settle();
     }
-    field_->Add(*ai_live_, 0, static_cast<float>(now.seconds - light_epoch_));
+    field_->Add(*ai_eraser_live_, 0, static_cast<float>(now.seconds - light_epoch_));
     light_fade_to_ = 1.0f;
   }
   UpdateChrome(now);
   WantFrames();
 }
 
-void Editor::ExtendAiSweep(PointF plane) {
-  if (!ai_live_ || ai_live_->points.empty()) return;
-  const PointF& last = ai_live_->points.back();
+void Editor::ExtendAiEraserSweep(PointF plane) {
+  if (!ai_eraser_live_ || ai_eraser_live_->points.empty()) return;
+  const PointF& last = ai_eraser_live_->points.back();
   if (std::hypot(plane.x - last.x, plane.y - last.y) * view_.scale < 1.5f * scale_) return;
-  ai_live_->Add(plane);
-  if (field_) field_->Add(*ai_live_, ai_live_->points.size() - 2, static_cast<float>(compositor_.Now().seconds - light_epoch_));
+  ai_eraser_live_->Add(plane);
+  if (field_) field_->Add(*ai_eraser_live_, ai_eraser_live_->points.size() - 2, static_cast<float>(compositor_.Now().seconds - light_epoch_));
 }
 
-void Editor::EndAiSweep(const TimeBase& now) {
-  ai_live_.reset();
+void Editor::EndAiEraserSweep(const TimeBase& now) {
+  ai_eraser_live_.reset();
   drag_ = Drag::kNone;
   if (field_) {
     field_->Settle();
@@ -2912,10 +2912,10 @@ void Editor::EndAiSweep(const TimeBase& now) {
   UpdateChrome(now);
 }
 
-void Editor::SetAiMask(AiMask mask, const TimeBase& now) {
-  ai_mask_ = std::move(mask);
+void Editor::SetAiEraserMask(AiEraserMask mask, const TimeBase& now) {
+  ai_eraser_mask_ = std::move(mask);
   if (!erasing_) {
-    if (ai_mask_.empty()) {
+    if (ai_eraser_mask_.empty()) {
       FadeLight();
     } else {
       ShowLight();
@@ -2925,13 +2925,13 @@ void Editor::SetAiMask(AiMask mask, const TimeBase& now) {
   UpdateChrome(now);
 }
 
-void Editor::DropAiMask(const TimeBase& now) {
-  if (drag_ == Drag::kAiPaint) drag_ = Drag::kNone;
-  const bool had = !ai_mask_.empty() || !ai_undo_.empty() || !ai_redo_.empty();
-  ai_live_.reset();
-  ai_mask_.clear();
-  ai_undo_.clear();
-  ai_redo_.clear();
+void Editor::DropAiEraserMask(const TimeBase& now) {
+  if (drag_ == Drag::kAiEraserPaint) drag_ = Drag::kNone;
+  const bool had = !ai_eraser_mask_.empty() || !ai_eraser_undo_.empty() || !ai_eraser_redo_.empty();
+  ai_eraser_live_.reset();
+  ai_eraser_mask_.clear();
+  ai_eraser_undo_.clear();
+  ai_eraser_redo_.clear();
   if (!erasing_ && reveal_ == Reveal::kNone) FadeLight();
   UpdateEraseButton(now);
   if (had) UpdateChrome(now);
@@ -2941,7 +2941,7 @@ void Editor::StopErase(const TimeBase& now) {
   if (!erasing_) return;
   jobs_.CancelErase();
   erasing_.reset();
-  if (ai_mask_.empty()) {
+  if (ai_eraser_mask_.empty()) {
     FadeLight();
   } else {
     ShowLight();
@@ -2955,20 +2955,20 @@ void Editor::UpdateEraseButton(const TimeBase& now) {
   // It reads Erasing until the light begins to give way.
   if (erasing_ || reveal_ == Reveal::kFinishing) {
     state = EraseButton::kWorking;
-  } else if (!ai_mask_.empty() && !(ai_live_ && ai_mask_.size() == 1)) {
+  } else if (!ai_eraser_mask_.empty() && !(ai_eraser_live_ && ai_eraser_mask_.size() == 1)) {
     state = EraseButton::kReady;
   }
   toolbar_->SetErase(state, now);
 }
 
 void Editor::StartErase(const TimeBase& now) {
-  if (ai_mask_.empty() || erasing_ || ai_live_ || !canvas_ || active_source_ < 0) return;
+  if (ai_eraser_mask_.empty() || erasing_ || ai_eraser_live_ || !canvas_ || active_source_ < 0) return;
   const Source& source = sources_[static_cast<size_t>(active_source_)];
   if (!source.pixels) return;
   // What is painted past the crop is erased too, as it shows there.
-  const RECT painted = Intersect(MaskBounds(ai_mask_), source.rect);
+  const RECT painted = Intersect(MaskBounds(ai_eraser_mask_), source.rect);
   if (Empty(painted)) {
-    DropAiMask(now);
+    DropAiEraserMask(now);
     return;
   }
   // The model sees the painted part with enough of the picture around it to know what belongs there.
@@ -2996,7 +2996,7 @@ void Editor::StartErase(const TimeBase& now) {
   const int height = rect.bottom - rect.top;
   auto picture = std::make_shared<Image>(CopyRect(*source.pixels, rect.left - source.rect.left, rect.top - source.rect.top, width, height));
   if (!*picture) return;
-  const std::vector<float> grown = MaskCoverage(ai_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), 1.0f);
+  const std::vector<float> grown = MaskCoverage(ai_eraser_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), 1.0f);
   std::vector<uint8_t> mask(grown.size());
   for (size_t i = 0; i < grown.size(); ++i) mask[i] = grown[i] >= 0.5f ? 255 : 0;
 
@@ -3005,16 +3005,16 @@ void Editor::StartErase(const TimeBase& now) {
   work->ticket = ++tickets;
   work->source = active_source_;
   work->rect = rect;
-  work->cover = MaskCoverage(ai_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), config::kEraseFeather * 2.0f);  work->mask = std::move(ai_mask_);
+  work->cover = MaskCoverage(ai_eraser_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), config::kEraseFeather * 2.0f);  work->mask = std::move(ai_eraser_mask_);
   EraseJob job;
   job.ticket = work->ticket;
   job.picture = std::move(picture);
   job.mask = std::move(mask);
   jobs_.Erase(std::move(job));
   erasing_ = std::move(work);
-  ai_mask_.clear();
-  ai_undo_.clear();
-  ai_redo_.clear();
+  ai_eraser_mask_.clear();
+  ai_eraser_undo_.clear();
+  ai_eraser_redo_.clear();
   Trace("editor: AI erase of %dx%d sent", width, height);
   UpdateEraseButton(now);
   UpdateChrome(now);
@@ -3116,7 +3116,7 @@ void Editor::ApplyPatches(int index) {
 
 void Editor::PrepareLight() {
   if (glow_ || !EraseAvailable()) return;
-  glow_ = std::make_unique<AiLight>(compositor_);
+  glow_ = std::make_unique<AiEraserLight>(compositor_);
   inside_plane_->AddVisual(glow_->visual(), FALSE, nullptr);
   outside_plane_->AddVisual(glow_->outside(), FALSE, nullptr);
   light_epoch_ = compositor_.Now().seconds;
@@ -3236,7 +3236,7 @@ void Editor::PlaceLight(const TimeBase& now, bool still) {
   const RECT need = Intersect(Intersect(shown, lit), source);
   if (Empty(need)) return;
   const LONG margin = static_cast<LONG>(std::ceil(static_cast<float>(Longer(shown)) * (still ? config::kLightRestMargin : config::kLightMargin)));
-  const LONG room = drag_ == Drag::kAiPaint ? static_cast<LONG>(std::ceil(static_cast<float>(Longer(shown)) * config::kLightMargin)) : 0;
+  const LONG room = drag_ == Drag::kAiEraserPaint ? static_cast<LONG>(std::ceil(static_cast<float>(Longer(shown)) * config::kLightMargin)) : 0;
   const RECT area = Intersect(Intersect(Inflate(shown, margin), Inflate(lit, room)), source);
   if (Empty(area)) return;
   const float wanted = still ? view_.scale : std::max(at_now.scale, at_soon.scale);
@@ -3345,7 +3345,7 @@ void Editor::DrawLight(float dt, const TimeBase& now) {
   const bool still = now.seconds >= std::max(view_until_, view_moved_at_) + config::kLightSettle && drag_ != Drag::kPanView &&
                      drag_ != Drag::kPanCrop && drag_ != Drag::kCrop && !crop_gesture_ && touches_.size() < 2;
   // Come to rest much closer or farther, a field made for the view takes the place of the one before.
-  if (still && !field_checked_ && !erasing_ && reveal_ == Reveal::kNone && drag_ != Drag::kAiPaint) {
+  if (still && !field_checked_ && !erasing_ && reveal_ == Reveal::kNone && drag_ != Drag::kAiEraserPaint) {
     field_checked_ = true;
     if (FieldStale(nullptr)) MakeField();
     if (!field_) return;
@@ -3721,13 +3721,13 @@ void Editor::OnKey(UINT key, LPARAM flags) {
       } else if (drag_ == Drag::kDraw) {
         CancelStroke();
         if (GetCapture() == window_) ReleaseCapture();
-      } else if (drag_ == Drag::kAiPaint) {
-        DropAiMask(now);
+      } else if (drag_ == Drag::kAiEraserPaint) {
+        DropAiEraserMask(now);
         if (GetCapture() == window_) ReleaseCapture();
       } else if (!selection_.empty()) {
         ClearSelection();
-      } else if (!ai_mask_.empty() || erasing_) {
-        DropAiMask(now);
+      } else if (!ai_eraser_mask_.empty() || erasing_) {
+        DropAiEraserMask(now);
         StopErase(now);
       } else if (phase_ == Phase::kChoosing) {
         if (choosing_again_) {
@@ -3907,7 +3907,7 @@ void Editor::Land(EditorEnd end, const TimeBase& now) {
   if (GetCapture() == window_) ReleaseCapture();
   if (crop_gesture_) CommitCropGesture(now);
   ClearSelection();
-  DropAiMask(now);
+  DropAiEraserMask(now);
   StopErase(now);
   jobs_.ReleaseErase(0.0);
   // The card shows the erased picture, which the panel's must match by the time it gets there.
@@ -3994,7 +3994,7 @@ void Editor::Delete(const TimeBase& now) {
   if (drag_ == Drag::kDraw) CancelStroke();
   if (drag_ != Drag::kNone) EndDrag(now);
   if (GetCapture() == window_) ReleaseCapture();
-  DropAiMask(now);
+  DropAiEraserMask(now);
   StopErase(now);
   jobs_.ReleaseErase(0.0);
   crop_gesture_ = false;

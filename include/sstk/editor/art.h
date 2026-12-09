@@ -58,11 +58,11 @@ Image RenderRulerPivot(float scale);
 // AI erase: its hue along the cycle (0 cyan, through blue and indigo, 0.5 violet, and back), a sparkle filled with it,
 // the cycle run twice round a square for the button's rim, a disc of it for the widths, a glow of it under a rounded
 // box, and the glow at the AI eraser's tip and ring, over a tool `width` by `height` with `pad` around it.
-uint32_t AiHue(float t);
+uint32_t AiEraserHue(float t);
 Image RenderSparkle(int size, float scale);
-Image RenderAiSweep(int size);
-Image RenderAiSpot(int diameter);
-Image RenderAiGlow(int width, int height, float radius, float sigma, int pad, float alpha);
-Image RenderAiToolGlow(int width, int height, int pad);
+Image RenderAiEraserSweep(int size);
+Image RenderAiEraserSpot(int diameter);
+Image RenderAiEraserGlow(int width, int height, float radius, float sigma, int pad, float alpha);
+Image RenderAiEraserToolGlow(int width, int height, int pad);
 
 }  // namespace sstk

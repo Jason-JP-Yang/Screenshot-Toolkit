@@ -310,22 +310,22 @@ float Sparkle(float x, float y, float cx, float cy, float r) {
 }  // namespace
 
 // From cyan through blue and indigo to violet and back around the cycle, as the light over the picture runs.
-uint32_t AiHue(float t) {
+uint32_t AiEraserHue(float t) {
   const float u = 1.0f - std::fabs(2.0f * (t - std::floor(t)) - 1.0f);
   const auto smooth = [u](float from, float to) {
     const float x = std::clamp((u - from) / (to - from), 0.0f, 1.0f);
     return x * x * (3.0f - 2.0f * x);
   };
-  uint32_t color = Toward(config::kAiCyan, config::kAiBlue, smooth(0.0f, 0.34f));
-  color = Toward(color, config::kAiIndigo, smooth(0.34f, 0.67f));
-  return Toward(color, config::kAiViolet, smooth(0.67f, 1.0f));
+  uint32_t color = Toward(config::kAiEraserCyan, config::kAiEraserBlue, smooth(0.0f, 0.34f));
+  color = Toward(color, config::kAiEraserIndigo, smooth(0.34f, 0.67f));
+  return Toward(color, config::kAiEraserViolet, smooth(0.67f, 1.0f));
 }
 
 // A large sparkle and a small one, filled cyan at the lower left into violet at the upper right, each lit at its heart.
 Image RenderSparkle(int size, float scale) {
   Painter painter(size, size, scale);
   const float unit = static_cast<float>(size) / scale / 20.0f;
-  const auto spectrum = [&](float u, float v) { return AiHue(std::clamp((u / unit + 20.0f - v / unit) / 40.0f, 0.0f, 1.0f) * 0.5f); };
+  const auto spectrum = [&](float u, float v) { return AiEraserHue(std::clamp((u / unit + 20.0f - v / unit) / 40.0f, 0.0f, 1.0f) * 0.5f); };
   painter.Paint(
       1.0f,
       [&](float u, float v) {
@@ -341,12 +341,12 @@ Image RenderSparkle(int size, float scale) {
         const float y = v / unit;
         return std::min(Sparkle(x, y, 8.6f, 11.4f, 3.4f), Sparkle(x, y, 16.0f, 4.2f, 1.4f)) * unit;
       },
-      [&](float u, float v) { return Toward(spectrum(u, v), config::kAiSpark, 0.7f); });
+      [&](float u, float v) { return Toward(spectrum(u, v), config::kAiEraserSpark, 0.7f); });
   return painter.Finish();
 }
 
 // The cycle run twice around, with a bright run at each end of it, for a rim that turns.
-Image RenderAiSweep(int size) {
+Image RenderAiEraserSweep(int size) {
   Image image = Image::Allocate(size, size);
   if (!image) return image;
   const float middle = static_cast<float>(size) * 0.5f;
@@ -361,7 +361,7 @@ Image RenderAiSweep(int size) {
       float t = std::atan2(static_cast<float>(y) + 0.5f - middle, static_cast<float>(x) + 0.5f - middle) / (2.0f * kPi);
       if (t < 0.0f) t += 1.0f;
       const float spark = std::max(lobe(t, 0.0f, 0.035f), lobe(t, 0.5f, 0.035f)) * 0.8f + std::max(lobe(t, 0.0f, 0.12f), lobe(t, 0.5f, 0.12f)) * 0.25f;
-      const uint32_t color = Toward(AiHue(t * 2.0f + 0.25f), config::kAiSpark, std::min(spark, 1.0f));
+      const uint32_t color = Toward(AiEraserHue(t * 2.0f + 0.25f), config::kAiEraserSpark, std::min(spark, 1.0f));
       pixels[static_cast<size_t>(y) * size + x] = 0xFF000000u | color;
     }
   }
@@ -369,18 +369,18 @@ Image RenderAiSweep(int size) {
 }
 
 // A disc of the light, lit from its upper left.
-Image RenderAiSpot(int diameter) {
+Image RenderAiEraserSpot(int diameter) {
   Painter painter(diameter, diameter, 1.0f);
   const float r = static_cast<float>(diameter) * 0.5f;
   const auto disc = [&](float u, float v) { return std::hypot(u - r, v - r) - r; };
   painter.Paint(1.0f, disc, [&](float u, float v) {
     const float shine = std::exp(-(std::pow(u - r * 0.65f, 2.0f) + std::pow(v - r * 0.6f, 2.0f)) / (r * r * 0.35f));
-    return Toward(AiHue(std::clamp((u + v) / (4.0f * r), 0.0f, 1.0f) * 0.5f), config::kAiSpark, 0.45f * shine);
+    return Toward(AiEraserHue(std::clamp((u + v) / (4.0f * r), 0.0f, 1.0f) * 0.5f), config::kAiEraserSpark, 0.45f * shine);
   });
   return painter.Finish();
 }
 
-Image RenderAiToolGlow(int width, int height, int pad) {
+Image RenderAiEraserToolGlow(int width, int height, int pad) {
   Image image = Image::Allocate(width + pad * 2, height + pad * 2);
   if (!image) return image;
   const float unit = static_cast<float>(width) / 26.0f;
@@ -398,8 +398,8 @@ Image RenderAiToolGlow(int width, int height, int pad) {
       const float ry = (py - ring_y) / (3.2f * unit);
       const float tip = std::exp(-(tx * tx + ty * ty) * 1.6f);
       const float ring = 0.45f * std::exp(-(rx * rx * rx * rx + ry * ry) * 1.4f);
-      const float a = std::min((tip + ring) * config::kAiToolGlowAlpha, 1.0f);
-      const uint32_t color = AiHue(std::clamp(1.0f - (py - static_cast<float>(pad)) / (44.0f * unit), 0.3f, 1.0f) * 0.5f);
+      const float a = std::min((tip + ring) * config::kAiEraserToolGlowAlpha, 1.0f);
+      const uint32_t color = AiEraserHue(std::clamp(1.0f - (py - static_cast<float>(pad)) / (44.0f * unit), 0.3f, 1.0f) * 0.5f);
       uint32_t out = static_cast<uint32_t>(ToByte(a * 255.0f)) << 24;
       for (int c = 0; c < 3; ++c) out |= static_cast<uint32_t>(ToByte(Channel(color, c) * a)) << (c * 8);
       pixels[static_cast<size_t>(y) * image.width() + x] = out;
@@ -408,7 +408,7 @@ Image RenderAiToolGlow(int width, int height, int pad) {
   return image;
 }
 
-Image RenderAiGlow(int width, int height, float radius, float sigma, int pad, float alpha) {
+Image RenderAiEraserGlow(int width, int height, float radius, float sigma, int pad, float alpha) {
   const ShadowLayer layer{sigma, alpha, 0.0f};
   Image glow = RenderShadow(width, height, radius, static_cast<float>(pad), &layer, 1);
   if (!glow) return glow;
@@ -417,7 +417,7 @@ Image RenderAiGlow(int width, int height, float radius, float sigma, int pad, fl
     for (int x = 0; x < glow.width(); ++x) {
       uint8_t* p = row + static_cast<ptrdiff_t>(x) * 4;
       const float a = p[3] / 255.0f;
-      const uint32_t color = AiHue(std::clamp(static_cast<float>(x - pad) / static_cast<float>(std::max(width, 1)), 0.0f, 1.0f) * 0.5f);
+      const uint32_t color = AiEraserHue(std::clamp(static_cast<float>(x - pad) / static_cast<float>(std::max(width, 1)), 0.0f, 1.0f) * 0.5f);
       for (int c = 0; c < 3; ++c) p[c] = ToByte(Channel(color, c) * a);
     }
   }
@@ -668,11 +668,11 @@ Image RenderToolArt(Tool tool, int width, int height, float scale, const ToolLoo
       }
       break;
     }
-    case Tool::kAiErase: {
+    case Tool::kAiEraser: {
       // A stylus: a barrel with a strip of light down it, a ring of light where it meets a brushed steel nose, and a
       // faceted crystal point lit from within, violet at its point into blue. A sparkle sits where the others print
       // their opacity.
-      const auto spectrum = [](float x) { return AiHue(std::clamp(x, 0.0f, 1.0f) * 0.5f); };
+      const auto spectrum = [](float x) { return AiEraserHue(std::clamp(x, 0.0f, 1.0f) * 0.5f); };
       barrel(44.0f);
       // The strip of light, glowing onto the barrel around it.
       const auto strip_hue = [&](float v) { return spectrum((v - 46.0f) / 40.0f); };
@@ -697,7 +697,7 @@ Image RenderToolArt(Tool tool, int width, int height, float scale, const ToolLoo
       painter.Paint(1.0f, [&](float u, float v) { return Box(u, v, c, ring_at, half, 1.25f, 0.0f); },
                     [&](float u, float) { return Lit(spectrum((u - (c - half)) / (2.0f * half)), Cylinder(u, c, half) * 0.5f + 0.12f); });
       painter.Paint(0.8f, [&](float u, float v) { return Box(u, v, c, ring_at, half - 1.2f, 0.28f, 0.0f); },
-                    [&](float u, float) { return Toward(spectrum((u - (c - half)) / (2.0f * half)), config::kAiSpark, 0.7f); });
+                    [&](float u, float) { return Toward(spectrum((u - (c - half)) / (2.0f * half)), config::kAiEraserSpark, 0.7f); });
 
       // The setting the crystal sits in.
       painter.Fill(dark, 1.0f, [&](float u, float v) { return Box(u, v, c, 20.2f, 4.2f, 0.9f, 0.5f); }, cylinder(4.2f));
@@ -723,7 +723,7 @@ Image RenderToolArt(Tool tool, int width, int height, float scale, const ToolLoo
       });
       painter.Fill(0xFFFFFF, 0.32f, [&](float u, float v) { return std::max(std::fabs(v - 10.5f) - 0.16f, gem(u, v) + 0.3f); });
       painter.Paint(0.4f, [&](float u, float v) { return std::max(Segment(u, v, c, 6.5f, c, 18.0f) - 0.55f, gem(u, v)); },
-                    [&](float, float v) { return Toward(gem_hue(v), config::kAiSpark, 0.6f); });
+                    [&](float, float v) { return Toward(gem_hue(v), config::kAiEraserSpark, 0.6f); });
       painter.Fill(0xFFFFFF, 0.85f, [&](float u, float v) { return Box(u, v, c - 2.3f, 13.6f, 0.45f, 2.6f, 0.45f); });
       painter.Fill(0xFFFFFF, 0.95f, [&](float u, float v) { return Sparkle(u, v, c, 4.0f, 2.3f); });
 
@@ -732,7 +732,7 @@ Image RenderToolArt(Tool tool, int width, int height, float scale, const ToolLoo
       painter.Paint(1.0f, [&](float u, float v) { return std::min(Sparkle(u, v, c + 1.4f, 55.6f, 3.7f), Sparkle(u, v, c + 4.4f, 51.0f, 1.5f)); },
                     emblem_hue);
       painter.Paint(0.85f, [&](float u, float v) { return Sparkle(u, v, c + 1.4f, 55.6f, 1.5f); },
-                    [&](float u, float v) { return Toward(emblem_hue(u, v), config::kAiSpark, 0.7f); });
+                    [&](float u, float v) { return Toward(emblem_hue(u, v), config::kAiEraserSpark, 0.7f); });
       break;
     }
     case Tool::kLasso: {

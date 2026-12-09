@@ -91,7 +91,7 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   std::vector<Tool> tools_here;
   for (int i = 0; i < kToolCount; ++i) {
     const Tool tool = static_cast<Tool>(i);
-    if (tool != Tool::kAiErase || EraseAvailable()) tools_here.push_back(tool);
+    if (tool != Tool::kAiEraser || EraseAvailable()) tools_here.push_back(tool);
   }
   const LONG tool_count = static_cast<LONG>(tools_here.size());
   height_ = static_cast<float>(Px(config::kToolbarHeight, scale));
@@ -178,7 +178,7 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
     tools_->AddVisual(slot.holder.Get(), FALSE, nullptr);
     slot.lift_x.Bind(slot.visual.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX));
     slot.lift_y.Bind(slot.visual.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
-    if (slot.tool == Tool::kAiErase) {
+    if (slot.tool == Tool::kAiEraser) {
       const float glow_pad = static_cast<float>(Px(config::kToolGlowPad, scale));
       slot.glow = compositor_.CreateVisual();
       slot.glow_effect = compositor_.CreateEffectGroup();
@@ -307,7 +307,7 @@ void MarkupToolbar::RenderTool(Slot& slot) {
   slot.art = compositor_.CreateSurface(ToolImage(slot.tool, true, turns_), false);
   slot.visual->SetContent(slot.art.Get());
   if (slot.glow) {
-    const Image glow = RenderAiToolGlow(static_cast<int>(Px(config::kToolArtWidth, scale_)), static_cast<int>(Px(config::kToolArtHeight, scale_)),
+    const Image glow = RenderAiEraserToolGlow(static_cast<int>(Px(config::kToolArtWidth, scale_)), static_cast<int>(Px(config::kToolArtHeight, scale_)),
                                         static_cast<int>(Px(config::kToolGlowPad, scale_)));
     const Image turned = turns_ == 0 ? Image() : TurnImage(glow, turns_);
     slot.glow->SetContent(compositor_.CreateSurface(turns_ == 0 ? glow : turned, false).Get());
@@ -808,7 +808,7 @@ void MarkupToolbar::OpenPopover(Popover kind, POINT anchor, const TimeBase& now)
   const float pad = config::kPopoverPadding;
   float width = pad * 2.0f + config::kWidthCell * 5.0f;
   float height = pad * 2.0f + config::kWidthCell + config::kPopoverGap + (kind == Popover::kEraser ? config::kModeHeight : config::kOpacityTrack);
-  if (kind == Popover::kAiErase) height = pad * 2.0f + config::kWidthCell;
+  if (kind == Popover::kAiEraser) height = pad * 2.0f + config::kWidthCell;
   if (kind == Popover::kColors) {
     width = pad * 2.0f + config::kGridCell * config::kGridColumns;
     height = pad * 2.0f + config::kGridCell * config::kGridRows;
@@ -900,18 +900,18 @@ void MarkupToolbar::RenderPopover() {
     knob_->SetContent(nullptr);
   } else {
     const bool eraser = popover_ == Popover::kEraser;
-    const bool ai = popover_ == Popover::kAiErase;
-    const Tool tool = eraser ? Tool::kEraser : (ai ? Tool::kAiErase : InkTool());
-    const int chosen = eraser ? tools.eraser_width : (ai ? tools.ai_width : tools.inks[static_cast<size_t>(tool)].width);
+    const bool ai_eraser = popover_ == Popover::kAiEraser;
+    const Tool tool = eraser ? Tool::kEraser : (ai_eraser ? Tool::kAiEraser : InkTool());
+    const int chosen = eraser ? tools.eraser_width : (ai_eraser ? tools.ai_eraser_width : tools.inks[static_cast<size_t>(tool)].width);
     const int cell = width_cells_[0].right - width_cells_[0].left;
     for (int i = 0; i < 5; ++i) {
       const POINT at = local(width_cells_[static_cast<size_t>(i)]);
       const bool on = i == chosen;
       if (on) Over(body, RenderBox(cell, cell, 11.0f * scale_, palette_.chosen, 1.0f), at.x, at.y);
       const uint32_t ink = on ? palette_.chosen_ink : palette_.control_ink;
-      if (ai) {
-        const int diameter = static_cast<int>(std::lround(std::min(tools.WidthOf(Tool::kAiErase, i) * 0.36f + 5.0f, 34.0f) * scale_));
-        Over(body, RenderAiSpot(diameter), at.x + (cell - diameter) / 2, at.y + (cell - diameter) / 2);
+      if (ai_eraser) {
+        const int diameter = static_cast<int>(std::lround(std::min(tools.WidthOf(Tool::kAiEraser, i) * 0.36f + 5.0f, 34.0f) * scale_));
+        Over(body, RenderAiEraserSpot(diameter), at.x + (cell - diameter) / 2, at.y + (cell - diameter) / 2);
       } else if (eraser) {
         const int diameter = static_cast<int>(std::lround(std::min(tools.WidthOf(Tool::kEraser, i) * 0.55f + 5.0f, 34.0f) * scale_));
         const Image ring = RenderRoundedOutline(diameter, diameter, static_cast<float>(diameter) * 0.5f, std::max(1.4f * scale_, 1.0f), ink);
@@ -939,7 +939,7 @@ void MarkupToolbar::RenderPopover() {
              at.y + static_cast<int>(std::lround(static_cast<float>(mode_h) * 0.5f - (text.baseline - text.cap_height * 0.5f))));
       }
       knob_->SetContent(nullptr);
-    } else if (ai) {
+    } else if (ai_eraser) {
       knob_->SetContent(nullptr);
     } else {
       const POINT at = local(track_);
@@ -996,8 +996,8 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
       if (!PtInRect(&width_cells_[static_cast<size_t>(i)], point)) continue;
       if (popover_ == Popover::kEraser) {
         tools.eraser_width = i;
-      } else if (popover_ == Popover::kAiErase) {
-        tools.ai_width = i;
+      } else if (popover_ == Popover::kAiEraser) {
+        tools.ai_eraser_width = i;
       } else {
         tools.inks[static_cast<size_t>(InkTool())].width = i;
       }
@@ -1061,7 +1061,7 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
     if (slot.tool == tools.tool) {
       if (IsInk(slot.tool)) OpenPopover(Popover::kInk, center, now);
       if (slot.tool == Tool::kEraser) OpenPopover(Popover::kEraser, center, now);
-      if (slot.tool == Tool::kAiErase) OpenPopover(Popover::kAiErase, center, now);
+      if (slot.tool == Tool::kAiEraser) OpenPopover(Popover::kAiEraser, center, now);
       return ToolbarEvent::kNone;
     }
     ClosePopover(now);
@@ -1236,7 +1236,7 @@ void MarkupToolbar::BuildErase() {
 }
 
 // A capsule as tall as the buttons along the top: a sparkle and the label on a face like the toolbar's, inside a thin rim
-// where the AI's hue runs round, over the selector's shadow and a glow of the same hue.
+// where the AI eraser's hue runs round, over the selector's shadow and a glow of the same hue.
 void MarkupToolbar::RenderErase() {
   const bool working = erase_state_ == EraseButton::kWorking;
   const LONG height = Px(config::kEraseButtonHeight, scale_);
@@ -1261,7 +1261,7 @@ void MarkupToolbar::RenderErase() {
   erase_shadow_->SetOffsetY(-shadow_pad);
   const int glow_pad = static_cast<int>(std::ceil(config::kEraseButtonGlow * 3.0f * scale_));
   erase_glow_->SetContent(
-      compositor_.CreateSurface(RenderAiGlow(width, height, radius, config::kEraseButtonGlow * scale_, glow_pad, config::kAiButtonGlowAlpha), false).Get());
+      compositor_.CreateSurface(RenderAiEraserGlow(width, height, radius, config::kEraseButtonGlow * scale_, glow_pad, config::kAiEraserButtonGlowAlpha), false).Get());
   erase_glow_->SetOffsetX(static_cast<float>(-glow_pad));
   erase_glow_->SetOffsetY(static_cast<float>(-glow_pad));
 
@@ -1271,7 +1271,7 @@ void MarkupToolbar::RenderErase() {
   erase_clip_->SetBottom(h);
   SetClipRadii(erase_clip_.Get(), radius, nullptr);
   const int sweep = static_cast<int>(std::ceil(std::hypot(w, h))) + 2;
-  erase_sweep_->SetContent(compositor_.CreateSurface(RenderAiSweep(sweep), true).Get());
+  erase_sweep_->SetContent(compositor_.CreateSurface(RenderAiEraserSweep(sweep), true).Get());
   erase_sweep_->SetOffsetX((w - static_cast<float>(sweep)) * 0.5f);
   erase_sweep_->SetOffsetY((h - static_cast<float>(sweep)) * 0.5f);
   if (erase_turn_) {
@@ -1298,7 +1298,7 @@ void MarkupToolbar::RenderErase() {
 
 // Like a popover, on the side the tools point to, beside the AI eraser.
 void MarkupToolbar::PlaceErase() {
-  const Slot* slot = SlotOf(Tool::kAiErase);
+  const Slot* slot = SlotOf(Tool::kAiEraser);
   const RECT& from = slot != nullptr ? slot->rect : panel_;
   const LONG w = erase_size_.cx;
   const LONG h = erase_size_.cy;
@@ -1340,7 +1340,7 @@ void MarkupToolbar::PlaceErase() {
 
 void MarkupToolbar::ShowErase(const TimeBase& now) {
   if (!erase_root_) return;
-  const bool show = erase_state_ != EraseButton::kHidden && shown_ && !folded_ && popover_ == Popover::kNone && !gripping_ && SlotOf(Tool::kAiErase) != nullptr;
+  const bool show = erase_state_ != EraseButton::kHidden && shown_ && !folded_ && popover_ == Popover::kNone && !gripping_ && SlotOf(Tool::kAiEraser) != nullptr;
   const float period = erase_state_ == EraseButton::kWorking ? config::kEraseRimWorkTurn : config::kEraseRimTurn;
   IDCompositionDevice* dc = compositor_.device();
   if (show && (erase_drawn_ != erase_state_ || erase_size_.cx == 0)) {

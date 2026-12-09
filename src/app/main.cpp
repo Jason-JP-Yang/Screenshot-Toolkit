@@ -481,7 +481,7 @@ int RunElevatedSteps(const std::vector<std::wstring>& arguments, int at) {
 
 int Dispatch() {
   const std::vector<std::wstring> arguments = Arguments();
-#ifdef SSTK_AI_ERASE
+#ifdef SSTK_AI_ERASER
   if (Find(arguments, L"--erase") >= 0) return RunEraseWorker(Find(arguments, L"cpu") >= 0);
 #endif
   const bool quiet = Find(arguments, L"--quiet") >= 0;
