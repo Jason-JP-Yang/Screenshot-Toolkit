@@ -1480,7 +1480,8 @@ void SetupWindow::ShowSettingsNow() {
 }
 
 // The stage covers both places and the shadow around them, one pixel short of a whole monitor so that Windows never
-// takes it for a fullscreen app. It is shown empty, and the move starts once DWM has taken it up.
+// takes it for a fullscreen app. It is shown empty, and the move starts once DWM has taken it up. It has no owner, since
+// an owned window is cloaked with its owner.
 bool SetupWindow::BeginStage() {
   PrepareShadow();
   if (!stage_shadow_) return false;
@@ -1494,7 +1495,7 @@ bool SetupWindow::BeginStage() {
   if (EqualRect(&shown, &monitor.rcMonitor)) shown.right -= 1;
   stage_bounds_ = shown;
   stage_ = CreateWindowExW(kStageExStyle, kStageClass, L"", WS_POPUP, shown.left, shown.top, shown.right - shown.left,
-                           shown.bottom - shown.top, window_, nullptr, GetModuleHandleW(nullptr), nullptr);
+                           shown.bottom - shown.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (stage_ == nullptr) return false;
   SetLayeredWindowAttributes(stage_, 0, 255, LWA_ALPHA);
   if (FAILED(device()->CreateTargetForHwnd(stage_, TRUE, &stage_target_))) {
@@ -1504,7 +1505,7 @@ bool SetupWindow::BeginStage() {
   }
   stage_root_ = compositor_.CreateVisual();
   stage_target_->SetRoot(stage_root_.Get());
-  ShowWindow(stage_, SW_SHOWNOACTIVATE);
+  SetWindowPos(stage_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
   return true;
 }
 
