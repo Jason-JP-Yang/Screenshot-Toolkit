@@ -137,21 +137,25 @@ inline constexpr SpringSpec kToolLift{0.30f, 0.72f};
 inline constexpr SpringSpec kPopover{0.26f, 0.84f};
 inline constexpr float kPopoverFrom = 0.94f;
 // AI erase.
-inline constexpr float kLightSweep = 6.0f;        // Seconds between the bands of light sweeping across what is painted,
-inline constexpr float kLightWorkSweep = 4.0f;    // and while it is erased.
-inline constexpr float kLightFlare = 0.5f;        // Seconds over which what was just painted settles from its flare.
+inline constexpr float kLightSweep = 5.0f;        // Seconds for the sheen to run once round the edge,
+inline constexpr float kLightWorkSweep = 2.2f;    // and while it is erased.
+inline constexpr float kLightFlare = 0.6f;        // Seconds over which what was just painted settles from its flare.
 inline constexpr float kLightFade = 0.14f;        // Seconds for the light to come most of the way in or out.
 inline constexpr float kLightWork = 0.45f;        // Seconds for it to change into the look of erasing and back.
 inline constexpr float kChargeEase = 0.40f;       // Seconds the light filling it takes to catch up with the erase.
 inline constexpr double kLightSettle = 0.08;      // After the view comes to rest, before the light is drawn for it again.
+inline constexpr double kLightLead = 0.05;        // While the view moves, its layer is laid for where it will be this soon.
 inline constexpr float kEraseRimTurn = 3.2f;      // The button's rim, a turn in this many seconds,
 inline constexpr float kEraseRimWorkTurn = 1.2f;  // and while it erases.
 inline constexpr SpringSpec kEraseButton{0.36f, 0.78f};
 inline constexpr float kEraseButtonFrom = 0.86f;
 inline constexpr float kToolGlowHertz = 0.5f;     // The chosen AI eraser's glow breathing.
 inline constexpr float kToolGlowLow = 0.55f;
-inline constexpr float kRevealTime = 1.2f;        // The old picture breaking up into light,
-inline constexpr float kParticleLife = 0.7f;      // each particle flying for this long and up to as long again.
+inline constexpr float kRevealFinish = 0.45f;     // Done, the light takes on the rest of its progress over this long,
+inline constexpr float kRevealHold = 0.30f;       // holds full this long,
+inline constexpr float kRevealTime = 1.25f;       // and gives way to the erased picture from the middle out over this long,
+inline constexpr float kParticleLife = 0.80f;     // its particles flying for this long and up to half as long again;
+inline constexpr float kRevealSettle = 0.25f;     // then, laid into the picture, the erased picture's copy in the light fades.
 inline constexpr SpringSpec kEditorToBin{0.40f, 0.94f};
 inline constexpr float kEditorBinScale = 0.22f;  // Of the screen's height, the picture's height on its way into the bin.
 inline constexpr double kEditorBinPullDelay = 0.16;

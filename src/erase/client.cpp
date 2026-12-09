@@ -47,6 +47,19 @@ void Close(HANDLE& handle) {
   handle = nullptr;
 }
 
+// The worker's turn on the graphics card comes after the panel's and the screen's, so that its loading and its work
+// never hold up a frame. D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL, as d3dkmthk.h numbers it.
+constexpr int kCardBelowNormal = 1;
+
+void LowerCardPriority(HANDLE process) {
+  using Setter = LONG(APIENTRY*)(HANDLE, int);
+  static const Setter set = [] {
+    const HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+    return gdi != nullptr ? reinterpret_cast<Setter>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass"))) : nullptr;
+  }();
+  if (set != nullptr) set(process, kCardBelowNormal);
+}
+
 }  // namespace
 
 bool EraseAvailable() {
@@ -176,6 +189,9 @@ bool EraseWorker::Launch(bool cpu) {
     process_ = info.hProcess;
     job_ = job;
   }
+  // Loading and waiting, it yields to the panel; it runs at the usual pace only while an erase is waited on.
+  SetPriorityClass(info.hProcess, BELOW_NORMAL_PRIORITY_CLASS);
+  LowerCardPriority(info.hProcess);
   ResumeThread(info.hThread);
   CloseHandle(info.hThread);
 
@@ -191,7 +207,9 @@ Image EraseWorker::Run(const Image& picture, const std::vector<uint8_t>& mask, c
   if (!picture || mask.size() != static_cast<size_t>(picture.width()) * picture.height()) return result;
   if (!Start()) return result;
   for (int attempt = 0; attempt < 2; ++attempt) {
+    Hurry(true);
     const Outcome outcome = Exchange(picture, mask, progress, result);
+    Hurry(false);
     if (outcome == Outcome::kDone) return result;
     result = Image();
     if (outcome == Outcome::kStopped) return result;
@@ -207,6 +225,12 @@ Image EraseWorker::Run(const Image& picture, const std::vector<uint8_t>& mask, c
     }
   }
   return result;
+}
+
+// On the card, the processor's part of an erase runs at the usual pace; on the processor, the whole of it stays below.
+void EraseWorker::Hurry(bool hurry) {
+  std::lock_guard lock(mutex_);
+  if (process_ != nullptr && on_card_) SetPriorityClass(process_, hurry ? NORMAL_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS);
 }
 
 EraseWorker::Outcome EraseWorker::Exchange(const Image& picture, const std::vector<uint8_t>& mask, const std::function<void(float)>& progress,

@@ -181,7 +181,7 @@ inline constexpr uint32_t kAiViolet = 0xBF5AF2;
 inline constexpr uint32_t kAiSpark = 0xFFFFFF;
 inline constexpr float kAiButtonGlowAlpha = 0.50f;
 inline constexpr float kAiToolGlowAlpha = 0.85f;  // The glow at the chosen AI eraser's tip, at its brightest.
-
+inline constexpr float kAiOutsideAlpha = 0.6f;    // The light past the crop, dimmed with the picture there.
 // Shadows are always neutral black. Blur and offset are in device independent pixels.
 struct ShadowSpec {
   float sigma;

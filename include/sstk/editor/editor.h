@@ -298,13 +298,23 @@ class Editor {
   void ApplyPatches(int index);  // Lays the document's patches into a loaded picture, where they changed.
   const AiMask* LitMask() const;
   void PrepareLight();  // Its device, made ahead on a thread of its own.
-  bool EnsureField(const TimeBase& now);
-  RECT LightArea(float* k) const;
-  void ShowLight(const TimeBase& now);  // The field made again for the whole of the lit mask.
+  // A field that serves for what is painted and the view, made anew where it no longer does, unless the device is not
+  // made yet. `at` is a sweep about to begin there.
+  bool EnsureField(const PointF* at);
+  void PlanField(RECT* area, float* k, float* reach) const;
+  bool FieldStale(const PointF* at) const;
+  void MakeField();
+  // The plane pixels a view shows of the whole screen, turned by `degrees` about the pivot of a turn under way.
+  RECT PlaneShown(const EditorView& view, float degrees) const;
+  RECT LitBounds(float unit) const;
+  void PlaceLight(const TimeBase& now, bool still);
+  void ShowLight();  // The field made again for the whole of the lit mask.
   void FadeLight();
   void ClearLight();
   void DrawLight(float dt, const TimeBase& now);
-  void StartReveal(const CanvasSnapshot& before, const ErasePatch& patch, const TimeBase& now);
+  bool StartReveal(const ErasePatch& patch, const TimeBase& now);
+  void LayErased();  // The erase's patch laid into the picture shown.
+  void RunReveal();  // The light begins to give way to the erased picture.
 
   // The ruler.
   void ShowRuler(bool show, const TimeBase& now);
@@ -528,6 +538,10 @@ class Editor {
   std::shared_ptr<AiStroke> ai_live_;
   std::vector<AiMask> ai_undo_;
   std::vector<AiMask> ai_redo_;
+  // Done, the light takes on the rest of its progress and holds full a moment over the picture as it still is; then it
+  // gives way, the erased picture showing in the light's layer where it has; and once all is still, the erased picture
+  // is laid into the picture itself beneath, and the layer's copy fades from over it.
+  enum class Reveal { kNone, kFinishing, kRunning, kSettling };
   std::unique_ptr<AiLight> glow_;     // Made as the AI eraser is chosen, for as long as the panel is open.
   std::unique_ptr<MaskField> field_;  // The distances the light shows, from the lit mask.
   double light_epoch_ = 0.0;          // What the light's clock counts from.
@@ -535,11 +549,22 @@ class Editor {
   float light_fade_to_ = 0.0f;        // and is heading to.
   float light_work_ = 0.0f;           // How much it looks like erasing.
   float light_charge_ = 0.0f;
-  bool light_stale_ = false;          // Its layer laid for a view that has gone.
+  float light_sheen_ = 0.0f;          // Turns the sheen has run round the edge,
+  float light_spin_ = 0.0f;           // and the edge's hue,
+  float light_drift_ = 0.0f;          // and seconds the motes have drifted, each quicker while erasing.
+  PointF light_middle_{};
+  bool light_exact_ = false;          // Its layer laid exactly for the view at rest.
+  bool field_checked_ = false;        // Its field found to serve the view at rest.
   double view_moved_at_ = 0.0;
   std::unique_ptr<Erasing> erasing_;
-  double reveal_start_ = -1.0;        // Below 0 when there is no reveal.
+  Reveal reveal_ = Reveal::kNone;
+  double finish_start_ = 0.0;
+  float finish_from_ = 0.0f;          // The progress the light showed as the erase came back.
+  double settle_start_ = 0.0;
+  double reveal_start_ = -1.0;
   RECT reveal_rect_{};
+  bool patch_pending_ = false;        // The erase's patch is in the document but not yet in the picture shown.
+  int pending_source_ = 0;
 
   // The ruler, on screen: a band without ends along the line through its center, which its marks count from and which
   // is kept near the middle of the screen a whole number of long marks at a time.

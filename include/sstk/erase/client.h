@@ -49,6 +49,7 @@ class EraseWorker {
   enum class Outcome { kDone, kFailed, kStopped };
   bool Launch(bool cpu);
   Outcome Exchange(const Image& picture, const std::vector<uint8_t>& mask, const std::function<void(float)>& progress, Image& result);
+  void Hurry(bool hurry);
   bool stopped();
   void Close();
 

@@ -23,6 +23,8 @@ inline constexpr size_t kEraseCardWorking = size_t{2} << 30;    // and what an e
 // The worker stays loaded between erases: from when the AI eraser starts painting until this long after another tool
 // is chosen, or until the editing panel closes.
 inline constexpr double kEraseUnloadDelay = 60.0;
+// After an erase, the next one's weights start coming in this long after, or as soon as it is asked for.
+inline constexpr double kEraseRearmDelay = 3.5;
 
 // What the editor sends: the painted area with this much of the picture around it, so the model sees what to fill
 // with. Sides in screenshot pixels.
@@ -31,5 +33,4 @@ inline constexpr int kEraseMinContext = 48;
 inline constexpr int kEraseMinSide = 512;       // Where the screenshot is large enough.
 inline constexpr int kEraseMaskGrowth = 3;      // The painted area is widened by this before the model sees it.
 inline constexpr float kEraseFeather = 2.5f;    // The edge over which the result fades into the screenshot.
-
 }  // namespace sstk::config

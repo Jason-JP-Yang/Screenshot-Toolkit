@@ -492,6 +492,12 @@ void Worker::Serve() {
                      "the request ended early");
     for (uint8_t& value : mask.pixels) value = value != 0 ? 255 : 0;
     Erase(image, mask);
+    // The next erase's weights start coming in only once the editor has shown this one, so that its light has the
+    // card to itself meanwhile, unless another erase is asked for first.
+    const double until = Since() + config::kEraseRearmDelay;
+    for (DWORD waiting = 0; Since() < until; Sleep(20)) {
+      if (!PeekNamedPipe(input, nullptr, 0, nullptr, &waiting, nullptr) || waiting > 0) break;
+    }
     Arm(true);
   }
 }

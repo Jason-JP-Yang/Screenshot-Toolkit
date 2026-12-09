@@ -98,6 +98,17 @@ RECT Intersect(const RECT& a, const RECT& b) {
 
 bool Empty(const RECT& rect) { return rect.right <= rect.left || rect.bottom <= rect.top; }
 
+bool Contains(const RECT& outer, const RECT& inner) {
+  return Empty(inner) || (inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom);
+}
+
+RECT Inflate(const RECT& rect, LONG by) {
+  if (Empty(rect)) return RECT{};
+  return RECT{rect.left - by, rect.top - by, rect.right + by, rect.bottom + by};
+}
+
+LONG Longer(const RECT& rect) { return std::max(rect.right - rect.left, rect.bottom - rect.top); }
+
 RectF Inset(const RectF& rect, float by) { return RectF{rect.left + by, rect.top + by, rect.right - by, rect.bottom - by}; }
 
 uint32_t Random() {
@@ -802,8 +813,9 @@ RectF Editor::FrameOf(const EditorView& view, const RECT& crop, int turns) const
 void Editor::ApplyView(const EditorView& view, const RectF& frame, const SpringSpec* spec, const TimeBase& now, double delay) {
   const bool rescaled = view.scale != view_.scale;
   if (rescaled || view.x != view_.x || view.y != view_.y) {
-    // The light's layer goes on moving with the picture, and is laid again for the view once it is still.
-    light_stale_ = true;
+    // The light's layer goes on moving with the picture, laid again as the view needs, and exactly once it is still.
+    light_exact_ = false;
+    field_checked_ = false;
     view_moved_at_ = now.seconds;
   }
   view_ = view;
@@ -2860,16 +2872,17 @@ void Editor::BeginAiSweep(PointF plane) {
   if (ai_undo_.size() > 200) ai_undo_.erase(ai_undo_.begin());
   ai_redo_.clear();
   // Painting again cuts a reveal short, as its light is what the new sweep starts from.
-  if (reveal_start_ >= 0.0) ClearLight();
+  if (reveal_ != Reveal::kNone) ClearLight();
   const AiMask before = ai_mask_;
+  const bool had_field = field_ != nullptr;
   ai_live_ = std::make_shared<AiStroke>();
   ai_live_->radius = Tools().WidthOf(Tool::kAiErase, Tools().ai_width) * scale_ * 0.5f;
   ai_live_->Add(plane);
   ai_mask_.push_back(ai_live_);
   drag_ = Drag::kAiPaint;
-  if (!erasing_ && EnsureField(now)) {
+  if (!erasing_ && EnsureField(&plane)) {
     // A light going out, or one left from before, starts again from what is painted now; the new sweep flares.
-    if (light_fade_to_ <= 0.0f || before.empty()) {
+    if (had_field && (light_fade_to_ <= 0.0f || before.empty())) {
       field_->Reset(before);
       field_->Settle();
     }
@@ -2891,7 +2904,10 @@ void Editor::ExtendAiSweep(PointF plane) {
 void Editor::EndAiSweep(const TimeBase& now) {
   ai_live_.reset();
   drag_ = Drag::kNone;
-  if (field_) field_->Settle();
+  if (field_) {
+    field_->Settle();
+    light_middle_ = field_->Middle();
+  }
   UpdateEraseButton(now);
   UpdateChrome(now);
 }
@@ -2902,7 +2918,7 @@ void Editor::SetAiMask(AiMask mask, const TimeBase& now) {
     if (ai_mask_.empty()) {
       FadeLight();
     } else {
-      ShowLight(now);
+      ShowLight();
     }
   }
   UpdateEraseButton(now);
@@ -2916,7 +2932,7 @@ void Editor::DropAiMask(const TimeBase& now) {
   ai_mask_.clear();
   ai_undo_.clear();
   ai_redo_.clear();
-  if (!erasing_ && reveal_start_ < 0.0) FadeLight();
+  if (!erasing_ && reveal_ == Reveal::kNone) FadeLight();
   UpdateEraseButton(now);
   if (had) UpdateChrome(now);
 }
@@ -2928,7 +2944,7 @@ void Editor::StopErase(const TimeBase& now) {
   if (ai_mask_.empty()) {
     FadeLight();
   } else {
-    ShowLight(now);
+    ShowLight();
   }
   UpdateEraseButton(now);
   UpdateCursor(last_point_);
@@ -2936,7 +2952,8 @@ void Editor::StopErase(const TimeBase& now) {
 
 void Editor::UpdateEraseButton(const TimeBase& now) {
   EraseButton state = EraseButton::kHidden;
-  if (erasing_) {
+  // It reads Erasing until the light begins to give way.
+  if (erasing_ || reveal_ == Reveal::kFinishing) {
     state = EraseButton::kWorking;
   } else if (!ai_mask_.empty() && !(ai_live_ && ai_mask_.size() == 1)) {
     state = EraseButton::kReady;
@@ -2948,7 +2965,8 @@ void Editor::StartErase(const TimeBase& now) {
   if (ai_mask_.empty() || erasing_ || ai_live_ || !canvas_ || active_source_ < 0) return;
   const Source& source = sources_[static_cast<size_t>(active_source_)];
   if (!source.pixels) return;
-  const RECT painted = Intersect(MaskBounds(ai_mask_), Intersect(source.rect, doc_.crop));
+  // What is painted past the crop is erased too, as it shows there.
+  const RECT painted = Intersect(MaskBounds(ai_mask_), source.rect);
   if (Empty(painted)) {
     DropAiMask(now);
     return;
@@ -2987,8 +3005,7 @@ void Editor::StartErase(const TimeBase& now) {
   work->ticket = ++tickets;
   work->source = active_source_;
   work->rect = rect;
-  work->cover = MaskCoverage(ai_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), config::kEraseFeather * 2.0f);
-  work->mask = std::move(ai_mask_);
+  work->cover = MaskCoverage(ai_mask_, rect, static_cast<float>(config::kEraseMaskGrowth), config::kEraseFeather * 2.0f);  work->mask = std::move(ai_mask_);
   EraseJob job;
   job.ticket = work->ticket;
   job.picture = std::move(picture);
@@ -3007,15 +3024,18 @@ void Editor::StartErase(const TimeBase& now) {
 
 void Editor::FinishErase(EditorJobResult& result, const TimeBase& now) {
   const std::unique_ptr<Erasing> work = std::move(erasing_);
-  UpdateEraseButton(now);
   UpdateCursor(last_point_);
+  const auto give_up = [&] {
+    FadeLight();
+    UpdateEraseButton(now);
+    UpdateChrome(now);
+  };
   const int width = work->rect.right - work->rect.left;
   const int height = work->rect.bottom - work->rect.top;
   Image& pixels = result.pixels;
   if (!pixels || pixels.width() != width || pixels.height() != height || work->source != active_source_ || !canvas_) {
     Trace("editor: the AI erase came back with nothing");
-    FadeLight();
-    UpdateChrome(now);
+    give_up();
     return;
   }
   // Each pixel takes as much of the erased picture as the model gives it, and all of it where it was painted.
@@ -3034,8 +3054,7 @@ void Editor::FinishErase(EditorJobResult& result, const TimeBase& now) {
     }
   }
   if (Empty(used)) {
-    FadeLight();
-    UpdateChrome(now);
+    give_up();
     return;
   }
   auto patch = std::make_shared<ErasePatch>();
@@ -3043,16 +3062,20 @@ void Editor::FinishErase(EditorJobResult& result, const TimeBase& now) {
   patch->rect = RECT{work->rect.left + used.left, work->rect.top + used.top, work->rect.left + used.right, work->rect.top + used.bottom};
   patch->pixels = std::make_shared<const Image>(CopyRect(pixels, used.left, used.top, used.right - used.left, used.bottom - used.top));
   if (!*patch->pixels) {
-    FadeLight();
-    UpdateChrome(now);
+    give_up();
     return;
   }
-  const CanvasSnapshot before = canvas_->Snapshot();
   const EditDocument previous = doc_;
   doc_.patches.push_back(patch);
-  ApplyPatches(work->source);
   Commit(previous, now);
-  StartReveal(before, *patch, now);
+  // The picture shown stays as it was until the light has given way to the erased one, drawn in its layer meanwhile.
+  if (StartReveal(*patch, now)) {
+    patch_pending_ = true;
+    pending_source_ = work->source;
+  } else {
+    ApplyPatches(work->source);
+  }
+  UpdateEraseButton(now);
 }
 
 void Editor::ApplyPatches(int index) {
@@ -3095,43 +3118,156 @@ void Editor::PrepareLight() {
   if (glow_ || !EraseAvailable()) return;
   glow_ = std::make_unique<AiLight>(compositor_);
   inside_plane_->AddVisual(glow_->visual(), FALSE, nullptr);
+  outside_plane_->AddVisual(glow_->outside(), FALSE, nullptr);
+  light_epoch_ = compositor_.Now().seconds;
 }
 
-// Distances over the whole picture, as fine as the budget allows, reaching past what is painted as far as the light
-// shows at this view and as it gets smaller.
-bool Editor::EnsureField(const TimeBase& now) {
+bool Editor::EnsureField(const PointF* at) {
   PrepareLight();
-  if (!glow_ || !glow_->Ready() || active_source_ < 0) return false;
-  if (field_) return true;
-  const RECT area = sources_[static_cast<size_t>(active_source_)].rect;
-  const float cells = static_cast<float>(area.right - area.left) * static_cast<float>(area.bottom - area.top);
-  const float k = std::min(1.0f, std::sqrt(static_cast<float>(config::kFieldBudget) / std::max(cells, 1.0f)));
+  if (!glow_ || !glow_->Ready() || active_source_ < 0 || !sources_[static_cast<size_t>(active_source_)].pixels) return false;
+  if (!field_ || FieldStale(at)) MakeField();
+  if (field_) WantFrames();
+  return field_ != nullptr;
+}
+
+// Distances over what shows and well past it, and over what is painted, as fine as the budget allows, reaching past what
+// is painted as far as the light shows at this view and as it gets smaller.
+void Editor::PlanField(RECT* area, float* k, float* reach) const {
+  const RECT source = sources_[static_cast<size_t>(active_source_)].rect;
   const float unit = scale_ / std::min(view_.scale, 1.0f);
-  field_ = std::make_unique<MaskField>(area, k, std::min(config::kLightReach * unit, 600.0f), 3.0f * config::kLightInner * unit + 2.0f * config::kLightEdge * unit);
-  light_epoch_ = now.seconds;
-  light_fade_ = 0.0f;
-  light_stale_ = true;
-  return true;
+  *reach = std::min(config::kLightReach * unit, 600.0f);
+  const RECT shown = PlaneShown(view_, 0.0f);
+  RECT wanted = Inflate(shown, Longer(shown) / 2);
+  const RECT painted = MaskBounds(*LitMask());
+  if (!Empty(painted)) wanted = Union(wanted, Inflate(painted, static_cast<LONG>(std::ceil(*reach))));
+  *area = Intersect(wanted, source);
+  const float cells = static_cast<float>(area->right - area->left) * static_cast<float>(area->bottom - area->top);
+  *k = std::min(1.0f, std::sqrt(static_cast<float>(config::kFieldBudget) / std::max(cells, 1.0f)));
 }
 
-// What of the crop shows on screen and a little past it, in plane pixels, and how finely the light over it is drawn.
-RECT Editor::LightArea(float* k) const {
-  const PointF a = ToPlane(0.0f, 0.0f);
-  const PointF b = ToPlane(static_cast<float>(size_.cx), static_cast<float>(size_.cy));
-  const float margin = 0.1f * std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y));
-  RECT area = Outward(RectF{std::min(a.x, b.x) - margin, std::min(a.y, b.y) - margin, std::max(a.x, b.x) + margin, std::max(a.y, b.y) + margin});
-  area = Intersect(area, doc_.crop);
-  if (active_source_ >= 0) area = Intersect(area, sources_[static_cast<size_t>(active_source_)].rect);
-  const float pixels = static_cast<float>(area.right - area.left) * static_cast<float>(area.bottom - area.top) * view_.scale * view_.scale;
-  *k = view_.scale;
-  if (pixels > static_cast<float>(config::kLightBudget)) *k *= std::sqrt(static_cast<float>(config::kLightBudget) / pixels);
-  return area;
+// What is painted, what shows of it, or a sweep about to begin lies past the field; or the view has come so close that
+// its cells show coarse where a field made now would be finer; or it reaches too short a way past what is painted.
+bool Editor::FieldStale(const PointF* at) const {
+  if (!field_) return true;
+  RECT area{};
+  float k = 1.0f;
+  float reach = 1.0f;
+  PlanField(&area, &k, &reach);
+  const RECT have = field_->area();
+  const RECT source = sources_[static_cast<size_t>(active_source_)].rect;
+  if (!Contains(have, Intersect(MaskBounds(*LitMask()), source))) return true;
+  if (!Contains(have, Intersect(PlaneShown(view_, 0.0f), area)) && !Empty(Intersect(area, Inflate(MaskBounds(*LitMask()), static_cast<LONG>(reach))))) {
+    return true;
+  }
+  if (at != nullptr) {
+    const RECT inner = Inflate(have, -static_cast<LONG>(std::ceil(field_->reach())));
+    const bool inside = at->x >= inner.left && at->x < inner.right && at->y >= inner.top && at->y < inner.bottom;
+    const bool edge = at->x < source.left + field_->reach() || at->x >= source.right - field_->reach() || at->y < source.top + field_->reach() ||
+                      at->y >= source.bottom - field_->reach();
+    if (!inside && !edge) return true;
+  }
+  if (k > field_->k() * 1.4f && view_.scale / field_->k() > 2.2f) return true;
+  return field_->reach() < reach * 0.6f;
 }
 
-void Editor::ShowLight(const TimeBase& now) {
-  if (!EnsureField(now)) return;
+void Editor::MakeField() {
+  RECT area{};
+  float k = 1.0f;
+  float reach = 1.0f;
+  PlanField(&area, &k, &reach);
+  if (Empty(area)) {
+    field_.reset();
+    return;
+  }
+  const float unit = scale_ / std::min(view_.scale, 1.0f);
+  const float inner = (3.0f * config::kLightInner + 2.0f * config::kLightEdge) * unit;
+  field_ = std::make_unique<MaskField>(area, k, reach, inner, config::kLightFlareSoft * unit, config::kLightFlare);
   field_->Reset(*LitMask());
   field_->Settle();
+  light_middle_ = field_->Middle();
+  field_checked_ = true;
+  const Source& source = sources_[static_cast<size_t>(active_source_)];
+  glow_->SetBackdrop(source.pixels, POINT{source.rect.left, source.rect.top}, area);
+}
+
+RECT Editor::PlaneShown(const EditorView& view, float degrees) const {
+  const float s = std::max(view.scale, 1e-4f);
+  const float c = std::cos(degrees * kDegrees);
+  const float n = std::sin(degrees * kDegrees);
+  float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+  bool first = true;
+  const float w = static_cast<float>(size_.cx);
+  const float h = static_cast<float>(size_.cy);
+  for (const PointF corner : {PointF{0.0f, 0.0f}, PointF{w, 0.0f}, PointF{0.0f, h}, PointF{w, h}}) {
+    const float dx = corner.x - turn_pivot_.x;
+    const float dy = corner.y - turn_pivot_.y;
+    const PointF unturned{turn_pivot_.x + dx * c + dy * n, turn_pivot_.y - dx * n + dy * c};
+    const PointF plane = Turn(PointF{(unturned.x - view.x) / s, (unturned.y - view.y) / s}, 4 - doc_.turns);
+    left = first ? plane.x : std::min(left, plane.x);
+    top = first ? plane.y : std::min(top, plane.y);
+    right = first ? plane.x : std::max(right, plane.x);
+    bottom = first ? plane.y : std::max(bottom, plane.y);
+    first = false;
+  }
+  return Outward(RectF{left, top, right, bottom});
+}
+
+// The plane pixels the light reaches: what is painted with its glow, and while it gives way, as far as its particles fly
+// and the whole of what the erase changes. `unit` is plane pixels to a device independent pixel on screen.
+RECT Editor::LitBounds(float unit) const {
+  if (!field_) return RECT{};
+  const float reach = reveal_ != Reveal::kNone ? config::kParticleTravel : config::kLightBloomFar * 4.0f + 4.0f;
+  RECT lit = Inflate(field_->painted(), static_cast<LONG>(std::ceil(reach * unit)));
+  if (reveal_ != Reveal::kNone) lit = Union(lit, reveal_rect_);
+  return lit;
+}
+
+// The light's layer covers what of the lit part shows, or will in a moment as the view moves, as finely as it shows
+// there, with room to move and to paint further; it is laid again whenever the view outgrows it, and once more, exactly,
+// when the view comes to rest.
+void Editor::PlaceLight(const TimeBase& now, bool still) {
+  const EditorView at_now{s_.ValueAt(now.seconds), x_.ValueAt(now.seconds), y_.ValueAt(now.seconds)};
+  const double soon = now.seconds + config::kLightLead;
+  const EditorView at_soon{s_.ValueAt(soon), x_.ValueAt(soon), y_.ValueAt(soon)};
+  const RECT shown = Union(PlaneShown(at_now, angle_.ValueAt(now.seconds)), PlaneShown(at_soon, angle_.ValueAt(soon)));
+  const RECT source = sources_[static_cast<size_t>(active_source_)].rect;
+  const float least = std::max(std::min(at_now.scale, at_soon.scale), 1e-3f);
+  const RECT lit = LitBounds(scale_ / least);
+  const RECT need = Intersect(Intersect(shown, lit), source);
+  if (Empty(need)) return;
+  const LONG margin = static_cast<LONG>(std::ceil(static_cast<float>(Longer(shown)) * (still ? config::kLightRestMargin : config::kLightMargin)));
+  const LONG room = drag_ == Drag::kAiPaint ? static_cast<LONG>(std::ceil(static_cast<float>(Longer(shown)) * config::kLightMargin)) : 0;
+  const RECT area = Intersect(Intersect(Inflate(shown, margin), Inflate(lit, room)), source);
+  if (Empty(area)) return;
+  const float wanted = still ? view_.scale : std::max(at_now.scale, at_soon.scale);
+  const float pixels = static_cast<float>(area.right - area.left) * static_cast<float>(area.bottom - area.top);
+  const float finest = std::sqrt(static_cast<float>(config::kLightBudget) / std::max(pixels, 1.0f));
+  const float needed = std::min(wanted, finest);
+  const float laid_k = glow_->placed_k();
+  const bool covered = glow_->laid() && Contains(glow_->placed(), need);
+  const bool sharp = laid_k >= needed * 0.97f && laid_k <= needed * 1.8f;
+  if (covered && sharp && (light_exact_ || !still)) return;
+  // Growing, it is laid a little finer than it shows, so that it is laid again less often. At rest its pixels lie on the
+  // screen's, so that the view shows them as drawn, with nothing between.
+  const bool growing = !still && at_soon.scale > at_now.scale * 1.002f;
+  PointF origin{static_cast<float>(area.left), static_cast<float>(area.top)};
+  if (still) {
+    const float step = 1.0f / std::max(view_.scale, 1e-3f);
+    const PointF corner = ToScreen(PointF{origin.x - step, origin.y - step});
+    origin = ToPlane(std::round(corner.x), std::round(corner.y));
+  }
+  glow_->Place(area, std::min(growing ? wanted * 1.15f : wanted, finest), origin);
+  light_exact_ = still;
+}
+
+void Editor::ShowLight() {
+  if (!EnsureField(nullptr)) {
+    WantFrames();
+    return;
+  }
+  field_->Reset(*LitMask());
+  field_->Settle();
+  light_middle_ = field_->Middle();
   light_fade_to_ = LitMask()->empty() ? 0.0f : 1.0f;
   WantFrames();
 }
@@ -3142,126 +3278,205 @@ void Editor::FadeLight() {
 }
 
 void Editor::ClearLight() {
+  LayErased();
+  const bool revealing = reveal_ != Reveal::kNone;
   if (glow_) {
     glow_->Hide();
     glow_->EndReveal();
   }
   field_.reset();
+  reveal_ = Reveal::kNone;
   reveal_start_ = -1.0;
   light_fade_ = 0.0f;
   light_fade_to_ = 0.0f;
   light_work_ = 0.0f;
   light_charge_ = 0.0f;
+  light_exact_ = false;
+  if (revealing) UpdateEraseButton(compositor_.Now());
 }
 
-// Each frame the light is drawn anew by the card. Its layer moves with the picture, and once the view has come to rest
-// it is laid again, sharp, for the view.
+// Each frame the light is drawn anew by the card. Its layer moves with the picture, and is laid again as the view
+// needs, and exactly for it once it has come to rest.
 void Editor::DrawLight(float dt, const TimeBase& now) {
-  if (!glow_ || !field_) return;
+  if (!glow_) return;
+  if (!field_) {
+    // Its device came only after the sweeps began.
+    if (LitMask()->empty() || !EnsureField(nullptr)) return;
+    light_fade_to_ = 1.0f;
+  }
   const auto ease = [dt](float seconds) { return 1.0f - std::exp(-dt / seconds); };
   light_fade_ += (light_fade_to_ - light_fade_) * ease(config::kLightFade);
-  const bool revealing = reveal_start_ >= 0.0;
-  const float revealed = revealing ? static_cast<float>(now.seconds - reveal_start_) : -1.0f;
-  if ((light_fade_to_ <= 0.0f && light_fade_ < 0.01f) || revealed > config::kRevealTime + config::kParticleLife * 2.0f) {
+  const bool giving = reveal_ == Reveal::kRunning || reveal_ == Reveal::kSettling;
+  const float revealed = giving ? static_cast<float>(now.seconds - reveal_start_) : -1.0f;
+  // Given way and its particles gone, nothing moves: the erased picture is laid into the picture itself beneath the
+  // layer's copy of it, which then fades from over it.
+  if (reveal_ == Reveal::kRunning && revealed >= config::kRevealTime + config::kParticleLife * 1.5f + 0.05f) {
+    LayErased();
+    reveal_ = Reveal::kSettling;
+    settle_start_ = compositor_.Now().seconds;
+  }
+  const float settled = reveal_ == Reveal::kSettling ? static_cast<float>(now.seconds - settle_start_) / config::kRevealSettle : 0.0f;
+  if ((light_fade_to_ <= 0.0f && light_fade_ < 0.01f) || settled >= 1.0f) {
     ClearLight();
     return;
   }
-  light_work_ += ((erasing_ || revealing ? 1.0f : 0.0f) - light_work_) * ease(config::kLightWork);
+  light_work_ += ((erasing_ || reveal_ != Reveal::kNone ? 1.0f : 0.0f) - light_work_) * ease(config::kLightWork);
   if (erasing_) {
     // Past the transformer the worker says nothing until it is done, so the light creeps on toward full meanwhile.
     const float goal = erasing_->progress >= 0.9f ? std::max(erasing_->progress, std::min(erasing_->shown + dt * 0.15f, 0.98f)) : erasing_->progress;
     erasing_->shown += (goal - erasing_->shown) * ease(config::kChargeEase);
     light_charge_ = erasing_->shown;
-  } else if (revealing) {
-    light_charge_ += (1.0f - light_charge_) * ease(0.15f);
+  } else if (reveal_ == Reveal::kFinishing) {
+    // Done, it takes on the rest of its progress, easing into full, and holds there a moment before it gives way.
+    const double since = now.seconds - finish_start_;
+    const float x = std::clamp(static_cast<float>(since) / config::kRevealFinish, 0.0f, 1.0f);
+    light_charge_ = finish_from_ + (1.0f - finish_from_) * (1.0f - (1.0f - x) * (1.0f - x) * (1.0f - x));
+    if (since >= config::kRevealFinish + config::kRevealHold) RunReveal();
+  } else if (reveal_ != Reveal::kNone) {
+    light_charge_ = 1.0f;
   } else {
     light_charge_ += (0.0f - light_charge_) * ease(config::kLightWork);
   }
+  // Its motions run on clocks of their own, which only quicken while it erases, so that nothing jumps as they do.
+  light_sheen_ = std::fmod(light_sheen_ + dt / (config::kLightSweep + (config::kLightWorkSweep - config::kLightSweep) * light_work_), 1.0f);
+  light_spin_ = std::fmod(light_spin_ + dt * (0.03f + 0.09f * light_work_), 1.0f);
+  light_drift_ += dt * (1.0f + 1.5f * light_work_);
+
   const bool still = now.seconds >= std::max(view_until_, view_moved_at_) + config::kLightSettle && drag_ != Drag::kPanView &&
                      drag_ != Drag::kPanCrop && drag_ != Drag::kCrop && !crop_gesture_ && touches_.size() < 2;
-  if (light_stale_ && (still || Empty(glow_->placed()))) {
-    float k = 1.0f;
-    const RECT area = LightArea(&k);
-    if (!Empty(area)) glow_->Place(area, k);
-    light_stale_ = false;
+  // Come to rest much closer or farther, a field made for the view takes the place of the one before.
+  if (still && !field_checked_ && !erasing_ && reveal_ == Reveal::kNone && drag_ != Drag::kAiPaint) {
+    field_checked_ = true;
+    if (FieldStale(nullptr)) MakeField();
+    if (!field_) return;
   }
+  PlaceLight(now, still);
   glow_->Upload(*field_);
 
+  const float shown_scale = std::max(s_.ValueAt(now.seconds), 1e-3f);
   LightFrame frame;
   frame.time = static_cast<float>(now.seconds - light_epoch_);
   frame.charge = light_charge_;
   frame.work = light_work_;
-  frame.reveal = revealed;
+  frame.reveal = reveal_ == Reveal::kRunning || reveal_ == Reveal::kSettling ? static_cast<float>(now.seconds - reveal_start_) : -1.0f;
+  frame.shown = 1.0f - std::clamp(settled, 0.0f, 1.0f);
   frame.fade = light_fade_;
-  frame.screen_k = view_.scale;
+  frame.sheen = light_sheen_;
+  frame.spin = light_spin_;
+  frame.drift = light_drift_;
+  frame.screen_k = shown_scale;
   frame.scale = scale_;
-  const float unit = scale_ / view_.scale;
-  const LONG reach = static_cast<LONG>(std::ceil((config::kLightBloomFar * 4.0f + config::kLightGlintCell) * unit));
-  RECT lit = field_->painted();
-  if (revealing) lit = Union(lit, reveal_rect_);
-  frame.lit = RECT{lit.left - reach, lit.top - reach, lit.right + reach, lit.bottom + reach};
+  frame.middle = light_middle_;
+  frame.up = Turn(PointF{0.0f, -1.0f}, 4 - doc_.turns);
+  frame.lit = LitBounds(scale_ / std::min(shown_scale, view_.scale));
   if (!glow_->Draw(frame)) {
     // The card was lost; the light is made again the next time it is wanted.
     Trace("editor: the AI erase's light lost its device");
     inside_plane_->RemoveVisual(glow_->visual());
+    outside_plane_->RemoveVisual(glow_->outside());
     glow_.reset();
     field_.reset();
-    reveal_start_ = -1.0;
+    LayErased();
+    reveal_ = Reveal::kNone;
+    UpdateEraseButton(compositor_.Now());
+    return;
   }
 }
 
-// The picture as it was over the patch breaks up along a bright front running out from the middle, the light going with
-// it in particles that carry the picture's colors into the light's, and the erased picture beneath comes through.
-void Editor::StartReveal(const CanvasSnapshot& before, const ErasePatch& patch, const TimeBase& now) {
-  if (!glow_ || !field_ || !patch.pixels) {
+void Editor::LayErased() {
+  if (!patch_pending_) return;
+  patch_pending_ = false;
+  ApplyPatches(pending_source_);
+}
+
+void Editor::RunReveal() {
+  reveal_ = Reveal::kRunning;
+  reveal_start_ = compositor_.Now().seconds;
+  UpdateEraseButton(compositor_.Now());
+  WantFrames();
+}
+
+// The light takes on the rest of its progress and holds full; then a front opens within what is painted and spreads out
+// with its shape to every edge at once, where the light crumbles into particles of its own colors and the erased
+// picture, drawn in the light's layer, comes through behind it. False when there is no light to show it.
+bool Editor::StartReveal(const ErasePatch& patch, const TimeBase& now) {
+  if (!glow_ || !glow_->Ready() || !field_ || !patch.pixels) {
     FadeLight();
-    return;
+    return false;
   }
   const RECT& rect = patch.rect;
   const int width = rect.right - rect.left;
   const int height = rect.bottom - rect.top;
-  Image old = Image::Allocate(width, height);
-  if (!old) {
-    FadeLight();
-    return;
-  }
   const Image& changed = *patch.pixels;
+  // How far the change reaches past what is painted, and how much of what is painted it covers.
   float reach = 0.0f;
+  float lit = 0.0f;
   const int stride = std::max(1, std::max(width, height) / 256);
-  for (int y = 0; y < height; ++y) {
-    auto* row = reinterpret_cast<uint32_t*>(old.data() + static_cast<ptrdiff_t>(y) * old.stride());
-    before.Row(rect.top - before.origin.y + y, rect.left - before.origin.x, width, row);
+  for (int y = 0; y < height; y += stride) {
     const uint8_t* weights = changed.data() + static_cast<ptrdiff_t>(y) * changed.stride();
-    for (int x = 0; x < width; ++x) {
-      const uint32_t weight = weights[static_cast<ptrdiff_t>(x) * 4 + 3];
-      row[x] = (row[x] & 0x00FFFFFFu) | weight << 24;
-      if (weight > 12 && x % stride == 0 && y % stride == 0) {
-        reach = std::max(reach, field_->At(PointF{static_cast<float>(rect.left + x) + 0.5f, static_cast<float>(rect.top + y) + 0.5f}));
-      }
+    for (int x = 0; x < width; x += stride) {
+      if (weights[static_cast<ptrdiff_t>(x) * 4 + 3] <= 12) continue;
+      const float d = field_->At(PointF{static_cast<float>(rect.left + x) + 0.5f, static_cast<float>(rect.top + y) + 0.5f});
+      reach = std::max(reach, d);
+      if (d <= 0.0f) lit += static_cast<float>(stride * stride);
     }
   }
-  // About one particle to every few pixels on screen that change, each from a pixel that changes much.
-  const float screen_area = static_cast<float>(width) * static_cast<float>(height) * view_.scale * view_.scale;
+  // About one particle to every few pixels on screen of the light, each a grain of it.
+  const float screen_area = lit * view_.scale * view_.scale;
   const size_t count = static_cast<size_t>(std::clamp(screen_area / (config::kParticleSpacing * config::kParticleSpacing * scale_ * scale_), 200.0f,
                                                       static_cast<float>(config::kParticleBudget)));
   const auto unit_random = [] { return static_cast<float>(Random() & 0xFFFFFFu) / 16777216.0f; };
   std::vector<LightParticle> particles;
   particles.reserve(count);
-  for (size_t tries = 0; particles.size() < count && tries < count * 12; ++tries) {
+  for (size_t tries = 0; particles.size() < count && tries < count * 40; ++tries) {
     const int x = static_cast<int>(unit_random() * static_cast<float>(width));
     const int y = static_cast<int>(unit_random() * static_cast<float>(height));
-    if (x >= width || y >= height || changed.data()[static_cast<ptrdiff_t>(y) * changed.stride() + static_cast<ptrdiff_t>(x) * 4 + 3] < 80) continue;
+    if (x >= width || y >= height) continue;
     LightParticle particle{};
     particle.x = static_cast<float>(rect.left + x) + unit_random();
     particle.y = static_cast<float>(rect.top + y) + unit_random();
+    if (field_->At(PointF{particle.x, particle.y}) > 0.0f) continue;
     for (float& seed : particle.seed) seed = unit_random();
     particles.push_back(particle);
   }
-  glow_->BeginReveal(old, rect, field_->Middle(), reach, particles);
-  reveal_start_ = now.seconds;
+  // Where markup lies over the change, the picture shown keeps it, as it will over the erased picture once laid in.
+  Image erased = CopyRect(changed, 0, 0, width, height);
+  if (!erased) {
+    FadeLight();
+    return false;
+  }
+  if (canvas_) {
+    const CanvasSnapshot snapshot = canvas_->Snapshot();
+    const Image& base = *snapshot.base;
+    std::vector<uint32_t> shown(static_cast<size_t>(width));
+    const int left = rect.left - snapshot.origin.x;
+    for (int y = 0; y < height; ++y) {
+      const int row = rect.top - snapshot.origin.y + y;
+      if (row < 0 || row >= base.height() || left < 0 || left + width > base.width()) continue;
+      snapshot.Row(row, left, width, shown.data());
+      const auto* under = reinterpret_cast<const uint32_t*>(base.data() + static_cast<ptrdiff_t>(row) * base.stride()) + left;
+      uint8_t* out = erased.data() + static_cast<ptrdiff_t>(y) * erased.stride();
+      for (int x = 0; x < width; ++x) {
+        const uint32_t a = shown[static_cast<size_t>(x)];
+        const uint32_t b = under[x];
+        for (int channel = 0; channel < 24; channel += 8) {
+          if (std::abs(static_cast<int>((a >> channel) & 0xFF) - static_cast<int>((b >> channel) & 0xFF)) > 3) {
+            out[static_cast<ptrdiff_t>(x) * 4 + 3] = 0;
+            break;
+          }
+        }
+      }
+    }
+  }
+  glow_->BeginReveal(erased, rect, reach, particles);
+  reveal_ = Reveal::kFinishing;
+  finish_start_ = now.seconds;
+  finish_from_ = light_charge_;
+  reveal_start_ = -1.0;
   reveal_rect_ = rect;
   light_fade_to_ = 1.0f;
   WantFrames();
+  return true;
 }
 
 void Editor::ShowRuler(bool show, const TimeBase& now) {
@@ -3907,7 +4122,7 @@ bool Editor::NeedsFrames() const {
   const bool retiring = std::any_of(sharps_.begin(), sharps_.end(), [](const auto& layer) { return layer->gone_at > 0.0; });
   return vanish_frames_ > 0 || covering_frames_ > 0 || live_ != nullptr || crop_gesture_ || refit_at_ > 0.0 || sharpen_at_ > 0.0 || retiring ||
          ruler_angle_ != ruler_goal_ || ruler_pivot_until_ > 0.0 || eraser_grow_ > 1.0f || phase_ == Phase::kDeleting || phase_ == Phase::kLanding ||
-         field_ != nullptr;
+         field_ != nullptr || (glow_ && glow_->Building() && !LitMask()->empty());
 }
 
 void Editor::OnFrame() {

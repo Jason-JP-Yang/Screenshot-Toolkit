@@ -26,11 +26,12 @@ RECT MaskBounds(const AiMask& mask);
 std::vector<float> MaskCoverage(const AiMask& mask, const RECT& rect, float grow, float soft);
 
 // Signed distances to the edge of what is painted, below zero inside, over `area` of the plane at `k` cells to a plane
-// pixel, kept out to `reach` past it and in to `inner` within it until settled; and when each cell was first painted.
-// Lengths are plane pixels, times seconds.
+// pixel, kept out to `reach` past it and in to `inner` within it until settled. Each sweep also leaves when it flared:
+// a time that lies further back the further a cell is from the sweep, fading out over `soft` across its edge, so that a
+// flare settling over `flare` seconds runs smoothly into what was painted before. Lengths are plane pixels.
 class MaskField {
  public:
-  MaskField(const RECT& area, float k, float reach, float inner);
+  MaskField(const RECT& area, float k, float reach, float inner, float soft, float flare);
 
   const RECT& area() const { return area_; }
   float k() const { return k_; }
@@ -54,14 +55,16 @@ class MaskField {
   float At(PointF plane) const;
 
  private:
-  void Capsule(PointF a, PointF b, float radius, RECT& changed, RECT& core);
-  void Depths(const RECT& keep, const RECT& search, float now, bool fresh);
+  void Capsule(PointF a, PointF b, float radius, bool fresh, float now, RECT& changed, RECT& core);
+  void Depths(const RECT& keep, const RECT& search);
   void Outside(const RECT& region);
 
   RECT area_;
   float k_;
   float reach_;
   int inner_cells_;
+  float soft_;
+  float flare_;
   int width_ = 0;
   int height_ = 0;
   std::vector<float> outside_;  // Past the nearest sweep, below zero inside it, which falls short where sweeps overlap.
@@ -71,7 +74,7 @@ class MaskField {
   RECT changes_{};
   float deepest_ = 0.0f;
   std::vector<double> column_, line_in_, line_out_, bounds_;
-  std::vector<int> parabolas_;
+  std::vector<int> parabolas_, nearest_, rows_;
 };
 
 }  // namespace sstk

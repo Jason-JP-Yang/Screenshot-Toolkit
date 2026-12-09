@@ -32,9 +32,9 @@ float SegmentDistance(float px, float py, PointF a, PointF b) {
   return std::hypot(px - (a.x + abx * t), py - (a.y + aby * t));
 }
 
-// Squared distances along a line to its nearest zero, where `f` is 0 or kFar: Felzenszwalb and Huttenlocher's lower
-// envelope of parabolas.
-void Distance1D(const double* f, int n, double* d, int* v, double* z) {
+// Squared distances along a line to its nearest zero, where `f` is 0 or kFar, and which point that is: Felzenszwalb and
+// Huttenlocher's lower envelope of parabolas.
+void Distance1D(const double* f, int n, double* d, int* v, double* z, int* nearest) {
   int k = 0;
   v[0] = 0;
   z[0] = -kFar;
@@ -56,6 +56,7 @@ void Distance1D(const double* f, int n, double* d, int* v, double* z) {
     while (z[k + 1] < q) ++k;
     const double dq = q - v[k];
     d[q] = dq * dq + f[v[k]];
+    nearest[q] = v[k];
   }
 }
 
@@ -99,7 +100,8 @@ std::vector<float> MaskCoverage(const AiMask& mask, const RECT& rect, float grow
   return out;
 }
 
-MaskField::MaskField(const RECT& area, float k, float reach, float inner) : area_(area), k_(k), reach_(std::max(reach, 1.0f)) {
+MaskField::MaskField(const RECT& area, float k, float reach, float inner, float soft, float flare)
+    : area_(area), k_(k), reach_(std::max(reach, 1.0f)), soft_(std::max(soft, 1.0f)), flare_(flare) {
   width_ = std::max(1, static_cast<int>(std::ceil(static_cast<float>(area.right - area.left) * k)));
   height_ = std::max(1, static_cast<int>(std::ceil(static_cast<float>(area.bottom - area.top) * k)));
   inner_cells_ = static_cast<int>(std::ceil(inner * k)) + 2;
@@ -116,23 +118,30 @@ RECT MaskField::painted() const {
 }
 
 // Past a sweep the nearest sweep's distance is exact; inside, the depth comes from the cells outside. `changed` gathers
-// the cells within reach, `core` those the sweep covers.
-void MaskField::Capsule(PointF a, PointF b, float radius, RECT& changed, RECT& core) {
+// the cells within reach, `core` those the sweep covers. A fresh sweep flares at `now` over itself and a little past it.
+void MaskField::Capsule(PointF a, PointF b, float radius, bool fresh, float now, RECT& changed, RECT& core) {
   const RECT cells{0, 0, width_, height_};
   const auto to_cells = [&](const RECT& plane) {
     return RECT{static_cast<LONG>(std::floor(static_cast<float>(plane.left - area_.left) * k_)), static_cast<LONG>(std::floor(static_cast<float>(plane.top - area_.top) * k_)),
                 static_cast<LONG>(std::ceil(static_cast<float>(plane.right - area_.left) * k_)), static_cast<LONG>(std::ceil(static_cast<float>(plane.bottom - area_.top) * k_))};
   };
-  const RECT box = Intersect(to_cells(Around(a, b, radius + reach_)), cells);
+  const RECT box = Intersect(to_cells(Around(a, b, radius + std::max(reach_, soft_))), cells);
   if (Empty(box)) return;
   const float inverse = 1.0f / k_;
+  const float half = soft_ * 0.5f;
   for (LONG y = box.top; y < box.bottom; ++y) {
-    float* row = outside_.data() + static_cast<size_t>(y) * width_;
+    const size_t line = static_cast<size_t>(y) * width_;
+    float* row = outside_.data() + line;
+    float* born = births_.data() + line;
     const float py = static_cast<float>(area_.top) + (static_cast<float>(y) + 0.5f) * inverse;
     for (LONG x = box.left; x < box.right; ++x) {
       const float px = static_cast<float>(area_.left) + (static_cast<float>(x) + 0.5f) * inverse;
       const float d = SegmentDistance(px, py, a, b) - radius;
       if (d < row[x]) row[x] = d;
+      if (fresh && d < half) {
+        const float weight = std::clamp(0.5f - d / soft_, 0.0f, 1.0f);
+        if (weight > 0.01f) born[x] = std::max(born[x], now + flare_ * std::log(weight));
+      }
     }
   }
   changed = Union(changed, box);
@@ -153,40 +162,57 @@ void MaskField::Outside(const RECT& region) {
   changes_ = Union(changes_, region);
 }
 
-// The depth of every cell in `keep`, measured exactly to the nearest cell outside within `search`.
-void MaskField::Depths(const RECT& keep, const RECT& search, float now, bool fresh) {
+// The depth of every cell in `keep`. Near the edge it is the sweeps' own distance, which is exact there and gives the edge
+// exactly where it is. Deeper in, where two sweeps cross and their own distances fall short, it comes from the nearest
+// cell outside within `search`: as far as that cell, less that cell's own exact distance to the edge.
+void MaskField::Depths(const RECT& keep, const RECT& search) {
   const int ew = search.right - search.left;
   const int eh = search.bottom - search.top;
   if (ew <= 0 || eh <= 0) return;
   const int longest = std::max(ew, eh);
   column_.resize(static_cast<size_t>(ew) * eh);
+  rows_.resize(static_cast<size_t>(ew) * eh);
   line_in_.resize(static_cast<size_t>(longest));
   line_out_.resize(static_cast<size_t>(longest));
   parabolas_.resize(static_cast<size_t>(longest));
+  nearest_.resize(static_cast<size_t>(longest));
   bounds_.resize(static_cast<size_t>(longest) + 1);
   for (int x = 0; x < ew; ++x) {
     for (int y = 0; y < eh; ++y) {
       line_in_[static_cast<size_t>(y)] = outside_[static_cast<size_t>(search.top + y) * width_ + search.left + x] > 0.0f ? 0.0 : kFar;
     }
-    Distance1D(line_in_.data(), eh, line_out_.data(), parabolas_.data(), bounds_.data());
-    for (int y = 0; y < eh; ++y) column_[static_cast<size_t>(y) * ew + x] = line_out_[static_cast<size_t>(y)];
+    Distance1D(line_in_.data(), eh, line_out_.data(), parabolas_.data(), bounds_.data(), nearest_.data());
+    for (int y = 0; y < eh; ++y) {
+      column_[static_cast<size_t>(y) * ew + x] = line_out_[static_cast<size_t>(y)];
+      rows_[static_cast<size_t>(y) * ew + x] = nearest_[static_cast<size_t>(y)];
+    }
   }
   const float inverse = 1.0f / k_;
+  // Where nothing outside is within the search, the cell lies deeper than anything that shows.
+  const float unseen = static_cast<float>(longest) * 0.5f * inverse;
   for (LONG y = keep.top; y < keep.bottom; ++y) {
-    std::copy_n(column_.data() + static_cast<size_t>(y - search.top) * ew, ew, line_in_.data());
-    Distance1D(line_in_.data(), ew, line_out_.data(), parabolas_.data(), bounds_.data());
+    const int ly = y - search.top;
+    std::copy_n(column_.data() + static_cast<size_t>(ly) * ew, ew, line_in_.data());
+    Distance1D(line_in_.data(), ew, line_out_.data(), parabolas_.data(), bounds_.data(), nearest_.data());
     for (LONG x = keep.left; x < keep.right; ++x) {
       const size_t at = static_cast<size_t>(y) * width_ + x;
       const float out = outside_[at];
       float value = out;
       if (out <= 0.0f) {
-        // The cells' own distance falls short where two sweeps overlap, which the depth measured to the cells outside
-        // makes up for.
-        const double cells = std::sqrt(line_out_[static_cast<size_t>(x - search.left)]);
-        value = -std::max(-out, static_cast<float>(std::min(cells, 1e6) - 1.0) * inverse);
+        const int lx = x - search.left;
+        float depth = unseen;
+        if (line_out_[static_cast<size_t>(lx)] < kFar * 0.5) {
+          const int sx = nearest_[static_cast<size_t>(lx)];
+          const int sy = rows_[static_cast<size_t>(ly) * ew + sx];
+          const float dx = static_cast<float>(lx - sx);
+          const float dy = static_cast<float>(ly - sy);
+          depth = std::sqrt(dx * dx + dy * dy) * inverse - outside_[static_cast<size_t>(search.top + sy) * width_ + search.left + sx];
+        }
+        const float own = -out;
+        const float blend = std::clamp((own * k_ - 1.5f) / 1.5f, 0.0f, 1.0f);
+        value = -(own + (std::max(own, depth) - own) * blend * blend * (3.0f - 2.0f * blend));
         deepest_ = std::max(deepest_, -value);
       }
-      if (fresh && signed_[at] > 0.0f && value <= 0.0f) births_[at] = now;
       signed_[at] = value;
     }
   }
@@ -199,19 +225,19 @@ void MaskField::Add(const AiStroke& stroke, size_t first, float now) {
   const size_t segments = count > 1 ? count - 1 : 1;
   RECT changed{};
   RECT core{};
-  for (size_t s = first; s < segments; ++s) Capsule(stroke.points[s], stroke.points[std::min(s + 1, count - 1)], stroke.radius, changed, core);
+  for (size_t s = first; s < segments; ++s) Capsule(stroke.points[s], stroke.points[std::min(s + 1, count - 1)], stroke.radius, true, now, changed, core);
   if (Empty(changed)) return;
   // Only near what the sweep covers do depths change; farther out, only the distances past it.
   Outside(changed);
   const RECT cells{0, 0, width_, height_};
-  if (!Empty(core)) Depths(Intersect(Inflate(core, inner_cells_), cells), Intersect(Inflate(core, inner_cells_ * 2), cells), now, true);
+  if (!Empty(core)) Depths(Intersect(Inflate(core, inner_cells_), cells), Intersect(Inflate(core, inner_cells_ * 2), cells));
 }
 
 void MaskField::Settle() {
   if (Empty(box_)) return;
   const RECT whole = Intersect(Inflate(box_, 2), RECT{0, 0, width_, height_});
   deepest_ = 0.0f;
-  Depths(whole, whole, 0.0f, false);
+  Depths(whole, whole);
 }
 
 void MaskField::Reset(const AiMask& mask) {
@@ -227,13 +253,13 @@ void MaskField::Reset(const AiMask& mask) {
     const size_t count = stroke->points.size();
     if (count == 0) continue;
     const size_t segments = count > 1 ? count - 1 : 1;
-    for (size_t s = 0; s < segments; ++s) Capsule(stroke->points[s], stroke->points[std::min(s + 1, count - 1)], stroke->radius, changed, core);
+    for (size_t s = 0; s < segments; ++s) Capsule(stroke->points[s], stroke->points[std::min(s + 1, count - 1)], stroke->radius, false, 0.0f, changed, core);
   }
   // Every cell a sweep's distances reach is written again, inside or past it.
   if (!Empty(changed)) {
     const RECT cells{0, 0, width_, height_};
     const RECT whole = Intersect(Inflate(changed, 2), cells);
-    Depths(whole, whole, 0.0f, false);
+    Depths(whole, whole);
   }
 }
 
