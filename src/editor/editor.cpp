@@ -186,6 +186,9 @@ Editor::Editor(EditorHost& host, Compositor& compositor, Store& store, EditorJob
     return;
   }
   cursor_ = LoadCursorW(nullptr, IDC_ARROW);
+  // The panel opens with the tools as last left, but on the pen rather than the AI eraser.
+  ToolBox& tools = Tools();
+  if (tools.tool == Tool::kAiEraser) tools.tool = tools.last_ink = Tool::kPen;
   BuildVisuals();
 }
 
@@ -691,7 +694,6 @@ void Editor::Open(EditorRequest request) {
   }
   SetTurns(doc_.turns);
   BuildShields();
-  if (Tools().tool == Tool::kAiEraser) PrepareLight();
   capsule_->CenterOn(static_cast<float>(size_.cx) * 0.5f, std::round(chrome_->middle() - capsule_->height() * 0.5f), now);
 
   if (request.choose) {
