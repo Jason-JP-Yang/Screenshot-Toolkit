@@ -763,7 +763,7 @@ class Sprite {
     this.root.appendChild(this.clip);
     this.badgeEl = el('div', 'badge', stage.spriteLayer);
     this.badgeEl.innerHTML = `<svg width="34" height="34" viewBox="-17 -17 34 34" style="overflow:visible">
-      <circle cx="0" cy="1.4" r="11" fill="rgba(0,0,0,.18)" filter="blur(1.6px)"/><circle r="11" fill="#fff"/><circle r="9.5" fill="#0a84ff"/>
+      <circle cx="0" cy="1.4" r="11" fill="rgba(0,0,0,.18)" filter="blur(1.6px)"/><circle r="11" fill="#fff"/><circle r="9.5" fill="#2342ff"/>
       <path d="M-5.06 0H5.06M0 -5.06V5.06" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>`;
   }
 
