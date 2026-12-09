@@ -237,5 +237,116 @@ inline constexpr wchar_t kSetupRunning[] = L"Running";
 inline constexpr wchar_t kSetupStopped[] = L"Not running";
 inline constexpr wchar_t kSetupRestarting[] = L"Restarting";
 inline constexpr wchar_t kSetupQuitting[] = L"Quitting";
+inline constexpr wchar_t kSetupSettings[] = L"Settings";
+
+// The window draws its own frame: a band along the top that carries it, and the close button in its corner. Windows 11
+// rounds its corners, which the move into Settings draws itself while it runs.
+inline constexpr float kCaptionHeight = 32.0f;
+inline constexpr float kCloseWidth = 46.0f;
+inline constexpr float kCloseHeight = 32.0f;
+inline constexpr float kCloseGlyph = 10.0f;
+inline constexpr float kCloseStroke = 1.0f;
+inline constexpr float kWindowRadius = 8.0f;
+
+// Settings, which the About window opens into, centered on its screen: a share of the work area, no wider than the
+// aspect allows, and no smaller than the least size unless the screen is.
+inline constexpr float kSettingsWidthShare = 0.66f;
+inline constexpr float kSettingsHeightShare = 0.74f;
+inline constexpr float kSettingsMaxAspect = 1.7f;
+inline constexpr float kSettingsMinWidth = 860.0f;
+inline constexpr float kSettingsMinHeight = 600.0f;
+inline constexpr float kSettingsMaxShare = 0.94f;
+// The heading in its top-left corner: the icon, and beside it the title over the version. The band it sits in carries
+// the window.
+inline constexpr float kHeaderLeft = 28.0f;
+inline constexpr float kHeaderTop = 26.0f;
+inline constexpr float kHeaderLogo = 40.0f;
+inline constexpr float kHeaderGap = 14.0f;
+inline constexpr float kHeaderTitleSize = 21.0f;
+inline constexpr float kHeaderTitleBaseline = 18.0f;  // From the icon's top, as is the next.
+inline constexpr float kHeaderLineSize = 12.0f;
+inline constexpr float kHeaderLineBaseline = 36.0f;
+inline constexpr float kHeaderBand = 92.0f;
+// The sections down the left side.
+inline constexpr float kSectionsLeft = 16.0f;
+inline constexpr float kSectionsTop = 104.0f;
+inline constexpr float kSectionsWidth = 224.0f;
+inline constexpr float kSectionHeight = 40.0f;
+inline constexpr float kSectionGap = 4.0f;
+inline constexpr float kSectionIcon = 18.0f;
+inline constexpr float kSectionIconLeft = 14.0f;
+inline constexpr float kSectionTextGap = 12.0f;
+inline constexpr float kSectionFontSize = 14.0f;
+inline constexpr float kSectionRadius = 8.0f;
+// The page of the chosen section: its title, and its rows on a rounded card.
+inline constexpr float kPageGap = 28.0f;       // From the sections to the page.
+inline constexpr float kPageRight = 36.0f;
+inline constexpr float kPageMaxWidth = 820.0f;
+inline constexpr float kPageTitleSize = 28.0f;
+inline constexpr float kPageTitleBaseline = 66.0f;
+inline constexpr float kPageTop = 104.0f;
+inline constexpr float kGroupRadius = 12.0f;
+inline constexpr float kGroupGap = 20.0f;
+inline constexpr float kRowHeight = 60.0f;
+inline constexpr float kRowInset = 20.0f;
+inline constexpr float kRowFontSize = 14.0f;
+inline constexpr float kControlFontSize = 13.0f;
+inline constexpr float kSwitchWidth = 44.0f;
+inline constexpr float kSwitchHeight = 24.0f;
+inline constexpr float kSwitchKnob = 18.0f;
+inline constexpr float kSwitchStretch = 5.0f;  // The knob widens this much while pressed.
+inline constexpr float kChoiceHeight = 32.0f;
+inline constexpr float kChoicePadding = 3.0f;
+inline constexpr float kChoiceInset = 16.0f;   // From a choice's label to its edges.
+inline constexpr float kSliderWidth = 220.0f;
+inline constexpr float kSliderTrack = 4.0f;
+inline constexpr float kSliderThumb = 18.0f;
+inline constexpr float kSliderValueWidth = 64.0f;
+inline constexpr float kSliderValueGap = 14.0f;
+inline constexpr float kPillHeight = 32.0f;
+inline constexpr float kPillInset = 16.0f;
+inline constexpr float kPillGap = 8.0f;
+inline constexpr float kPathGap = 16.0f;       // From a path to the buttons beside it.
+inline constexpr float kUpdateButtonWidth = 196.0f;
+inline constexpr float kUpdateButtonHeight = 36.0f;
+inline constexpr float kStatusButtonWidth = 150.0f;
+// The time a thumbnail stays, as the slider offers it, in seconds.
+inline constexpr double kDwellSliderMin = 1.0;
+inline constexpr double kDwellSliderMax = 10.0;
+inline constexpr double kDwellSliderStep = 0.5;
+inline constexpr wchar_t kSettingsCaption[] = L"Screenshot Toolkit Settings";
+inline constexpr wchar_t kSectionGeneral[] = L"General";
+inline constexpr wchar_t kSectionCapture[] = L"Capture";
+inline constexpr wchar_t kSectionThumbnails[] = L"Thumbnails";
+inline constexpr wchar_t kSectionFiles[] = L"Files";
+inline constexpr wchar_t kSectionEraser[] = L"AI Eraser";
+inline constexpr wchar_t kSectionUpdates[] = L"Updates";
+inline constexpr wchar_t kRowAppearance[] = L"Appearance";
+inline constexpr wchar_t kRowReset[] = L"Reset all settings";
+inline constexpr wchar_t kRowCaptureKey[] = L"PrintScreen takes a screenshot";
+inline constexpr wchar_t kRowEditorKey[] = L"Win+Shift+S opens the editor";
+inline constexpr wchar_t kRowFlash[] = L"Flash the screen";
+inline constexpr wchar_t kRowDwell[] = L"Time on screen";
+inline constexpr wchar_t kRowShowInShots[] = L"Show thumbnails in screenshots";
+inline constexpr wchar_t kRowGallery[] = L"Save to";
+inline constexpr wchar_t kRowClipboard[] = L"Copy to the clipboard";
+inline constexpr wchar_t kRowBin[] = L"Rubbish bin";
+inline constexpr wchar_t kRowEraseOn[] = L"Run on";
+inline constexpr wchar_t kRowEraseModel[] = L"Model";
+inline constexpr wchar_t kRowAutoUpdate[] = L"Install updates automatically";
+inline constexpr wchar_t kChoiceSystem[] = L"System";
+inline constexpr wchar_t kChoiceLight[] = L"Light";
+inline constexpr wchar_t kChoiceDark[] = L"Dark";
+inline constexpr wchar_t kChoiceRecycle[] = L"Recycle Bin";
+inline constexpr wchar_t kChoiceDelete[] = L"Delete for good";
+inline constexpr wchar_t kChoiceCard[] = L"Graphics card";
+inline constexpr wchar_t kChoiceProcessor[] = L"Processor";
+inline constexpr wchar_t kPillOpen[] = L"Open";
+inline constexpr wchar_t kPillChange[] = L"Change";
+inline constexpr wchar_t kPillDefault[] = L"Default";
+inline constexpr wchar_t kPillReset[] = L"Reset";
+inline constexpr wchar_t kPillConfirm[] = L"Confirm";
+inline constexpr wchar_t kPickFolder[] = L"Save screenshots to";
+inline constexpr wchar_t kPickModel[] = L"AI eraser model";
 
 }  // namespace sstk::config

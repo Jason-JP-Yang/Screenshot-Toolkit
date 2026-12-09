@@ -127,6 +127,7 @@ class Deck {
   void CheckScrollApps();
   void EndOutcome(const TimeBase& now);
   void ExcludeWhileScrolling(bool exclude);
+  void ApplyCaptureVisibility();
   int LongMaxRows() const;
   bool Holds(const Card* card) const;
   Card* Find(const std::shared_ptr<Shot>& shot) const;
@@ -187,6 +188,7 @@ class Deck {
   // The shot a scrolling screenshot is recording, finishing, or showing the outcome of. Its card may have left the deck
   // meanwhile, lifted, swiped away, or opened, and the screenshot is kept all the same.
   std::shared_ptr<Shot> scroll_shot_;
+  bool scroll_excluded_ = false;
   double outcome_until_ = 0.0;
   std::shared_ptr<Shot> open_when_ready_;  // Pressed while its scrolling screenshot was being made.
 
@@ -306,7 +308,9 @@ Deck::~Deck() {
 }
 
 void Deck::Flash() {
-  flash_alpha_.Pulse(compositor_.device(), compositor_.Now(), config::kFlashPeak, config::kFlashRise, config::kFlashFall);
+  if (CurrentSettings().capture_flash) {
+    flash_alpha_.Pulse(compositor_.device(), compositor_.Now(), config::kFlashPeak, config::kFlashRise, config::kFlashFall);
+  }
   compositor_.Commit();
 
   // Shown after the commit so that the first composed frame already contains the flash.
@@ -847,8 +851,12 @@ Card* Deck::Find(const std::shared_ptr<Shot>& shot) const {
 
 // Screenshots may be set to show the overlay, but a scrolling screenshot must never stitch in its own thumbnail.
 void Deck::ExcludeWhileScrolling(bool exclude) {
-  if (!OverlayVisibleToCapture()) return;
-  const DWORD affinity = exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+  scroll_excluded_ = exclude;
+  ApplyCaptureVisibility();
+}
+
+void Deck::ApplyCaptureVisibility() {
+  const DWORD affinity = scroll_excluded_ || !OverlayVisibleToCapture() ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
   SetWindowDisplayAffinity(window_, affinity);
   SetWindowDisplayAffinity(sink_, affinity);
 }
@@ -1986,6 +1994,10 @@ void Overlay::OnDisplayChange() {
     ticking_ = false;
   }
   active_ = false;
+}
+
+void Overlay::OnSettingsChanged() {
+  for (auto& deck : decks_) deck->ApplyCaptureVisibility();
 }
 
 bool Overlay::IsIdle() const { return !active_; }

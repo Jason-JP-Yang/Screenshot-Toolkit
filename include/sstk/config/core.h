@@ -1,10 +1,23 @@
-// Default build settings: what the program does and when. The dwell time, what a shot contains, how deletion
-// works, and the gallery folder can also be changed without a rebuild, in settings.ini (see base/settings.h).
+// Default build settings: what the program does and when. The keys, the flash, the clipboard, the dwell time, what a
+// shot contains, how deletion works, the gallery folder, and updates can also be changed without a rebuild, in the
+// Settings window or settings.ini (see base/settings.h).
 #pragma once
 
 #include <cstdint>
 
 namespace sstk::config {
+
+// Whether PrintScreen takes a screenshot, and whether Win+Shift+S opens one in the editing panel. Either one turned
+// off is left to Windows.
+inline constexpr bool kCaptureKey = true;
+inline constexpr bool kEditorKey = true;
+
+// Whether the screen flashes as a screenshot is taken, and whether each screenshot goes on the clipboard too.
+inline constexpr bool kCaptureFlash = true;
+inline constexpr bool kCopyToClipboard = true;
+
+// Whether the AI eraser runs on the processor even where there is a graphics card.
+inline constexpr bool kEraseOnProcessor = false;
 
 // Whether screenshots show Screenshot Toolkit's own thumbnails and selector.
 //   false: consecutive shots contain only what is really on the desktop.

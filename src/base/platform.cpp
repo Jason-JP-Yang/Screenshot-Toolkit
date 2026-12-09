@@ -38,8 +38,8 @@ double NowSeconds() {
 }
 
 bool OverlayVisibleToCapture() {
-  static const bool visible = CurrentSettings().capture_includes_thumbnails || EnvironmentFlag(L"SSTK_DEBUG_VISIBLE");
-  return visible;
+  static const bool forced = EnvironmentFlag(L"SSTK_DEBUG_VISIBLE");
+  return forced || CurrentSettings().capture_includes_thumbnails;
 }
 
 bool Tracing() {

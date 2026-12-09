@@ -81,6 +81,7 @@ add_executable(ScreenshotToolkit WIN32
   src/scroll/tracker.cpp
   src/service/service.cpp
   src/setup/installer.cpp
+  src/setup/settingspanel.cpp
   src/setup/window.cpp
   src/storage/store.cpp
   src/update/apply.cpp

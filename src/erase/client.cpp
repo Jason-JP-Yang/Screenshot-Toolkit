@@ -64,15 +64,14 @@ void LowerCardPriority(HANDLE process) {
 
 bool EraseAvailable() {
 #ifdef SSTK_AI_ERASER
-  static const bool available = Exists(EraseRuntimeDirectory() + L"\\ggml.dll") && Exists(EraseModelPath());
-  return available;
+  return Exists(EraseRuntimeDirectory() + L"\\ggml.dll") && Exists(EraseModelPath());
 #else
   return false;
 #endif
 }
 
 std::wstring EraseModelPath() {
-  const std::wstring& chosen = CurrentSettings().erase_model;
+  const std::wstring chosen = CurrentSettings().erase_model;
   return chosen.empty() ? ProgramDirectory() + L"\\models\\" + kEraseModelFile : chosen;
 }
 
@@ -127,10 +126,12 @@ bool EraseWorker::Start() {
     std::lock_guard lock(mutex_);
     stopped_ = false;
   }
-  if (Launch(false)) return true;
-  Close();
-  if (stopped()) return false;
-  Trace("erase: the worker did not start on the graphics card, trying the processor");
+  if (!CurrentSettings().erase_on_processor) {
+    if (Launch(false)) return true;
+    Close();
+    if (stopped()) return false;
+    Trace("erase: the worker did not start on the graphics card, trying the processor");
+  }
   if (Launch(true)) return true;
   Close();
   return false;

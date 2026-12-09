@@ -36,6 +36,8 @@ class Overlay : public EditorHost {
   void OnCaptured(std::unique_ptr<CaptureResult> capture);
   void OnTick();
   void OnDisplayChange();
+  // The settings were read again: whether screenshots show the thumbnails may have changed.
+  void OnSettingsChanged();
 
   void OnDragFrame();
   void OnDragFeedback(uint64_t id, bool accepts);

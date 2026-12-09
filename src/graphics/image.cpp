@@ -639,27 +639,53 @@ TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color) {
                     TextStyle{config::kLabelFaces, ARRAYSIZE(config::kLabelFaces), FW_NORMAL, false, config::kLabelWeight});
 }
 
+namespace {
+
+// Drawn large and reduced, which gives even, unhinted edges at any display scale.
+constexpr int kOversample = 6;
+
+// Selects the first of the style's faces that is installed, at the oversampled size. Null when none is.
+HFONT SelectFace(HDC dc, int font_pixels, const TextStyle& style, HGDIOBJ* previous_font) {
+  for (int i = 0; i < style.face_count; ++i) {
+    const wchar_t* face = style.faces[i];
+    HFONT font = CreateFontW(-font_pixels * kOversample, 0, 0, 0, style.weight, style.italic, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+    *previous_font = SelectObject(dc, font);
+    wchar_t chosen[LF_FACESIZE];
+    GetTextFaceW(dc, LF_FACESIZE, chosen);
+    if (lstrcmpiW(chosen, face) == 0) return font;
+    SelectObject(dc, *previous_font);
+    DeleteObject(font);
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style) {
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (dc == nullptr) return 0.0f;
+  HGDIOBJ previous_font = nullptr;
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
+  float advance = 0.0f;
+  if (font != nullptr) {
+    SIZE extent{};
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &extent);
+    advance = static_cast<float>(extent.cx) / kOversample;
+    SelectObject(dc, previous_font);
+    DeleteObject(font);
+  }
+  DeleteDC(dc);
+  return advance;
+}
+
 TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color, const TextStyle& style) {
-  // Drawn large and reduced, which gives even, unhinted edges at any display scale.
-  constexpr int kOversample = 6;
   TextLine line;
   Image& label = line.image;
   HDC dc = CreateCompatibleDC(nullptr);
   if (dc == nullptr) return line;
-  HFONT font = nullptr;
   HGDIOBJ previous_font = nullptr;
-  for (int i = 0; i < style.face_count; ++i) {
-    const wchar_t* face = style.faces[i];
-    font = CreateFontW(-font_pixels * kOversample, 0, 0, 0, style.weight, style.italic, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
-    previous_font = SelectObject(dc, font);
-    wchar_t chosen[LF_FACESIZE];
-    GetTextFaceW(dc, LF_FACESIZE, chosen);
-    if (lstrcmpiW(chosen, face) == 0) break;
-    SelectObject(dc, previous_font);
-    DeleteObject(font);
-    font = nullptr;
-  }
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
   if (font == nullptr) {
     DeleteDC(dc);
     return line;
@@ -798,6 +824,96 @@ Image RenderLogo(int size) {
 Image RenderRoundedOutline(int width, int height, float radius, float stroke, uint32_t color) {
   return RenderShape(width, height, color, [&](float px, float py) {
     return Outline(px, py, width * 0.5f, height * 0.5f, width * 0.5f, height * 0.5f, radius, stroke);
+  });
+}
+
+Image RenderCloseGlyph(int size, float stroke, uint32_t color) {
+  const float end = static_cast<float>(size) - stroke * 0.5f;
+  const float start = stroke * 0.5f;
+  return RenderShape(size, size, color, [&](float px, float py) {
+    const float d = std::min(SegmentDistance(px, py, start, start, end, end), SegmentDistance(px, py, end, start, start, end));
+    return Coverage(d - stroke * 0.5f);
+  });
+}
+
+namespace {
+
+// Distance to the edge of a four-pointed star with concave sides, whose points lie `reach` from its middle.
+float SparkleDistance(float x, float y, float cx, float cy, float reach) {
+  const float dx = std::fabs(x - cx);
+  const float dy = std::fabs(y - cy);
+  const float side = reach - std::hypot(dx - reach, dy - reach);
+  return std::fabs(std::max({side, dx - reach, dy - reach}));
+}
+
+// Distance to an arc of a circle from `from` to `to` radians, clockwise on screen.
+float ArcDistance(float x, float y, float cx, float cy, float radius, float from, float to) {
+  constexpr float kTurn = 6.28318531f;
+  float angle = std::atan2(y - cy, x - cx);
+  while (angle < from) angle += kTurn;
+  while (angle >= from + kTurn) angle -= kTurn;
+  if (angle <= to) return std::fabs(std::hypot(x - cx, y - cy) - radius);
+  return std::min(std::hypot(x - (cx + radius * std::cos(from)), y - (cy + radius * std::sin(from))),
+                  std::hypot(x - (cx + radius * std::cos(to)), y - (cy + radius * std::sin(to))));
+}
+
+}  // namespace
+
+Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
+  const float scale = size / 24.0f;
+  const float half = 0.85f;  // Half a stroke, in grid units.
+  return RenderIcon(size, scale, color, [&](float x, float y) {
+    auto line = [&](float d) { return Coverage((d - half) * scale); };
+    switch (icon) {
+      case SettingsIcon::kGeneral: {
+        const float rails = std::min({SegmentDistance(x, y, 3.5f, 8.0f, 12.0f, 8.0f), SegmentDistance(x, y, 18.0f, 8.0f, 20.5f, 8.0f),
+                                      SegmentDistance(x, y, 3.5f, 16.0f, 6.0f, 16.0f), SegmentDistance(x, y, 12.0f, 16.0f, 20.5f, 16.0f)});
+        const float knobs = std::min(std::fabs(std::hypot(x - 15.0f, y - 8.0f) - 2.75f), std::fabs(std::hypot(x - 9.0f, y - 16.0f) - 2.75f));
+        return line(std::min(rails, knobs));
+      }
+      case SettingsIcon::kCapture: {
+        const float brackets = std::min({BracketDistance(x, y, 3.5f, 2.5f, 8.5f), BracketDistance(24.0f - x, y, 3.5f, 2.5f, 8.5f),
+                                         BracketDistance(x, 24.0f - y, 3.5f, 2.5f, 8.5f), BracketDistance(24.0f - x, 24.0f - y, 3.5f, 2.5f, 8.5f)});
+        return std::max(line(brackets), Coverage((std::hypot(x - 12.0f, y - 12.0f) - 2.0f) * scale));
+      }
+      case SettingsIcon::kThumbnails: {
+        const float front = RoundedBoxDistance(x, y, 13.75f, 14.5f, 6.75f, 5.0f, 2.0f);
+        const float back = RoundedBoxDistance(x, y, 10.25f, 10.0f, 6.75f, 5.0f, 2.0f);
+        const float clear = std::clamp((front - 1.9f) * scale + 0.5f, 0.0f, 1.0f);
+        return std::max(line(std::fabs(front)), line(std::fabs(back)) * clear);
+      }
+      case SettingsIcon::kSaving: {
+        const float body = std::fabs(RoundedBoxDistance(x, y, 12.0f, 13.75f, 8.5f, 5.75f, 2.0f));
+        const float tab = std::fabs(RoundedBoxDistance(x, y, 7.5f, 7.25f, 4.0f, 2.25f, 1.75f));
+        const float above = std::clamp((8.0f - y) * scale + 0.5f, 0.0f, 1.0f);
+        return std::max(line(body), line(tab) * above);
+      }
+      case SettingsIcon::kEraser:
+        return line(std::min(SparkleDistance(x, y, 10.5f, 13.5f, 7.5f), SparkleDistance(x, y, 18.0f, 5.5f, 3.25f)));
+      case SettingsIcon::kUpdates: {
+        constexpr float kDegrees = 3.14159265f / 180.0f;
+        const float from = -35.0f * kDegrees;
+        const float to = 235.0f * kDegrees;
+        const float radius = 7.75f;
+        const float tip_x = 12.0f + radius * std::cos(to);
+        const float tip_y = 12.0f + radius * std::sin(to);
+        // The head points on round the circle, its arms reaching back from the tip on either side of the arc.
+        const float along_x = -std::sin(to);
+        const float along_y = std::cos(to);
+        const float arm = 3.75f;
+        const float spread = 0.80f;
+        auto arm_end = [&](float side, float* ax, float* ay) {
+          *ax = tip_x - arm * (along_x * std::cos(spread) - side * along_y * std::sin(spread));
+          *ay = tip_y - arm * (along_y * std::cos(spread) + side * along_x * std::sin(spread));
+        };
+        float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+        arm_end(1.0f, &ax, &ay);
+        arm_end(-1.0f, &bx, &by);
+        const float head = std::min(SegmentDistance(x, y, tip_x, tip_y, ax, ay), SegmentDistance(x, y, tip_x, tip_y, bx, by));
+        return line(std::min(ArcDistance(x, y, 12.0f, 12.0f, radius, from, to), head));
+      }
+    }
+    return 0.0f;
   });
 }
 

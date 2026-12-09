@@ -22,6 +22,10 @@ void SetHookMode(HookMode mode);
 // The editing panel is still answering. Should it stop, keys go back to the system after a moment.
 void EditorHeartbeat();
 
+// Which capture chords are taken, from the settings: the one that takes a screenshot and the one that opens it in the
+// editing panel. A chord not taken keeps its Windows meaning.
+void SetCaptureChords(bool capture, bool editor);
+
 // While watching, which hooks the mouse too, every key and button pressed and every wheel turned is reported with
 // kMsgKeyInput or kMsgPointerInput, but for the chords taken here and keys that only modify others.
 void SetInputWatch(bool watch);

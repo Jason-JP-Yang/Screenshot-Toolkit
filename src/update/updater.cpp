@@ -154,6 +154,11 @@ void Updater::CheckSoon(ULONGLONG now) {
   soon_ = now + kStartupDelayMs;
 }
 
+void Updater::Reschedule(ULONGLONG now) {
+  if (!ReadSettings().auto_update) soon_ = 0;
+  Schedule(now);
+}
+
 void Updater::Tick(ULONGLONG now) {
   if (cleanup_ != 0 && now >= cleanup_) {
     if (DeleteTree(UpdateDirectory()) || ++cleanup_tries_ >= kCleanupTries) {

@@ -36,6 +36,7 @@ class Updater {
 
   void Check(bool manual);
   void CheckSoon(ULONGLONG now);  // After the application starts.
+  void Reschedule(ULONGLONG now);  // AutoUpdate was changed.
   void Tick(ULONGLONG now);
   void Finish(ULONGLONG now);
 

@@ -161,6 +161,16 @@ TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color);
 TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color, const TextStyle& style);
 inline Image RenderLabel(const wchar_t* text, int font_pixels, uint32_t color) { return RenderText(text, font_pixels, color).image; }
 
+// How far the pen moves over the text, as RenderText would set it, without drawing it.
+float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style);
+
+// A window's close cross, `size` pixels square with strokes `stroke` wide. Color is 0xRRGGBB.
+Image RenderCloseGlyph(int size, float stroke, uint32_t color);
+
+// The Settings window's sections, as line icons on a 24-unit grid. Color is 0xRRGGBB.
+enum class SettingsIcon { kGeneral, kCapture, kThumbnails, kSaving, kEraser, kUpdates };
+Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color);
+
 // The program's icon: three viewfinder brackets on a graphite tile, the fourth corner a screenshot. Each size is
 // fitted to whole pixels on its own.
 Image RenderLogo(int size);

@@ -470,6 +470,8 @@ int Uninstall(HWND window) {
   RemoveLegacyTasks();
   step(2);
   DeleteTree(DataDirectory());
+  // The choices made in Settings by whoever uninstalls; anyone else's stay in their own profile.
+  if (const std::wstring own = UserSettingsPath(); !own.empty()) DeleteTree(own.substr(0, own.find_last_of(L'\\')));
   RemoveTraceFiles();
   const std::wstring directory = InstallDirectory();
   if (!directory.empty() && !DeleteTree(directory)) RemoveFolderAfterExit(directory);

@@ -115,6 +115,47 @@ inline constexpr SetupPalette kSetupLight{
     0xE0DFDB, kCobalt, 0x6B6C70,
 };
 
+// Settings, in each theme. Its rows sit on cards of the surface color, parted by hairlines. A control that is on, and
+// the chosen choice, take the page's ink as the selector's chosen option does; cobalt stays on Check for Updates.
+struct SettingsPalette {
+  uint32_t surface;
+  uint32_t hairline;
+  float hairline_alpha;
+  uint32_t chosen;    // Behind the chosen section.
+  uint32_t hover;     // A veil over a section under the pointer.
+  float hover_alpha;
+  uint32_t off;       // A switch's track when off,
+  uint32_t off_knob;  // and its knob.
+  uint32_t on;
+  uint32_t on_knob;
+  uint32_t groove;    // The track of a choice and of the slider.
+  uint32_t pill;      // The chosen choice, the slider's fill and thumb.
+  uint32_t pill_ink;
+  uint32_t border;    // Around the window on Windows 11, and around it while it moves into Settings.
+};
+
+inline constexpr SettingsPalette kSettingsDark{
+    0x1E1F23, 0xFFFFFF, 0.07f,
+    0x2A2B30, 0xFFFFFF, 0.04f,
+    0x3A3B41, 0xA9AAAF, 0xF3F2EF, 0x16171A,
+    0x2A2B30, 0xF3F2EF, 0x16171A,
+    0x35363C,
+};
+
+inline constexpr SettingsPalette kSettingsLight{
+    0xFFFFFF, 0x000000, 0.07f,
+    0xE3E2DE, 0x000000, 0.035f,
+    0xD3D2CD, 0xFFFFFF, 0x16171A, 0xF3F2EF,
+    0xE8E7E3, 0x16171A, 0xF3F2EF,
+    0xD3D2CD,
+};
+
+// The close button under the pointer, as Windows draws its own.
+inline constexpr uint32_t kCloseHover = 0xC42B1C;
+inline constexpr uint32_t kCloseHoverInk = 0xFFFFFF;
+inline constexpr float kClosePressAlpha = 0.86f;
+inline constexpr float kCloseDisabledAlpha = 0.35f;  // Of the cross while the window may not close.
+
 // The editing panel, in each Windows app theme.
 struct EditorPalette {
   uint32_t body;          // Behind the picture.
@@ -206,6 +247,10 @@ inline constexpr ShadowSpec kCapsuleShadow{9.0f, 0.34f, 4.0f};
 // A thumbnail in the air.
 inline constexpr ShadowSpec kDragShadowWide{15.0f, 0.34f, 11.0f};
 inline constexpr ShadowSpec kDragShadowTight{3.5f, 0.16f, 2.5f};
+
+// The setup and About window's shadow while it opens into Settings, close to the one Windows gives it at rest.
+inline constexpr ShadowSpec kStageShadowWide{18.0f, 0.30f, 8.0f};
+inline constexpr ShadowSpec kStageShadowTight{2.5f, 0.16f, 1.0f};
 
 // The toolbar's grip, in the controls' ink at these alphas: resting, under the pointer, and held.
 inline constexpr float kToolbarGripAlpha = 0.26f;

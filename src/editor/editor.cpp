@@ -1,5 +1,6 @@
 #include "sstk/editor/editor.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/capture/hook.h"
 #include "sstk/config/animation.h"
 #include "sstk/config/colors.h"
@@ -66,14 +67,6 @@ void RegisterClasses() {
   shield.hInstance = GetModuleHandleW(nullptr);
   shield.lpszClassName = kShieldClass;
   RegisterClassW(&shield);
-}
-
-bool AppsUseLightTheme() {
-  DWORD value = 1;
-  DWORD size = sizeof(value);
-  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD,
-               nullptr, &value, &size);
-  return value != 0;
 }
 
 void ExcludeFromCapture(HWND window) {
@@ -173,7 +166,7 @@ Editor::Editor(EditorHost& host, Compositor& compositor, Store& store, EditorJob
     : host_(host), compositor_(compositor), store_(store), jobs_(jobs), monitor_(monitor), bounds_(bounds),
       size_{bounds.right - bounds.left, bounds.bottom - bounds.top}, scale_(scale) {
   RegisterClasses();
-  light_ = AppsUseLightTheme();
+  light_ = UseLightTheme(CurrentSettings().theme);
   palette_ = light_ ? &config::kEditorLight : &config::kEditorDark;
   window_ = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEditorClass, L"", WS_POPUP, bounds.left,
                             bounds.top, size_.cx, size_.cy, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);

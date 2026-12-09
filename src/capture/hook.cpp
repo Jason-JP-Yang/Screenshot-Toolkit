@@ -26,6 +26,8 @@ std::atomic<bool> g_watch{false};
 std::atomic<DWORD> g_hook_thread{0};
 bool g_key_down[256] = {};
 bool g_capture_held[std::size(config::kCaptureChords)] = {};
+std::atomic<bool> g_capture_chord{true};
+std::atomic<bool> g_editor_chord{true};
 bool g_previous_key_held = false;
 bool g_next_key_held = false;
 bool g_scroll_key_held = false;
@@ -186,7 +188,8 @@ bool IsButtonDown(WPARAM message) {
 bool HandleKey(DWORD virtual_key, bool is_down) {
   for (int i = 0; i < static_cast<int>(std::size(config::kCaptureChords)); ++i) {
     const config::CaptureChord& chord = config::kCaptureChords[i];
-    if (virtual_key == chord.key) {
+    const bool taken = (chord.opens_editor ? g_editor_chord : g_capture_chord).load(std::memory_order_relaxed);
+    if (virtual_key == chord.key && (taken || g_capture_held[i])) {
       return HandleChord(g_capture_held[i], is_down, AreHeld(chord.modifiers), IsScrolling() ? FinishScrolling : Capture, i);
     }
   }
@@ -329,6 +332,11 @@ void SetHookMode(HookMode mode) {
 }
 
 void EditorHeartbeat() { g_editor_beat.store(GetTickCount64(), std::memory_order_relaxed); }
+
+void SetCaptureChords(bool capture, bool editor) {
+  g_capture_chord.store(capture, std::memory_order_relaxed);
+  g_editor_chord.store(editor, std::memory_order_relaxed);
+}
 
 void SetInputWatch(bool watch) {
   g_watch.store(watch, std::memory_order_relaxed);

@@ -20,7 +20,7 @@ std::wstring GalleryFolder() {
   wchar_t override_path[MAX_PATH];
   if (GetEnvironmentVariableW(L"SSTK_GALLERY_DIR", override_path, MAX_PATH) > 0) return override_path;
 
-  if (const std::wstring& chosen = CurrentSettings().gallery_folder; !chosen.empty()) {
+  if (const std::wstring chosen = CurrentSettings().gallery_folder; !chosen.empty()) {
     SHCreateDirectoryExW(nullptr, chosen.c_str(), nullptr);
     return chosen;
   }
@@ -231,6 +231,7 @@ void Store::ReleaseCodec() {
 }
 
 void Store::Submit(const std::shared_ptr<Shot>& shot, const RECT& region, std::shared_ptr<const LongImage> whole) {
+  const bool copy = CurrentSettings().copy_to_clipboard;
   {
     std::lock_guard lock(mutex_);
     if (shot->discarded) return;
@@ -241,11 +242,13 @@ void Store::Submit(const std::shared_ptr<Shot>& shot, const RECT& region, std::s
     if (std::find(pending_saves_.begin(), pending_saves_.end(), shot) == pending_saves_.end()) {
       pending_saves_.push_back(shot);
     }
-    pending_clipboard_ = shot;
-    pending_clipboard_region_ = region;
-    pending_clipboard_whole_ = std::move(whole);
-    clipboard_shot_ = shot.get();
-    clipboard_sequence_.fetch_add(1, std::memory_order_relaxed);
+    if (copy) {
+      pending_clipboard_ = shot;
+      pending_clipboard_region_ = region;
+      pending_clipboard_whole_ = std::move(whole);
+      clipboard_shot_ = shot.get();
+      clipboard_sequence_.fetch_add(1, std::memory_order_relaxed);
+    }
   }
   wake_.notify_all();
 }
