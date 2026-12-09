@@ -110,6 +110,9 @@ class Deck {
   float BinY() const { return static_cast<float>(bounds_.top) + bin_->mouth_y(); }
   bool FrameBin(float dt);
 
+  // Whether the overlay's windows show in screenshots, as the settings say.
+  void ApplyCaptureVisibility();
+
  private:
   enum class Press { kNone, kCard, kSwipe };
 
@@ -127,7 +130,6 @@ class Deck {
   void CheckScrollApps();
   void EndOutcome(const TimeBase& now);
   void ExcludeWhileScrolling(bool exclude);
-  void ApplyCaptureVisibility();
   int LongMaxRows() const;
   bool Holds(const Card* card) const;
   Card* Find(const std::shared_ptr<Shot>& shot) const;

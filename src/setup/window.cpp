@@ -534,7 +534,7 @@ int SetupWindow::Run() {
       buttons_[0] = {config::kSetupCheckUpdates, Look::kPrimary};
       buttons_[1] = {config::kSetupSettings, Look::kSecondary};
       line_text_[1] = running_ ? config::kSetupRunning : config::kSetupStopped;
-      panel_ = std::make_unique<SettingsPanel>(compositor_, *this);
+      panel_ = std::make_unique<SettingsPanel>(compositor_, static_cast<SettingsPanel::Host&>(*this));
       SetTimer(window_, kStatusTimer, kStatusPollMs, nullptr);
       break;
   }

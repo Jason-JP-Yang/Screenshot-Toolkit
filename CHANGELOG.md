@@ -14,7 +14,7 @@ Built programs are kept per version in the local `release/` folder, created by `
 - Settings has its sections down the left, each with its own line icon, the chosen one on a pill that slides from one to the next, and the chosen section's page on the right: its name in the title's serif, and its rows on rounded cards parted by hairlines. Up and Down, Page Up and Page Down, Home, and End move between sections. The pages change with a short fade as the new one rises into place.
   - **General**: Appearance, System, Light, or Dark, for the About and Settings window and the editing panel, which until now always followed Windows; whether Screenshot Toolkit is running, with Quit or Quick Restart beside it; and Reset all settings, which asks for a second press on a red **Confirm** before it takes back every choice made here but whether updates install by themselves.
   - **Capture**: whether PrintScreen takes a screenshot, whether Win+Shift+S opens one in the editor, and whether the screen flashes. A key let go of goes back to Windows at once.
-  - **Thumbnails**: how long a thumbnail stays, on a slider from 1 to 10 seconds in half seconds, and whether screenshots show Screenshot Toolkit's own thumbnails.
+  - **Thumbnails**: how long a thumbnail stays, on a slider from 1 to 10 seconds in half seconds, and whether screenshots show Screenshot Toolkit's own thumbnails, which takes hold at once for thumbnails already on screen too.
   - **Files**: where screenshots are saved, with **Open**, **Change**, and, once another folder is chosen, **Default**; whether each screenshot also goes on the clipboard; and whether the rubbish bin sends screenshots to the Recycle Bin or deletes them for good.
   - **AI Eraser**, where it is built in: whether it runs on the graphics card or the processor, and where its model is, with **Open**, **Change**, and **Default**.
   - **Updates**: the version or the last check's outcome with **Check for Updates**, which folds into its progress bar there as it does in the About window, and whether updates install by themselves.
@@ -26,7 +26,6 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 - The setup and About window draws its own frame: no title bar, a close button drawn as Windows draws its own, red under the pointer, and on Windows 11 the rounded corners and a ring in the window's own colors. The About window is carried by anything but its buttons, and Settings by the band along its top.
 - Quit and Quick Restart moved from the About window to General in Settings.
-
 - Screenshot Toolkit has a brand color, cobalt (#2342FF), used in only three places so that the rest stays graphite and porcelain. The main button of the setup and About windows, Quick Install or Check for Updates, is cobalt with white text, and so is the progress bar it turns into. The editor's Done button is cobalt with a white tick. The + badge that shows a drop will land is cobalt instead of the lighter system blue, so the interface has one blue. In the dark theme, the buttons use a lighter cobalt (#3D5AFF). The icon, the region bar's chosen option, the editor's other controls, the chosen width, the crop frame, the markup colors, and the deep red of the rubbish bin and Uninstall are unchanged.
 
 ## 1.1.0
