@@ -1,13 +1,18 @@
 // Default build settings: every color and shadow. Colors are 0xRRGGBB, and opacities run from 0 to 1.
 //
-// Visual language, "Graphite Glass": a monochrome palette of warm graphite and porcelain, so the
-// screenshot itself is the only color on screen. Hue appears only where a drag asks a question: blue
-// says a drop will land, red says it will delete. Flat colors only.
+// Visual language, "Graphite Glass": warm graphite and porcelain, so the screenshot itself is the most colorful thing
+// on screen. One brand hue, cobalt, marks the program in a few places only: the one action that finishes a window, and
+// the badge that says a drop will land. Red says a drop will delete. The icon, and selections, stay graphite and
+// porcelain. Flat colors only.
 #pragma once
 
 #include <cstdint>
 
 namespace sstk::config {
+
+// The brand's cobalt, and a lighter one that keeps its weight on dark faces.
+inline constexpr uint32_t kCobalt = 0x2342FF;
+inline constexpr uint32_t kCobaltOnDark = 0x3D5AFF;
 
 // Capture flash.
 inline constexpr uint32_t kFlashColor = 0xFFFFFF;
@@ -61,7 +66,7 @@ inline constexpr CapsuleStyle kCapsuleOnScreen{kGlassTint, kCapsuleHairlineColor
                                                kPorcelain, kGlyphOnPorcelain, kHoverVeilColor, kHoverVeilAlpha, true};
 
 // Dragging.
-inline constexpr uint32_t kDropBlue = 0x0A84FF;
+inline constexpr uint32_t kDropBlue = kCobalt;
 
 // Rubbish bin.
 inline constexpr uint32_t kBinRed = 0x8E1519;
@@ -96,18 +101,18 @@ struct SetupPalette {
 
 inline constexpr SetupPalette kSetupDark{
     0x16171A, 0xF3F2EF, 0x8E8F94,
-    {0xF3F2EF, 0x16171A, 0x000000, 0.08f},
+    {kCobaltOnDark, 0xFFFFFF, 0xFFFFFF, 0.10f},
     {0x2A2B30, 0xF3F2EF, 0xFFFFFF, 0.06f},
     {0x8E1519, 0xFFFFFF, 0xFFFFFF, 0.07f},
-    0x2A2B30, 0xF3F2EF, 0x8E8F94,
+    0x2A2B30, kCobaltOnDark, 0x8E8F94,
 };
 
 inline constexpr SetupPalette kSetupLight{
     0xF3F2EF, 0x16171A, 0x6B6C70,
-    {0x16171A, 0xF3F2EF, 0xFFFFFF, 0.12f},
+    {kCobalt, 0xFFFFFF, 0xFFFFFF, 0.12f},
     {0xE3E2DE, 0x16171A, 0x000000, 0.05f},
     {0x8E1519, 0xFFFFFF, 0xFFFFFF, 0.07f},
-    0xE0DFDB, 0x16171A, 0x6B6C70,
+    0xE0DFDB, kCobalt, 0x6B6C70,
 };
 
 // The editing panel, in each Windows app theme.
@@ -140,7 +145,7 @@ struct EditorPalette {
 inline constexpr EditorPalette kEditorDark{
     0x0E0F11, 0.66f,
     0x232428, 0xF3F2EF, 0.30f, 0xFFFFFF, 0.08f,
-    0xF3F2EF, 0x16171A,
+    kCobaltOnDark, 0xFFFFFF,
     0xF3F2EF, 0x000000, 0.40f,
     0x1D1E22, 0xFFFFFF, 0.10f,
     0x34353B, 0x1B1C1F, 0x4A4B52,
@@ -152,7 +157,7 @@ inline constexpr EditorPalette kEditorDark{
 inline constexpr EditorPalette kEditorLight{
     0xF3F2EF, 0.50f,
     0xE4E3DF, 0x16171A, 0.30f, 0x000000, 0.06f,
-    0x16171A, 0xF3F2EF,
+    kCobalt, 0xFFFFFF,
     0x16171A, 0xFFFFFF, 0.60f,
     0xFFFFFF, 0x000000, 0.06f,
     0xFFFFFF, 0xCFCEC9, 0xBDBCB7,
