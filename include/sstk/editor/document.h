@@ -17,7 +17,7 @@ namespace sstk {
 class Image;
 
 // In the toolbar's order. The first kInkTools lay down color. The AI eraser paints what the AI erase is to clear.
-enum class Tool { kPen, kMonoline, kHighlighter, kPencil, kCrayon, kBrush, kEraser, kAiErase, kLasso, kRuler };
+enum class Tool { kPen, kMonoline, kHighlighter, kPencil, kCrayon, kBrush, kEraser, kAiEraser, kLasso, kRuler };
 inline constexpr int kToolCount = 10;
 inline constexpr int kInkTools = 6;
 
@@ -96,7 +96,7 @@ struct ToolBox {
   Tool last_ink = Tool::kPen;
   std::array<Ink, kInkTools> inks{};
   int eraser_width = config::kEraserWidth;
-  int ai_width = config::kAiEraseWidth;
+  int ai_eraser_width = config::kAiEraserWidth;
   float chisel = config::kChiselAngleDegrees;  // Turned by Shift and the wheel.
   bool object_eraser = false;
   uint32_t custom_color = 0x8E5CF7;

@@ -75,7 +75,7 @@ std::vector<uint32_t> HalveLevel(const std::vector<uint32_t>& above, int width, 
 }  // namespace
 
 // As light.hlsl's Frame.
-struct AiLight::Constants {
+struct AiEraserLight::Constants {
   float layer_place[4];
   float layer_size[4];
   float field_place[4];
@@ -94,11 +94,11 @@ struct AiLight::Constants {
   float palette[4][4];
 };
 
-AiLight::AiLight(Compositor& compositor) : compositor_(compositor) {
+AiEraserLight::AiEraserLight(Compositor& compositor) : compositor_(compositor) {
   visual_ = compositor_.CreateVisual();
   outside_ = compositor_.CreateVisual();
   outside_effect_ = compositor_.CreateEffectGroup();
-  outside_effect_->SetOpacity(config::kAiOutsideAlpha);
+  outside_effect_->SetOpacity(config::kAiEraserOutsideAlpha);
   outside_->SetEffect(outside_effect_.Get());
   builder_ = std::thread([this] {
     Build();
@@ -106,23 +106,23 @@ AiLight::AiLight(Compositor& compositor) : compositor_(compositor) {
   });
 }
 
-AiLight::~AiLight() {
+AiEraserLight::~AiEraserLight() {
   StopBackdrop();
   if (builder_.joinable()) builder_.join();
   if (visual_) visual_->SetContent(nullptr);
   if (outside_) outside_->SetContent(nullptr);
 }
 
-bool AiLight::Ready() {
+bool AiEraserLight::Ready() {
   if (!done_.load(std::memory_order_acquire)) return false;
   if (builder_.joinable()) builder_.join();
   return built_ && !lost_;
 }
 
-bool AiLight::Building() const { return !done_.load(std::memory_order_acquire); }
+bool AiEraserLight::Building() const { return !done_.load(std::memory_order_acquire); }
 
 // The graphics card the screen is drawn on, or the processor where there is none.
-void AiLight::Build() {
+void AiEraserLight::Build() {
   const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
   const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
   HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2, D3D11_SDK_VERSION, &device_, nullptr, &context_);
@@ -182,7 +182,7 @@ void AiLight::Build() {
   built_ = true;
 }
 
-void AiLight::Upload(MaskField& field) {
+void AiEraserLight::Upload(MaskField& field) {
   if (!Ready()) return;
   RECT changes = field.TakeChanges();
   if (field.width() != field_width_ || field.height() != field_height_ || !distances_) {
@@ -230,20 +230,20 @@ void AiLight::Upload(MaskField& field) {
                               static_cast<UINT>(field_width_) * 4, 0);
 }
 
-void AiLight::SetBackdrop(std::shared_ptr<const Image> pixels, POINT origin, const RECT& area) {
+void AiEraserLight::SetBackdrop(std::shared_ptr<const Image> pixels, POINT origin, const RECT& area) {
   if (!Ready() || !pixels || !*pixels || Empty(area)) return;
   StopBackdrop();
   const uint64_t ticket = backdrop_ticket_.load();
   backdrop_thread_ = std::thread([this, pixels = std::move(pixels), origin, area, ticket] { Shrink(pixels, origin, area, ticket); });
 }
 
-void AiLight::StopBackdrop() {
+void AiEraserLight::StopBackdrop() {
   backdrop_ticket_.fetch_add(1);
   if (backdrop_thread_.joinable()) backdrop_thread_.join();
 }
 
 // Each texel the mean of the pixels it covers, with every level below it, as few as keep it within its budget.
-void AiLight::Shrink(std::shared_ptr<const Image> pixels, POINT origin, RECT area, uint64_t ticket) {
+void AiEraserLight::Shrink(std::shared_ptr<const Image> pixels, POINT origin, RECT area, uint64_t ticket) {
   const Image& image = *pixels;
   area.left = std::max(area.left, origin.x);
   area.top = std::max(area.top, origin.y);
@@ -316,7 +316,7 @@ void AiLight::Shrink(std::shared_ptr<const Image> pixels, POINT origin, RECT are
   backdrop_waiting_ = true;
 }
 
-void AiLight::Place(const RECT& plane, float k, PointF origin) {
+void AiEraserLight::Place(const RECT& plane, float k, PointF origin) {
   placing_ = true;
   pending_ = Layer{};
   pending_.plane = plane;
@@ -324,7 +324,7 @@ void AiLight::Place(const RECT& plane, float k, PointF origin) {
   pending_.k = k;
 }
 
-void AiLight::BeginReveal(const Image& erased, const RECT& plane, float reach, const std::vector<LightParticle>& particles) {
+void AiEraserLight::BeginReveal(const Image& erased, const RECT& plane, float reach, const std::vector<LightParticle>& particles) {
   EndReveal();
   if (!Ready() || !erased) return;
   // With every level below it, for a view that shrinks it.
@@ -357,7 +357,7 @@ void AiLight::BeginReveal(const Image& erased, const RECT& plane, float reach, c
   if (SUCCEEDED(device_->CreateBuffer(&buffer, &data, &particles_))) particle_count_ = static_cast<UINT>(particles.size());
 }
 
-void AiLight::EndReveal() {
+void AiEraserLight::EndReveal() {
   erased_.Reset();
   erased_view_.Reset();
   erased_levels_ = 1;
@@ -366,7 +366,7 @@ void AiLight::EndReveal() {
   reach_ = 0.0f;
 }
 
-bool AiLight::MakeLayer(Layer& layer) {
+bool AiEraserLight::MakeLayer(Layer& layer) {
   layer.width = std::clamp(static_cast<int>(std::ceil((static_cast<float>(layer.plane.right) - layer.origin.x) * layer.k)), 1, kLargestTexture);
   layer.height = std::clamp(static_cast<int>(std::ceil((static_cast<float>(layer.plane.bottom) - layer.origin.y) * layer.k)), 1, kLargestTexture);
   DXGI_SWAP_CHAIN_DESC1 description{};
@@ -382,7 +382,7 @@ bool AiLight::MakeLayer(Layer& layer) {
   return SUCCEEDED(factory_->CreateSwapChainForComposition(device_.Get(), &description, nullptr, &layer.chain));
 }
 
-bool AiLight::Finished() {
+bool AiEraserLight::Finished() {
   if (!done_query_) return true;
   context_->End(done_query_.Get());
   const double until = NowSeconds() + 0.03;
@@ -395,7 +395,7 @@ bool AiLight::Finished() {
   }
 }
 
-bool AiLight::Draw(const LightFrame& frame) {
+bool AiEraserLight::Draw(const LightFrame& frame) {
   if (!Ready()) return false;
   {
     std::lock_guard lock(backdrop_mutex_);
@@ -431,7 +431,7 @@ bool AiLight::Draw(const LightFrame& frame) {
   return !shown_.chain || Render(shown_, frame);
 }
 
-bool AiLight::Render(Layer& layer, const LightFrame& frame) {
+bool AiEraserLight::Render(Layer& layer, const LightFrame& frame) {
   if (!layer.target) {
     ComPtr<ID3D11Texture2D> back;
     if (FAILED(layer.chain->GetBuffer(0, IID_PPV_ARGS(&back))) || FAILED(device_->CreateRenderTargetView(back.Get(), nullptr, &layer.target))) {
@@ -460,10 +460,10 @@ bool AiLight::Render(Layer& layer, const LightFrame& frame) {
   Set(c.backdrop_place, static_cast<float>(under.left), static_cast<float>(under.top), 1.0f / static_cast<float>(std::max(under.right - under.left, 1L)),
       1.0f / static_cast<float>(std::max(under.bottom - under.top, 1L)));
   Set(c.levels, backdrop_.texel, static_cast<float>(backdrop_.levels - 1), static_cast<float>(erased_levels_ - 1), 0.0f);
-  Color(config::kAiCyan, c.palette[0]);
-  Color(config::kAiBlue, c.palette[1]);
-  Color(config::kAiIndigo, c.palette[2]);
-  Color(config::kAiViolet, c.palette[3]);
+  Color(config::kAiEraserCyan, c.palette[0]);
+  Color(config::kAiEraserBlue, c.palette[1]);
+  Color(config::kAiEraserIndigo, c.palette[2]);
+  Color(config::kAiEraserViolet, c.palette[3]);
   D3D11_MAPPED_SUBRESOURCE mapped{};
   if (FAILED(context_->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
     lost_ = true;
@@ -526,7 +526,7 @@ bool AiLight::Render(Layer& layer, const LightFrame& frame) {
   return true;
 }
 
-void AiLight::Hide() {
+void AiEraserLight::Hide() {
   if (!placing_ && (incoming_.chain || shown_.chain)) {
     const Layer& last = incoming_.chain ? incoming_ : shown_;
     placing_ = true;

@@ -5,7 +5,7 @@
 // the compositor's runs no shaders; the picture under it, which it takes its tone from, is shrunk on another.
 #pragma once
 
-#include "sstk/editor/aimask.h"
+#include "sstk/editor/aierasermask.h"
 #include "sstk/graphics/compositor.h"
 #include "sstk/graphics/image.h"
 
@@ -43,12 +43,12 @@ struct LightParticle {
   float seed[4];
 };
 
-class AiLight {
+class AiEraserLight {
  public:
-  explicit AiLight(Compositor& compositor);
-  ~AiLight();
-  AiLight(const AiLight&) = delete;
-  AiLight& operator=(const AiLight&) = delete;
+  explicit AiEraserLight(Compositor& compositor);
+  ~AiEraserLight();
+  AiEraserLight(const AiEraserLight&) = delete;
+  AiEraserLight& operator=(const AiEraserLight&) = delete;
 
   IDCompositionVisual* visual() const { return visual_.Get(); }     // For the plane inside the crop,
   IDCompositionVisual* outside() const { return outside_.Get(); }   // and past it.

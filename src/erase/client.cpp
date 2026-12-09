@@ -63,7 +63,7 @@ void LowerCardPriority(HANDLE process) {
 }  // namespace
 
 bool EraseAvailable() {
-#ifdef SSTK_AI_ERASE
+#ifdef SSTK_AI_ERASER
   static const bool available = Exists(EraseRuntimeDirectory() + L"\\ggml.dll") && Exists(EraseModelPath());
   return available;
 #else
@@ -76,7 +76,7 @@ std::wstring EraseModelPath() {
   return chosen.empty() ? ProgramDirectory() + L"\\models\\" + kEraseModelFile : chosen;
 }
 
-std::wstring EraseRuntimeDirectory() { return ProgramDirectory() + L"\\ai"; }
+std::wstring EraseRuntimeDirectory() { return ProgramDirectory() + L"\\" + kEraseRuntimeFolder; }
 
 EraseWorker::~EraseWorker() { Unload(); }
 

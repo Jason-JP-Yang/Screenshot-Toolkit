@@ -12,8 +12,9 @@
 namespace sstk {
 
 inline constexpr wchar_t kEraseModelFile[] = L"osor-flux-phase2-f8.gguf";
+inline constexpr wchar_t kEraseRuntimeFolder[] = L"ggml";
 
-// The runtime is built in, its DLLs are in ai\ beside the program, and the weights are in place.
+// The runtime is built in, its DLLs are in ggml\ beside the program, and the weights are in place.
 bool EraseAvailable();
 
 // settings.ini's EraseModel, or models\ beside the program.

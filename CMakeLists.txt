@@ -53,7 +53,7 @@ add_executable(ScreenshotToolkit WIN32
   src/capture/hook.cpp
   src/capture/screen.cpp
   src/capture/window.cpp
-  src/editor/aimask.cpp
+  src/editor/aierasermask.cpp
   src/editor/art.cpp
   src/editor/brush.cpp
   src/editor/canvas.cpp
@@ -142,7 +142,7 @@ target_link_libraries(ScreenshotToolkit PRIVATE
   d3d11 dxgi dcomp dwmapi psapi windowscodecs wtsapi32 userenv cabinet winhttp bcrypt shcore runtimeobject delayimp
 )
 
-# AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml, whose DLLs go in ai\ beside the
+# AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml, whose DLLs go in ggml\ beside the
 # program and whose weights sit in models\. Without third_party/ggml the program builds without the tool.
 set(SSTK_GGML ${CMAKE_SOURCE_DIR}/third_party/ggml)
 if(EXISTS ${SSTK_GGML}/include/ggml.h)
@@ -154,11 +154,11 @@ if(EXISTS ${SSTK_GGML}/include/ggml.h)
     src/erase/worker.cpp
   )
   target_include_directories(ScreenshotToolkit SYSTEM PRIVATE ${SSTK_GGML}/include)
-  target_compile_definitions(ScreenshotToolkit PRIVATE SSTK_AI_ERASE GGML_SHARED GGML_BACKEND_SHARED)
+  target_compile_definitions(ScreenshotToolkit PRIVATE SSTK_AI_ERASER GGML_SHARED GGML_BACKEND_SHARED)
   target_link_libraries(ScreenshotToolkit PRIVATE ${SSTK_GGML}/lib/ggml.lib ${SSTK_GGML}/lib/ggml-base.lib)
   target_link_options(ScreenshotToolkit PRIVATE /DELAYLOAD:ggml.dll /DELAYLOAD:ggml-base.dll)
   file(GLOB SSTK_GGML_RUNTIME ${SSTK_GGML}/bin/*)
-  file(COPY ${SSTK_GGML_RUNTIME} DESTINATION ${CMAKE_BINARY_DIR}/ai)
+  file(COPY ${SSTK_GGML_RUNTIME} DESTINATION ${CMAKE_BINARY_DIR}/ggml)
   set(SSTK_ERASE_MODEL ${CMAKE_SOURCE_DIR}/third_party/osor/osor-flux-phase2-f8.gguf)
   foreach(SSTK_PLACE ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION})
     if(EXISTS ${SSTK_ERASE_MODEL} AND NOT EXISTS ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf)
@@ -166,7 +166,7 @@ if(EXISTS ${SSTK_GGML}/include/ggml.h)
       file(CREATE_LINK ${SSTK_ERASE_MODEL} ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf RESULT SSTK_LINKED)
     endif()
   endforeach()
-  set(SSTK_RELEASE_ERASE COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/ai ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ai)
+  set(SSTK_RELEASE_ERASE COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/ggml ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ggml)
 endif()
 
 # Publishes the built program to release/<version>, which is not versioned by git.

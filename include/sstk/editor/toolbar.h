@@ -63,7 +63,7 @@ class MarkupToolbar {
   void SetErase(EraseButton state, const TimeBase& now);
 
  private:
-  enum class Popover { kNone, kInk, kEraser, kAiErase, kColors };
+  enum class Popover { kNone, kInk, kEraser, kAiEraser, kColors };
 
   struct Slot {
     Tool tool;
@@ -177,7 +177,7 @@ class MarkupToolbar {
   std::vector<Slot> slots_;  // The tools this program has, in order.
   std::vector<Swatch> swatches_;
 
-  // The AI erase button: a rim of the AI's hue turning under a face like the toolbar's, a sparkle and a label on it, and
+  // The AI erase button: a rim of the AI eraser's hue turning under a face like the toolbar's, a sparkle and a label on it, and
   // a glow of the same hue beneath.
   ComPtr<IDCompositionVisual> erase_root_;
   ComPtr<IDCompositionEffectGroup> erase_effect_;
