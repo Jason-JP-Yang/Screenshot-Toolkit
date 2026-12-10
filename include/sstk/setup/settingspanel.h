@@ -4,20 +4,26 @@
 // The markup tools' rows also carry a grip to drag them into another order by. Every choice is saved to this user's
 // settings.ini the moment it is made, and the application running in this session takes it up at once. The window
 // around it keeps the heading, the frame, and two rows' titles and buttons of its own on General: the update line with
-// Check for Updates, and the running line with Quit or Quick Restart.
+// Check for Updates, and the running line with Quit or Quick Restart. Its text can be selected with the pointer and
+// copied, and is read out to a screen reader.
 #pragma once
 
 #include "sstk/base/settings.h"
 #include "sstk/graphics/compositor.h"
+#include "sstk/setup/access.h"
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sstk {
 
 class SettingsPanel {
  public:
+  // Where the window puts its own lines and buttons.
+  enum class Place { kUpdateLine, kUpdateButton, kStatusLine, kStatusButton };
+
   class Host {
    public:
     virtual HWND owner() const = 0;
@@ -25,13 +31,13 @@ class SettingsPanel {
     virtual void Redraw(bool always) = 0;
     // Show a few words on the update line.
     virtual void Note(const wchar_t* text) = 0;
+    // What one of the window's lines says, and the visual it is drawn in, which a selection's mark goes under.
+    virtual std::wstring PlaceText(Place place) const = 0;
+    virtual IDCompositionVisual* PlaceInk(Place place) const = 0;
 
    protected:
     ~Host() = default;
   };
-
-  // Where the window puts its own lines and buttons.
-  enum class Place { kUpdateLine, kUpdateButton, kStatusLine, kStatusButton };
 
   // While a hotkey waits for new keys, every key pressed comes to the owner window as this, for OnRecordKey, and goes no
   // further.
@@ -69,6 +75,14 @@ class SettingsPanel {
   // A hotkey waiting for keys stops waiting, as when the window loses the keyboard.
   void StopRecording();
 
+  // Text under the point that a press would start selecting, or a selection being drawn out.
+  bool OverText(POINT point) const;
+  bool Selecting() const { return selecting_; }
+  // One of the window's lines says something else.
+  void TextChanged();
+  // The sections and the page's text, as a screen reader is to find them.
+  std::vector<ReadableText> Readable() const;
+
  private:
   enum class Action { kOpenGallery, kChangeGallery, kDefaultGallery, kOpenModel, kChangeModel, kDefaultModel, kReset, kRestoreHotkeys };
   enum class Kind { kSection, kSwitch, kChoice, kButton, kHotkey, kTool };
@@ -90,6 +104,27 @@ class SettingsPanel {
     AnimFloat veil;
   };
 
+  // A line of text that can be selected, copied, and read out.
+  struct Run {
+    std::wstring text;
+    std::wstring whole;                  // All of it, when what shows is cut short.
+    ComPtr<IDCompositionVisual> parent;  // What it is drawn in, and a mark on it goes in,
+    ComPtr<IDCompositionVisual> ink;     // under this.
+    float left = 0.0f;                   // Where its pen starts, and its line's top and bottom, in the parent.
+    float top = 0.0f;
+    float bottom = 0.0f;
+    std::vector<float> carets;           // From the pen's start, before each character and after the last.
+    int tool = -1;                       // A markup tool's row, which moves: the parent is that row.
+    bool fixed = false;                  // In the band, which doesn't scroll.
+    bool joins = false;                  // It goes on from the one before, as a line wrapped onto the next does.
+    int heading = 0;
+  };
+  // A place in the page's text: a run, and a caret in it.
+  struct Spot {
+    int run = 0;
+    int at = 0;
+  };
+
   struct Page {
     ComPtr<IDCompositionVisual> root;  // Fades and rises, with the title.
     ComPtr<IDCompositionEffectGroup> effect;
@@ -98,10 +133,13 @@ class SettingsPanel {
     ComPtr<IDCompositionVisual> content;  // Scrolls, under the band.
     AnimFloat offset;                     // Minus how far it is scrolled.
     float reach = 0.0f;                   // How far it can be.
+    ComPtr<IDCompositionEffectGroup> fade_effect;  // Over the top of the content, once it is scrolled.
+    AnimFloat fade;
     ComPtr<IDCompositionVisual> thumb;
     AnimFloat thumb_top;
     float thumb_top_least = 0.0f;
     float thumb_room = 0.0f;
+    std::vector<Run> runs;  // The title, subheadings, and rows' titles.
   };
 
   // A choice's options: how each is shown, how settings.ini spells it, and which is chosen.
@@ -158,6 +196,7 @@ class SettingsPanel {
 
   // What a row says it does. It may change with the setting, a hotkey, or a path, and then cross-fades.
   struct Note {
+    int page = 0;
     float left = 0.0f;
     float center = 0.0f;  // Of the first line's capitals.
     float width = 0.0f;
@@ -166,6 +205,7 @@ class SettingsPanel {
     std::function<std::wstring()> text;
     std::wstring shown;
     Fader fader;
+    std::vector<Run> runs;
   };
 
   struct HotkeyField {
@@ -190,6 +230,7 @@ class SettingsPanel {
     AnimFloat lift;
     int switch_target = -1;
     int row_target = -1;
+    std::vector<Run> runs;
   };
 
   struct Target {
@@ -222,9 +263,14 @@ class SettingsPanel {
 
   float Px(float dip) const;
   TextLine Text(const std::wstring& text, float dip, uint32_t color, bool label) const;
-  TextLine Heavy(const std::wstring& text, int pixels, uint32_t color) const;
   ComPtr<IDCompositionVisual> AddImage(IDCompositionVisual* parent, const Image& image, float left, float top);
   ComPtr<IDCompositionVisual> AddLine(IDCompositionVisual* parent, const TextLine& line, float left, float center);
+  // A run for text set as AddLine sets it, its line `line` tall.
+  Run MakeRun(const std::wstring& text, float dip, uint32_t color, bool label, IDCompositionVisual* parent, IDCompositionVisual* ink,
+              float left, float center, float line) const;
+  // AddLine, keeping the text as a run in `runs`.
+  void AddText(std::vector<Run>& runs, IDCompositionVisual* parent, const std::wstring& text, float dip, uint32_t color, bool label,
+               float left, float center, float line, int heading);
   ComPtr<IDCompositionVisual> AddRounded(IDCompositionVisual* parent, uint32_t argb, float left, float top, float width,
                                          float height, float radius);
   std::vector<std::wstring> Wrap(const std::wstring& text, float width) const;
@@ -270,6 +316,17 @@ class SettingsPanel {
   void Save(const wchar_t* key, const std::wstring& value);
   Button* FindButton(Action action);
 
+  // The page's text in reading order, the band's first.
+  const std::vector<Run>& Runs() const;
+  float RunTop(const Run& run) const;  // In the client for one in the band, otherwise in the content.
+  Spot SpotAt(POINT point) const;
+  bool HasSelection() const;
+  void Select(Spot anchor, Spot focus);
+  void ClearSelection();
+  void ShowMarks();
+  std::wstring SelectedText() const;
+  void Copy() const;
+
   Compositor& compositor_;
   Host& host_;
   IDCompositionDevice* device() const { return compositor_.device(); }
@@ -282,6 +339,7 @@ class SettingsPanel {
   int page_ = 0;
   int page_count_ = 0;
   float column_right_ = 0.0f;
+  float divider_ = 0.0f;  // The hairline between the sections and the page.
   float page_left_ = 0.0f;
   float page_right_ = 0.0f;
   float button_width_ = 0.0f;
@@ -297,6 +355,8 @@ class SettingsPanel {
   AnimFloat chosen_bottom_;
   AnimFloat chosen_alpha_;
   AnimFloat chosen_rise_;
+  ComPtr<IDCompositionEffectGroup> divider_effect_;
+  AnimFloat divider_alpha_;
   std::vector<Page> pages_;
   std::vector<Switch> switches_;
   std::vector<Choice> choices_;
@@ -322,6 +382,15 @@ class SettingsPanel {
 
   int recording_ = -1;  // The hotkey field waiting for keys.
   bool taken_ = false;  // It was offered a screenshot key.
+
+  // The selection: where it was started and where it reaches, in the runs as collected, which go stale when the page or
+  // its text changes; the marks drawn under it, each with its parent.
+  mutable std::vector<Run> runs_;
+  mutable bool runs_stale_ = true;
+  Spot anchor_;
+  Spot focus_;
+  bool selecting_ = false;
+  std::vector<std::pair<ComPtr<IDCompositionVisual>, ComPtr<IDCompositionVisual>>> marks_;
 };
 
 }  // namespace sstk

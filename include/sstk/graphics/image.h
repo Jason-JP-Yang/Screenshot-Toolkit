@@ -167,6 +167,8 @@ inline Image RenderLabel(const wchar_t* text, int font_pixels, uint32_t color) {
 
 // How far the pen moves over the text, as RenderText would set it, without drawing it.
 float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style);
+// Where the pen stands before each character and after the last, from where it starts.
+std::vector<float> MeasureCarets(const wchar_t* text, int font_pixels, const TextStyle& style);
 
 // The same for many pieces of text in one face and size, keeping the font between them.
 class TextMeasurer {
@@ -185,6 +187,11 @@ class TextMeasurer {
 
 // A window's close cross, `size` pixels square with strokes `stroke` wide. Color is 0xRRGGBB.
 Image RenderCloseGlyph(int size, float stroke, uint32_t color);
+// An arrow pointing left, drawn as the cross is.
+Image RenderBackGlyph(int size, float stroke, uint32_t color);
+
+// A color that thins out from solid at the top to clear at the bottom, easing at both ends. Color is 0xRRGGBB.
+Image RenderFade(int width, int height, uint32_t color);
 
 // The Settings window's sections, and the grip a markup tool is dragged by, as line icons on a 24-unit grid. Color is
 // 0xRRGGBB.

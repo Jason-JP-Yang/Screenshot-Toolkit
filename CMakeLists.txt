@@ -80,6 +80,7 @@ add_executable(ScreenshotToolkit WIN32
   src/scroll/stitcher.cpp
   src/scroll/tracker.cpp
   src/service/service.cpp
+  src/setup/access.cpp
   src/setup/installer.cpp
   src/setup/settingspanel.cpp
   src/setup/window.cpp
@@ -134,13 +135,13 @@ target_link_options(ScreenshotToolkit PRIVATE
   /DELAYLOAD:dwmapi.dll /DELAYLOAD:psapi.dll /DELAYLOAD:api-ms-win-shcore-scaling-l1-1-1.dll
   /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll
   /DELAYLOAD:wtsapi32.dll /DELAYLOAD:userenv.dll /DELAYLOAD:cabinet.dll
-  /DELAYLOAD:oleaut32.dll /DELAYLOAD:winhttp.dll /DELAYLOAD:bcrypt.dll
+  /DELAYLOAD:oleaut32.dll /DELAYLOAD:winhttp.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:uiautomationcore.dll
   $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
 )
 
 target_link_libraries(ScreenshotToolkit PRIVATE
   user32 gdi32 advapi32 ole32 oleaut32 shell32 uuid
-  d3d11 dxgi dcomp dwmapi psapi windowscodecs wtsapi32 userenv cabinet winhttp bcrypt shcore runtimeobject delayimp
+  d3d11 dxgi dcomp dwmapi psapi windowscodecs wtsapi32 userenv cabinet winhttp bcrypt shcore runtimeobject uiautomationcore delayimp
 )
 
 # AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml, whose DLLs go in ggml\ beside the

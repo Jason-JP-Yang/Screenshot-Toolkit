@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace sstk {
 
@@ -47,9 +48,11 @@ constexpr UINT_PTR kSwapTimer = 7;    // and takes its content back from the sta
 constexpr UINT_PTR kClearTimer = 8;   // which then goes.
 constexpr UINT_PTR kFadeTimer = 9;    // The window as drawn before a theme was chosen has faded out.
 constexpr UINT_PTR kRedrawTimer = 10;
+constexpr UINT_PTR kResizeTimer = 11;  // Settings has kept one size long enough to be laid out for it.
 constexpr UINT kStatusPollMs = 500;
 constexpr UINT kFrameWaitMs = 34;  // Two frames, for DWM to take up a window shown or hidden.
 constexpr UINT kClearWaitMs = 100;
+constexpr UINT kResizeWaitMs = 80;
 constexpr DWORD kRestartWaitMs = 8000;
 // Window attributes from newer SDKs.
 constexpr DWORD kDarkModeAttribute = 20;
@@ -245,6 +248,7 @@ class SetupWindow final : private SettingsPanel::Host {
     float version_baseline = 0.0f;
   };
 
+  // The close button, and beside it in Settings the arrow back to the About window, which moves with it.
   struct Close {
     ComPtr<IDCompositionVisual> root;
     ComPtr<IDCompositionEffectGroup> face_effect;
@@ -254,7 +258,27 @@ class SetupWindow final : private SettingsPanel::Host {
     AnimFloat face;
     AnimFloat ink;
     AnimFloat lit;
+    ComPtr<IDCompositionVisual> back;
+    ComPtr<IDCompositionEffectGroup> back_effect;
+    ComPtr<IDCompositionEffectGroup> back_veil_effect;
+    AnimFloat back_shown;
+    AnimFloat back_veil;
   };
+
+  // The About window's layout at the current scale.
+  struct AboutLayout {
+    int width = 0;
+    int height = 0;
+    int logo_size = 0;
+    float logo_top = 0.0f;
+    TextLine title;
+    float title_baseline = 0.0f;
+    float baselines[2] = {};
+    RECT rects[2] = {};
+  };
+
+  // What in Settings' frame takes the pointer back to the About window.
+  enum class Chrome { kNone, kBack, kHeading };
 
   static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
   LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
@@ -263,6 +287,8 @@ class SetupWindow final : private SettingsPanel::Host {
   HWND owner() const override { return window_; }
   void Redraw(bool always) override;
   void Note(const wchar_t* text) override;
+  std::wstring PlaceText(SettingsPanel::Place place) const override;
+  IDCompositionVisual* PlaceInk(SettingsPanel::Place place) const override;
 
   const config::SetupPalette& palette() const { return light_ ? config::kSetupLight : config::kSetupDark; }
   const config::SettingsPalette& frame() const { return light_ ? config::kSettingsLight : config::kSettingsDark; }
@@ -284,7 +310,9 @@ class SetupWindow final : private SettingsPanel::Host {
   void FitWindow(const RECT* work, const POINT* top_left);
   RECT SettingsRect() const;
   void Rebuild(bool fade);
+  AboutLayout LayoutAbout() const;
   void BuildAbout();
+  void BuildAboutBody(const AboutLayout& layout);
   void BuildSettings();
   void PlaceRows();
   void FillBackground();
@@ -295,6 +323,16 @@ class SetupWindow final : private SettingsPanel::Host {
   bool OverClose(POINT point) const;
   void SetCloseHover(bool over);
   void UpdateClose();
+  RECT HeadingRect() const;
+  void BuildHeadingVeil();
+  Chrome ChromeAt(POINT point) const;
+  void SetChromeHover(Chrome over);
+  void UpdateChrome();
+  int ResizeHit(POINT point) const;
+  void SetResizable(bool resizable);
+  void OnResized(int width, int height);
+  void Relayout();
+  std::vector<ReadableText> Readable() const;
   void BuildSlot(Slot& slot, IDCompositionVisual* parent);
   void ShowText(Slot& slot, const TextLine& line, bool animate);
   TextLine LineText(const Slot& slot, const std::wstring& text) const;
@@ -327,11 +365,13 @@ class SetupWindow final : private SettingsPanel::Host {
   void ShowUpdate(const UpdateStatus& status);
   bool CanClose() const { return phase_ == Phase::kIdle || phase_ == Phase::kDone || phase_ == Phase::kUpdating; }
 
-  // Opening into Settings.
+  // Opening into Settings, and back.
   void Prepare();
   void PrepareShadow();
   void OpenSettings();
   void ShowSettingsNow();
+  void CloseSettings();
+  void ShowAboutNow();
   bool BeginStage();
   void StartMove();
   void Cloak(bool cloaked);
@@ -372,14 +412,25 @@ class SetupWindow final : private SettingsPanel::Host {
   Piece version_;
   Heading heading_;
   bool version_moves_ = false;
+  POINT about_spots_[3] = {};  // Where the icon, title, and version end up as Settings gives way to the About window.
+  RECT about_title_{};         // The About window's title, as a screen reader finds it.
   Close close_;
   bool close_hover_ = false;
   bool close_pressed_ = false;
+  ComPtr<IDCompositionVisual> heading_veil_;
+  ComPtr<IDCompositionEffectGroup> heading_veil_effect_;
+  AnimFloat heading_veil_alpha_;
+  Chrome chrome_hover_ = Chrome::kNone;
+  Chrome chrome_pressed_ = Chrome::kNone;
   std::unique_ptr<SettingsPanel> panel_;
   ComPtr<IDCompositionVisual> panel_root_;
+  ComPtr<IDCompositionEffectGroup> panel_effect_;  // Fades the page out as Settings gives way.
+  AnimFloat panel_alpha_;
   bool panel_ready_ = false;
   bool panel_held_ = false;
   bool redraw_always_ = false;
+  RECT settings_rect_{};  // Where Settings was left, and opens again.
+  std::unique_ptr<TextAccess> access_;
   // The stage: a see-through window over the old place and the new, on which the window is drawn while it grows.
   HWND stage_ = nullptr;
   ComPtr<IDCompositionTarget> stage_target_;
@@ -540,6 +591,7 @@ int SetupWindow::Run() {
   }
   Rebuild(false);
   FitWindow(&work, nullptr);
+  access_ = std::make_unique<TextAccess>(window_, [this] { return Readable(); });
   ShowWindow(window_, SW_SHOWNORMAL);
   SetForegroundWindow(window_);
   PollStatus();
@@ -550,8 +602,11 @@ int SetupWindow::Run() {
     DispatchMessageW(&message);
   }
   if (worker_.joinable()) worker_.join();
+  access_.reset();
   ClearStage();
   panel_.reset();
+  panel_alpha_ = AnimFloat{};
+  heading_veil_alpha_ = AnimFloat{};
   for (ButtonVisuals& button : buttons_visual_) button = ButtonVisuals{};
   for (Slot& slot : lines_) slot = Slot{};
   logo_ = Piece{};
@@ -560,6 +615,9 @@ int SetupWindow::Run() {
   close_ = Close{};
   DropAbout();
   layer_alpha_ = AnimFloat{};
+  heading_veil_effect_.Reset();
+  heading_veil_.Reset();
+  panel_effect_.Reset();
   panel_root_.Reset();
   scene_.Reset();
   background_.Reset();
@@ -610,10 +668,13 @@ void SetupWindow::FitWindow(const RECT* work, const POINT* top_left) {
   SetWindowPos(window_, nullptr, x, y, client_width_, client_height_, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-// A share of the work area of the window's monitor, centered there.
+// Where Settings was last left, while that is on the window's monitor; otherwise a share of the work area there,
+// centered.
 RECT SetupWindow::SettingsRect() const {
+  const HMONITOR here = MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (!IsRectEmpty(&settings_rect_) && MonitorFromRect(&settings_rect_, MONITOR_DEFAULTTONULL) == here) return settings_rect_;
   MONITORINFO monitor{sizeof(monitor)};
-  GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor);
+  GetMonitorInfoW(here, &monitor);
   const RECT& work = monitor.rcWork;
   const float work_width = static_cast<float>(work.right - work.left);
   const float work_height = static_cast<float>(work.bottom - work.top);
@@ -676,6 +737,13 @@ void SetupWindow::Rebuild(bool fade) {
   hover_ = -1;
   close_hover_ = false;
   close_pressed_ = false;
+  chrome_hover_ = Chrome::kNone;
+  chrome_pressed_ = Chrome::kNone;
+  heading_veil_alpha_ = AnimFloat{};
+  heading_veil_effect_.Reset();
+  heading_veil_.Reset();
+  panel_alpha_ = AnimFloat{};
+  panel_effect_.Reset();
   ComPtr<IDCompositionVisual> old = layer_;
   layer_ = compositor_.CreateVisual();
   layer_effect_ = compositor_.CreateEffectGroup();
@@ -765,33 +833,63 @@ SetupWindow::Heading SetupWindow::MakeHeading() const {
 }
 
 // The icon over the title, the two lines, and the buttons, below the band that carries the window.
-void SetupWindow::BuildAbout() {
-  const config::SetupPalette& colors = palette();
+SetupWindow::AboutLayout SetupWindow::LayoutAbout() const {
+  AboutLayout layout;
   const float band = Px(config::kCaptionHeight);
-  const int logo_size = static_cast<int>(Px(config::kSetupLogoSize));
-  const TextLine title = RenderTitle(static_cast<int>(Px(config::kSetupTitleSize)), colors.title);
-  client_width_ = static_cast<int>(Px(config::kSetupWidth));
-  const float logo_top = band + Px(config::kSetupLogoTop);
-  const float title_baseline = std::round(logo_top + logo_size + Px(config::kSetupTitleGap) + title.cap_height);
-  const float baselines[2] = {title_baseline + Px(config::kSetupFirstLineGap), title_baseline + Px(config::kSetupFirstLineGap) + Px(config::kSetupLineGap)};
+  layout.logo_size = static_cast<int>(Px(config::kSetupLogoSize));
+  layout.title = RenderTitle(static_cast<int>(Px(config::kSetupTitleSize)), palette().title);
+  layout.width = static_cast<int>(Px(config::kSetupWidth));
+  layout.logo_top = band + Px(config::kSetupLogoTop);
+  layout.title_baseline = std::round(layout.logo_top + layout.logo_size + Px(config::kSetupTitleGap) + layout.title.cap_height);
+  layout.baselines[0] = layout.title_baseline + Px(config::kSetupFirstLineGap);
+  layout.baselines[1] = layout.baselines[0] + Px(config::kSetupLineGap);
   const int button_width = static_cast<int>(Px(config::kSetupButtonWidth));
   const int button_height = static_cast<int>(Px(config::kSetupButtonHeight));
-  RECT rects[2] = {};
-  int top = static_cast<int>(baselines[1] + Px(config::kSetupButtonGap));
+  int top = static_cast<int>(layout.baselines[1] + Px(config::kSetupButtonGap));
   for (int i = 0; i < button_count(); ++i) {
-    const int left = (client_width_ - button_width) / 2;
-    rects[i] = RECT{left, top, left + button_width, top + button_height};
+    const int left = (layout.width - button_width) / 2;
+    layout.rects[i] = RECT{left, top, left + button_width, top + button_height};
     top += button_height + static_cast<int>(Px(config::kSetupButtonSpacing));
   }
-  client_height_ = static_cast<int>(rects[button_count() - 1].bottom + Px(config::kSetupBottom));
+  layout.height = static_cast<int>(layout.rects[button_count() - 1].bottom + Px(config::kSetupBottom));
+  return layout;
+}
 
+void SetupWindow::BuildAbout() {
+  const AboutLayout layout = LayoutAbout();
+  client_width_ = layout.width;
+  client_height_ = layout.height;
+  BuildAboutBody(layout);
+
+  if (mode_ == SetupWindowMode::kAbout) {
+    panel_root_ = compositor_.CreateVisual();
+    scene_->AddVisual(panel_root_.Get(), FALSE, nullptr);
+  }
+
+  const TextLine& title = layout.title;
+  BuildPiece(logo_, RenderLogo(layout.logo_size), (layout.width - layout.logo_size) * 0.5f, layout.logo_top);
+  logo_.advance = static_cast<float>(layout.logo_size);
+  BuildPiece(title_, title.image, (layout.width - title.advance) * 0.5f - title.origin, layout.title_baseline - title.baseline);
+  title_.origin = title.origin;
+  title_.baseline = title.baseline;
+  title_.advance = title.advance;
+  BuildPiece(version_, Image{}, 0.0f, 0.0f);
+  version_.alpha.Snap(0.0f);
+  const LONG title_left = std::lround((layout.width - title.advance) * 0.5f);
+  about_title_ = RECT{title_left, std::lround(layout.title_baseline - title.cap_height), title_left + std::lround(title.advance),
+                      std::lround(layout.title_baseline)};
+}
+
+// What only the About view shows: the two lines and the buttons, in a visual that fades and moves as one.
+void SetupWindow::BuildAboutBody(const AboutLayout& layout) {
+  const config::SetupPalette& colors = palette();
   DropAbout();
   about_ = compositor_.CreateVisual();
   about_effect_ = compositor_.CreateEffectGroup();
   about_->SetEffect(about_effect_.Get());
   about_scale_ = compositor_.CreateScale();
-  about_scale_->SetCenterX(client_width_ * 0.5f);
-  about_scale_->SetCenterY(client_height_ * 0.5f);
+  about_scale_->SetCenterX(layout.width * 0.5f);
+  about_scale_->SetCenterY(layout.height * 0.5f);
   about_->SetTransform(about_scale_.Get());
   scene_->AddVisual(about_.Get(), FALSE, nullptr);
   about_alpha_.Bind(about_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
@@ -804,30 +902,16 @@ void SetupWindow::BuildAbout() {
   about_x_.Snap(0.0f);
   about_y_.Snap(0.0f);
 
-  if (mode_ == SetupWindowMode::kAbout) {
-    panel_root_ = compositor_.CreateVisual();
-    scene_->AddVisual(panel_root_.Get(), FALSE, nullptr);
-  }
-
-  BuildPiece(logo_, RenderLogo(logo_size), (client_width_ - logo_size) * 0.5f, logo_top);
-  logo_.advance = static_cast<float>(logo_size);
-  BuildPiece(title_, title.image, (client_width_ - title.advance) * 0.5f - title.origin, title_baseline - title.baseline);
-  title_.origin = title.origin;
-  title_.baseline = title.baseline;
-  title_.advance = title.advance;
-  BuildPiece(version_, Image{}, 0.0f, 0.0f);
-  version_.alpha.Snap(0.0f);
-
   for (int i = 0; i < 2; ++i) {
     lines_[i] = Slot{};
-    lines_[i].x = client_width_ * 0.5f;
-    lines_[i].y = baselines[i];
+    lines_[i].x = layout.width * 0.5f;
+    lines_[i].y = layout.baselines[i];
     lines_[i].pixels = static_cast<int>(Px(config::kSetupLineSize));
     lines_[i].color = colors.text;
     BuildSlot(lines_[i], about_.Get());
     ShowText(lines_[i], LineText(lines_[i], line_text_[i]), false);
   }
-  for (int i = 0; i < button_count(); ++i) BuildButton(i, rects[i], about_.Get(), static_cast<int>(Px(config::kSetupButtonFontSize)));
+  for (int i = 0; i < button_count(); ++i) BuildButton(i, layout.rects[i], about_.Get(), static_cast<int>(Px(config::kSetupButtonFontSize)));
 }
 
 // Settings at the window's size: the heading in the corner, the panel, and the window's own rows in it.
@@ -838,6 +922,7 @@ void SetupWindow::BuildSettings() {
   panel_->Build(panel_root_.Get(), SIZE{client_width_, client_height_}, scale_, light_, true);
   panel_ready_ = true;
   heading_ = MakeHeading();
+  BuildHeadingVeil();
   BuildPiece(logo_, heading_.logo, static_cast<float>(heading_.logo_at.x), static_cast<float>(heading_.logo_at.y));
   BuildPiece(title_, heading_.title.image, static_cast<float>(heading_.title_at.x), static_cast<float>(heading_.title_at.y));
   BuildPiece(version_, heading_.version.image, static_cast<float>(heading_.version_at.x), static_cast<float>(heading_.version_at.y));
@@ -905,10 +990,182 @@ void SetupWindow::BuildClose() {
   close_.face.Bind(close_.face_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   close_.ink.Bind(close_.ink_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
   close_.lit.Bind(close_.lit_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+
+  // The arrow back sits just left of the cross, under a veil as a caption button's.
+  close_.back = compositor_.CreateVisual();
+  close_.back_effect = compositor_.CreateEffectGroup();
+  close_.back->SetEffect(close_.back_effect.Get());
+  scene_->AddVisual(close_.back.Get(), FALSE, nullptr);
+  close_.x.Bind(close_.back.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), -width);
+  ComPtr<IDCompositionVisual> veil = compositor_.CreateSolidVisual(Argb(palette().secondary.hover), width, height);
+  close_.back_veil_effect = compositor_.CreateEffectGroup();
+  veil->SetEffect(close_.back_veil_effect.Get());
+  close_.back->AddVisual(veil.Get(), FALSE, nullptr);
+  const int arrow = static_cast<int>(Px(config::kBackGlyph));
+  ComPtr<IDCompositionVisual> glyph_visual = compositor_.CreateVisual();
+  glyph_visual->SetContent(compositor_.CreateSurface(RenderBackGlyph(arrow, stroke, palette().title), false).Get());
+  glyph_visual->SetOffsetX(std::round((width - arrow) * 0.5f));
+  glyph_visual->SetOffsetY(std::round((height - arrow) * 0.5f));
+  close_.back->AddVisual(glyph_visual.Get(), FALSE, nullptr);
+  close_.back_shown.Bind(close_.back_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  close_.back_veil.Bind(close_.back_veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+
   close_.x.Snap(client_width_ - width);
   close_.face.Snap(0.0f);
   close_.lit.Snap(0.0f);
   close_.ink.Snap(CanClose() ? 1.0f : config::kCloseDisabledAlpha);
+  close_.back_shown.Snap(view_ == View::kSettings ? 1.0f : 0.0f);
+  close_.back_veil.Snap(0.0f);
+}
+
+// The icon with the title and version beside it, with room around them.
+RECT SetupWindow::HeadingRect() const {
+  const float pad = Px(config::kHeadingPad);
+  const float logo = Px(config::kHeaderLogo);
+  const float inset = LogoInset(static_cast<int>(logo));
+  const float right = heading_.pen + std::max(heading_.title.advance, heading_.version.advance);
+  return RECT{std::lround(heading_.logo_at.x + inset - pad), std::lround(heading_.logo_at.y + inset - pad), std::lround(right + pad),
+              std::lround(heading_.logo_at.y + logo - inset + pad)};
+}
+
+// A veil under the heading while the pointer is on it, in the scene under everything else.
+void SetupWindow::BuildHeadingVeil() {
+  const RECT rect = HeadingRect();
+  const float width = static_cast<float>(rect.right - rect.left);
+  const float height = static_cast<float>(rect.bottom - rect.top);
+  heading_veil_alpha_ = AnimFloat{};
+  heading_veil_ = compositor_.CreateVisual();
+  ComPtr<IDCompositionRectangleClip> clip = compositor_.CreateClip();
+  clip->SetLeft(0.0f);
+  clip->SetTop(0.0f);
+  clip->SetRight(width);
+  clip->SetBottom(height);
+  SetClipRadii(clip.Get(), Px(config::kSectionRadius), nullptr);
+  heading_veil_->SetClip(clip.Get());
+  heading_veil_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  heading_veil_->SetOffsetX(static_cast<float>(rect.left));
+  heading_veil_->SetOffsetY(static_cast<float>(rect.top));
+  heading_veil_->AddVisual(compositor_.CreateSolidVisual(Argb(palette().secondary.hover), width, height).Get(), FALSE, nullptr);
+  heading_veil_effect_ = compositor_.CreateEffectGroup();
+  heading_veil_->SetEffect(heading_veil_effect_.Get());
+  heading_veil_alpha_.Bind(heading_veil_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  heading_veil_alpha_.Snap(0.0f);
+  scene_->AddVisual(heading_veil_.Get(), TRUE, nullptr);
+}
+
+SetupWindow::Chrome SetupWindow::ChromeAt(POINT point) const {
+  if (mode_ != SetupWindowMode::kAbout || view_ != View::kSettings || moving_) return Chrome::kNone;
+  const LONG width = static_cast<LONG>(Px(config::kCloseWidth));
+  const RECT back{client_width_ - width * 2, 0, client_width_ - width, static_cast<LONG>(Px(config::kCloseHeight))};
+  if (PtInRect(&back, point)) return Chrome::kBack;
+  const RECT heading = HeadingRect();
+  return PtInRect(&heading, point) ? Chrome::kHeading : Chrome::kNone;
+}
+
+void SetupWindow::SetChromeHover(Chrome over) {
+  if (over == chrome_hover_) return;
+  chrome_hover_ = over;
+  UpdateChrome();
+}
+
+void SetupWindow::UpdateChrome() {
+  const TimeBase now = compositor_.Now();
+  const float hover = palette().secondary.hover_alpha;
+  const auto alpha = [&](Chrome which) { return chrome_hover_ == which ? hover * (chrome_pressed_ == which ? 2.0f : 1.0f) : 0.0f; };
+  if (close_.back != nullptr) close_.back_veil.To(device(), now, alpha(Chrome::kBack), config::kSetupHover);
+  if (heading_veil_ != nullptr) heading_veil_alpha_.To(device(), now, alpha(Chrome::kHeading), config::kSetupHover);
+  compositor_.Commit();
+}
+
+// Settings is sized by its edges, which take the pointer a few pixels in, the top's fewer, and more at the corners.
+int SetupWindow::ResizeHit(POINT point) const {
+  if (view_ != View::kSettings || moving_) return HTNOWHERE;
+  const LONG edge = static_cast<LONG>(Px(config::kResizeEdge));
+  const LONG top_edge = std::max<LONG>(edge / 2, 1);
+  const LONG corner = static_cast<LONG>(Px(config::kResizeCorner));
+  const bool left = point.x < edge;
+  const bool right = point.x >= client_width_ - edge;
+  const bool top = point.y < top_edge;
+  const bool bottom = point.y >= client_height_ - edge;
+  const bool near_left = point.x < corner;
+  const bool near_right = point.x >= client_width_ - corner;
+  const bool near_top = point.y < corner;
+  const bool near_bottom = point.y >= client_height_ - corner;
+  if ((top && near_left) || (left && near_top)) return HTTOPLEFT;
+  if ((top && near_right) || (right && near_top)) return HTTOPRIGHT;
+  if ((bottom && near_left) || (left && near_bottom)) return HTBOTTOMLEFT;
+  if ((bottom && near_right) || (right && near_bottom)) return HTBOTTOMRIGHT;
+  if (left) return HTLEFT;
+  if (right) return HTRIGHT;
+  if (top) return HTTOP;
+  if (bottom) return HTBOTTOM;
+  return HTNOWHERE;
+}
+
+// Only Settings has a sizing frame, which Windows needs to size the window by its edges.
+void SetupWindow::SetResizable(bool resizable) {
+  const LONG_PTR style = GetWindowLongPtrW(window_, GWL_STYLE);
+  const LONG_PTR wanted = resizable ? (style | WS_THICKFRAME) : (style & ~static_cast<LONG_PTR>(WS_THICKFRAME));
+  if (wanted == style) return;
+  SetWindowLongPtrW(window_, GWL_STYLE, wanted);
+  SetWindowPos(window_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+// While Settings is being sized, the frame and background follow at once, and the page is laid out again once the size
+// holds for a moment, or the sizing is over.
+void SetupWindow::OnResized(int width, int height) {
+  if (width <= 0 || height <= 0 || (width == client_width_ && height == client_height_)) return;
+  client_width_ = width;
+  client_height_ = height;
+  FillBackground();
+  close_.x.Snap(client_width_ - Px(config::kCloseWidth));
+  compositor_.Commit();
+  SetTimer(window_, kResizeTimer, kResizeWaitMs, nullptr);
+}
+
+void SetupWindow::Relayout() {
+  KillTimer(window_, kResizeTimer);
+  if (view_ != View::kSettings || moving_) return;
+  if (panel_held_) {
+    panel_held_ = false;
+    panel_->OnCancel();
+  }
+  Rebuild(false);
+}
+
+// What a screen reader finds: the heading and the panel's text in Settings, the title and lines in the About window.
+std::vector<ReadableText> SetupWindow::Readable() const {
+  std::vector<ReadableText> lines;
+  if (moving_) return lines;
+  if (view_ == View::kSettings && panel_ != nullptr) {
+    const auto spot = [](const TextLine& line, POINT at) {
+      return RECT{at.x, at.y, at.x + line.image.width(), at.y + line.image.height()};
+    };
+    lines.push_back(ReadableText{config::kSetupTitleUpright + std::wstring(config::kSetupTitleItalic), spot(heading_.title, heading_.title_at), 0, false});
+    lines.push_back(ReadableText{VersionText(), spot(heading_.version, heading_.version_at), 0, false});
+    for (ReadableText& line : panel_->Readable()) lines.push_back(std::move(line));
+    return lines;
+  }
+  lines.push_back(ReadableText{config::kSetupTitleUpright + std::wstring(config::kSetupTitleItalic), about_title_, 0, false});
+  for (int i = 0; i < 2; ++i) {
+    const Slot& slot = lines_[i];
+    const std::wstring& text = line_text_[i];
+    if (text.empty()) continue;
+    const float width = MeasureText(text.c_str(), slot.pixels, TextFace(slot.color));
+    lines.push_back(ReadableText{text,
+                                 RECT{std::lround(slot.x - width * 0.5f), std::lround(slot.y - slot.pixels), std::lround(slot.x + width * 0.5f),
+                                      std::lround(slot.y + slot.pixels * 0.3f)},
+                                 0, false});
+  }
+  return lines;
+}
+
+std::wstring SetupWindow::PlaceText(SettingsPanel::Place place) const {
+  return line_text_[place == SettingsPanel::Place::kUpdateLine ? 0 : 1];
+}
+
+IDCompositionVisual* SetupWindow::PlaceInk(SettingsPanel::Place place) const {
+  return lines_[place == SettingsPanel::Place::kUpdateLine ? 0 : 1].visual[0].Get();
 }
 
 bool SetupWindow::OverClose(POINT point) const {
@@ -1034,6 +1291,7 @@ void SetupWindow::SetLine(int index, const std::wstring& text, bool animate) {
   if (text == line_text_[index]) return;
   line_text_[index] = text;
   ShowText(lines_[index], LineText(lines_[index], text), animate);
+  if (view_ == View::kSettings && !moving_ && panel_ != nullptr) panel_->TextChanged();
   compositor_.Commit();
 }
 
@@ -1445,6 +1703,7 @@ void SetupWindow::OpenSettings() {
   if (!panel_ready_ || !panel_->BuiltFor(size, scale_, light_)) panel_->Build(panel_root_.Get(), size, scale_, light_, false);
   panel_ready_ = true;
   heading_ = MakeHeading();
+  BuildHeadingVeil();
   // The version line moves up under the title, when the version is what it says.
   version_moves_ = line_text_[0] == VersionText();
   if (version_moves_) {
@@ -1477,6 +1736,108 @@ void SetupWindow::OpenSettings() {
 
 // Without motion: the window is simply drawn as Settings, at its new place and size.
 void SetupWindow::ShowSettingsNow() {
+  ClearStage();
+  moving_ = false;
+  Rebuild(false);
+  SetWindowPos(window_, nullptr, to_.left, to_.top, to_.right - to_.left, to_.bottom - to_.top, SWP_NOZORDER | SWP_NOACTIVATE);
+  SetResizable(true);
+}
+
+// Back to the About window, centered where Settings was and kept on its monitor: the page fades out where it is, the
+// heading grows back into the icon and title, the version moves down into its line, and the lines and buttons come in
+// as the window shrinks around them.
+void SetupWindow::CloseSettings() {
+  if (mode_ != SetupWindowMode::kAbout || view_ != View::kSettings || moving_) return;
+  KillTimer(window_, kResizeTimer);
+  panel_->StopRecording();
+  if (panel_held_) {
+    panel_held_ = false;
+    panel_->OnCancel();
+  }
+  if (GetCapture() == window_) ReleaseCapture();
+  SetHover(-1);
+  ShowFocus(false);
+  SetCloseHover(false);
+  SetChromeHover(Chrome::kNone);
+  focus_ = 0;
+  GetWindowRect(window_, &from_);
+  settings_rect_ = from_;
+  SetResizable(false);
+
+  const AboutLayout layout = LayoutAbout();
+  MONITORINFO monitor{sizeof(monitor)};
+  GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor);
+  const RECT& work = monitor.rcWork;
+  const int x = std::clamp<int>((from_.left + from_.right - layout.width) / 2, work.left, std::max<int>(work.left, work.right - layout.width));
+  const int y = std::clamp<int>((from_.top + from_.bottom - layout.height) / 2, work.top, std::max<int>(work.top, work.bottom - layout.height));
+  to_ = RECT{x, y, x + layout.width, y + layout.height};
+  view_ = View::kAbout;
+  SetWindowTextW(window_, Caption());
+  hidden_[1] = false;
+  buttons_[1] = {config::kSetupSettings, Look::kSecondary};
+  client_width_ = layout.width;
+  client_height_ = layout.height;
+  about_width_ = layout.width;
+  about_height_ = layout.height;
+  if (!MotionWanted()) {
+    ShowAboutNow();
+    return;
+  }
+
+  panel_alpha_ = AnimFloat{};
+  panel_effect_ = compositor_.CreateEffectGroup();
+  panel_root_->SetEffect(panel_effect_.Get());
+  panel_alpha_.Bind(panel_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  panel_alpha_.Snap(1.0f);
+
+  // The lines and buttons wait, small and clear, in the middle of where Settings is.
+  BuildAboutBody(layout);
+  about_alpha_.Snap(0.0f);
+  about_shrink_.Snap(config::kSettingsLeaveScale);
+  about_x_.Snap(std::round((from_.right - from_.left - layout.width) * 0.5f));
+  about_y_.Snap(std::round((from_.bottom - from_.top - layout.height) * 0.5f));
+
+  // The icon and title are drawn at the About window's size, and shrunk to where the heading has them.
+  const TextLine& title = layout.title;
+  SetPiece(logo_, RenderLogo(layout.logo_size));
+  logo_.advance = static_cast<float>(layout.logo_size);
+  logo_.size.Snap(heading_.logo.width() / std::max(logo_.advance, 1.0f));
+  SetPiece(title_, title.image);
+  title_.origin = title.origin;
+  title_.baseline = title.baseline;
+  title_.advance = title.advance;
+  const float title_size = heading_.title.advance / std::max(title.advance, 1.0f);
+  title_.x.Snap(heading_.pen - title.origin * title_size);
+  title_.y.Snap(heading_.title_baseline - title.baseline * title_size);
+  title_.size.Snap(title_size);
+  about_spots_[0] = POINT{std::lround((layout.width - layout.logo_size) * 0.5f), std::lround(layout.logo_top)};
+  about_spots_[1] = POINT{std::lround((layout.width - title.advance) * 0.5f - title.origin), std::lround(layout.title_baseline - title.baseline)};
+  version_moves_ = line_text_[0] == VersionText();
+  if (version_moves_) {
+    const TextLine line = LineText(lines_[0], line_text_[0]);
+    SetPiece(version_, line.image);
+    version_.origin = line.origin;
+    version_.baseline = line.baseline;
+    version_.advance = line.advance;
+    const float version_size = heading_.version.advance / std::max(line.advance, 1.0f);
+    version_.x.Snap(heading_.pen - line.origin * version_size);
+    version_.y.Snap(heading_.version_baseline - line.baseline * version_size);
+    version_.size.Snap(version_size);
+    about_spots_[2] = POINT{std::lround(lines_[0].x - line.advance * 0.5f - line.origin), std::lround(lines_[0].y - line.baseline)};
+    for (AnimFloat& alpha : lines_[0].alpha) alpha.Snap(0.0f);
+  }
+  moving_ = true;
+  cloaked_ = false;
+  if (!BeginStage()) {
+    moving_ = false;
+    ShowAboutNow();
+    return;
+  }
+  compositor_.Commit();
+  SetTimer(window_, kStageTimer, kFrameWaitMs, nullptr);
+}
+
+void SetupWindow::ShowAboutNow() {
   ClearStage();
   moving_ = false;
   Rebuild(false);
@@ -1515,7 +1876,7 @@ bool SetupWindow::BeginStage() {
 
 // In one commit the scene moves from the window onto the stage, exactly where it was, and everything sets off: the
 // window's outline grows to its new place and size, the heading settles into the corner, the About lines give way, and
-// the sections and page rise in.
+// the sections and page rise in. Going back, the outline shrinks and each of these goes the other way.
 void SetupWindow::StartMove() {
   KillTimer(window_, kStageTimer);
   const bool rounded = IsWindows11();
@@ -1623,28 +1984,48 @@ void SetupWindow::StartMove() {
   card_w_.To(device(), now, to_width, open);
   card_h_.To(device(), now, to_height, open);
 
-  logo_.x.To(device(), now, static_cast<float>(heading_.logo_at.x), open);
-  logo_.y.To(device(), now, static_cast<float>(heading_.logo_at.y), open);
-  logo_.size.To(device(), now, heading_.logo.width() / std::max(logo_.advance, 1.0f), open);
-  const float title_size = heading_.title.advance / std::max(title_.advance, 1.0f);
-  title_.x.To(device(), now, heading_.pen - title_.origin * title_size, open);
-  title_.y.To(device(), now, heading_.title_baseline - title_.baseline * title_size, open);
-  title_.size.To(device(), now, title_size, open);
-  if (version_moves_) {
-    const float version_size = heading_.version.advance / std::max(version_.advance, 1.0f);
-    version_.x.To(device(), now, heading_.pen - version_.origin * version_size, open);
-    version_.y.To(device(), now, heading_.version_baseline - version_.baseline * version_size, open);
-    version_.size.To(device(), now, version_size, open);
+  if (view_ == View::kSettings) {
+    logo_.x.To(device(), now, static_cast<float>(heading_.logo_at.x), open);
+    logo_.y.To(device(), now, static_cast<float>(heading_.logo_at.y), open);
+    logo_.size.To(device(), now, heading_.logo.width() / std::max(logo_.advance, 1.0f), open);
+    const float title_size = heading_.title.advance / std::max(title_.advance, 1.0f);
+    title_.x.To(device(), now, heading_.pen - title_.origin * title_size, open);
+    title_.y.To(device(), now, heading_.title_baseline - title_.baseline * title_size, open);
+    title_.size.To(device(), now, title_size, open);
+    if (version_moves_) {
+      const float version_size = heading_.version.advance / std::max(version_.advance, 1.0f);
+      version_.x.To(device(), now, heading_.pen - version_.origin * version_size, open);
+      version_.y.To(device(), now, heading_.version_baseline - version_.baseline * version_size, open);
+      version_.size.To(device(), now, version_size, open);
+    } else {
+      version_.alpha.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+    }
+    about_alpha_.To(device(), now, 0.0f, config::kSettingsLeave);
+    about_shrink_.To(device(), now, config::kSettingsLeaveScale, config::kSettingsLeave);
+    about_x_.To(device(), now, (to_width - about_width_) * 0.5f, open);
+    about_y_.To(device(), now, (to_height - about_height_) * 0.5f, open);
+    close_.back_shown.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+    panel_->Arrive(now);
   } else {
-    version_.alpha.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+    // Back to the About window: the same moves the other way.
+    Piece* pieces[] = {&logo_, &title_, &version_};
+    for (int i = 0; i < 3; ++i) {
+      if (i == 2 && !version_moves_) {
+        version_.alpha.To(device(), now, 0.0f, config::kSettingsLeave);
+        continue;
+      }
+      pieces[i]->x.To(device(), now, static_cast<float>(about_spots_[i].x), open);
+      pieces[i]->y.To(device(), now, static_cast<float>(about_spots_[i].y), open);
+      pieces[i]->size.To(device(), now, 1.0f, open);
+    }
+    about_alpha_.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+    about_shrink_.To(device(), now, 1.0f, open);
+    about_x_.To(device(), now, 0.0f, open);
+    about_y_.To(device(), now, 0.0f, open);
+    close_.back_shown.To(device(), now, 0.0f, config::kSettingsLeave);
+    panel_alpha_.To(device(), now, 0.0f, config::kSettingsLeave);
   }
-
-  about_alpha_.To(device(), now, 0.0f, config::kSettingsLeave);
-  about_shrink_.To(device(), now, config::kSettingsLeaveScale, config::kSettingsLeave);
-  about_x_.To(device(), now, (to_width - about_width_) * 0.5f, open);
-  about_y_.To(device(), now, (to_height - about_height_) * 0.5f, open);
   close_.x.To(device(), now, to_width - Px(config::kCloseWidth), open);
-  panel_->Arrive(now);
   compositor_.Commit();
 
   // The window comes back once its outline is within half a pixel of where it ends, and stays there.
@@ -1686,9 +2067,17 @@ void SetupWindow::Land() {
 }
 
 // In one commit the scene goes back into the window, under its own frame and shadow now, and the stage is left empty.
-// The heading is drawn sharp at its new size.
+// The heading is drawn sharp at its new size. Back as the About window, it is drawn afresh, at rest just as the stage
+// shows it.
 void SetupWindow::Swap() {
   KillTimer(window_, kSwapTimer);
+  if (view_ == View::kAbout) {
+    stage_root_->RemoveAllVisuals();
+    moving_ = false;
+    Rebuild(false);
+    SetTimer(window_, kClearTimer, kClearWaitMs, nullptr);
+    return;
+  }
   card_inner_->RemoveVisual(scene_.Get());
   layer_->AddVisual(scene_.Get(), FALSE, nullptr);
   stage_root_->RemoveAllVisuals();
@@ -1706,9 +2095,11 @@ void SetupWindow::Swap() {
   }
   DropAbout();
   close_.x.Snap(client_width_ - Px(config::kCloseWidth));
+  close_.back_shown.Snap(1.0f);
   moving_ = false;
   compositor_.Commit();
   SetTimer(window_, kClearTimer, kClearWaitMs, nullptr);
+  SetResizable(true);
 }
 
 void SetupWindow::ClearStage() {
@@ -1744,15 +2135,56 @@ LRESULT CALLBACK SetupWindow::Proc(HWND window, UINT message, WPARAM wparam, LPA
 LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     case WM_NCHITTEST: {
-      // The band along the top of Settings carries the window, and in the About window all but its buttons do.
+      // Settings is sized by its edges, and its band carries the window but where the heading, the arrow back, or the
+      // page's title take the pointer. In the About window all but its buttons carry it.
       POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
       ScreenToClient(window_, &point);
-      if (moving_ || OverClose(point)) return HTCLIENT;
-      if (view_ == View::kSettings) return point.y < Px(config::kHeaderBand) ? HTCAPTION : HTCLIENT;
+      if (moving_) return HTCLIENT;
+      const int edge = ResizeHit(point);
+      if (edge != HTNOWHERE) return edge;
+      if (OverClose(point)) return HTCLIENT;
+      if (view_ == View::kSettings) {
+        if (point.y >= Px(config::kHeaderBand) || ChromeAt(point) != Chrome::kNone || panel_->Selecting() || panel_->OverText(point)) return HTCLIENT;
+        return HTCAPTION;
+      }
       return HitTest(point) >= 0 ? HTCLIENT : HTCAPTION;
     }
     case WM_NCACTIVATE:
       return DefWindowProcW(window_, message, wparam, -1);
+    case WM_SETCURSOR:
+      // Over text the page would select, an I-beam.
+      if (LOWORD(lparam) == HTCLIENT && view_ == View::kSettings && !moving_ && panel_ != nullptr) {
+        POINT point{};
+        GetCursorPos(&point);
+        ScreenToClient(window_, &point);
+        if (panel_->Selecting() || (pressed_ < 0 && !panel_held_ && HitTest(point) < 0 && ChromeAt(point) == Chrome::kNone && !OverClose(point) &&
+                                    panel_->OverText(point))) {
+          SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
+          return TRUE;
+        }
+      }
+      return DefWindowProcW(window_, message, wparam, lparam);
+    case WM_GETOBJECT:
+      if (access_ != nullptr) {
+        if (const LRESULT result = access_->OnGetObject(wparam, lparam)) return result;
+      }
+      return DefWindowProcW(window_, message, wparam, lparam);
+    case WM_GETMINMAXINFO:
+      // Settings can be made smaller than it opens, down to a least size, or the work area if that is smaller.
+      if (view_ == View::kSettings && !moving_) {
+        MONITORINFO monitor{sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor);
+        auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+        info->ptMinTrackSize.x = std::min<LONG>(std::lround(config::kSettingsLeastWidth * scale_), monitor.rcWork.right - monitor.rcWork.left);
+        info->ptMinTrackSize.y = std::min<LONG>(std::lround(config::kSettingsLeastHeight * scale_), monitor.rcWork.bottom - monitor.rcWork.top);
+      }
+      return 0;
+    case WM_SIZE:
+      if (view_ == View::kSettings && !moving_ && wparam != SIZE_MINIMIZED) OnResized(LOWORD(lparam), HIWORD(lparam));
+      return 0;
+    case WM_EXITSIZEMOVE:
+      if (KillTimer(window_, kResizeTimer)) Relayout();
+      return 0;
     case WM_MOUSEMOVE: {
       if (!tracking_) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
@@ -1764,6 +2196,10 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         SetCloseHover(OverClose(point));
         return 0;
       }
+      if (chrome_pressed_ != Chrome::kNone) {
+        SetChromeHover(ChromeAt(point) == chrome_pressed_ ? chrome_pressed_ : Chrome::kNone);
+        return 0;
+      }
       if (panel_held_) {
         panel_->OnMove(point);
         return 0;
@@ -1773,6 +2209,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
       }
       SetCloseHover(OverClose(point));
+      SetChromeHover(ChromeAt(point));
       SetHover(HitTest(point));
       if (view_ == View::kSettings) panel_->OnMove(point);
       return 0;
@@ -1781,6 +2218,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       tracking_ = false;
       if (pressed_ < 0) SetHover(-1);
       if (!close_pressed_) SetCloseHover(false);
+      if (chrome_pressed_ == Chrome::kNone) SetChromeHover(Chrome::kNone);
       if (view_ == View::kSettings && !panel_held_) panel_->OnLeave();
       return 0;
     case WM_LBUTTONDOWN: {
@@ -1793,6 +2231,14 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
           SetCapture(window_);
           UpdateClose();
         }
+        return 0;
+      }
+      if (const Chrome chrome = ChromeAt(point); chrome != Chrome::kNone) {
+        panel_->StopRecording();
+        chrome_pressed_ = chrome;
+        chrome_hover_ = chrome;
+        SetCapture(window_);
+        UpdateChrome();
         return 0;
       }
       const int index = HitTest(point);
@@ -1826,6 +2272,16 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (close_hover_) PostMessageW(window_, WM_CLOSE, 0, 0);
         return 0;
       }
+      if (chrome_pressed_ != Chrome::kNone) {
+        const Chrome pressed = chrome_pressed_;
+        chrome_pressed_ = Chrome::kNone;
+        ReleaseCapture();
+        const bool inside = ChromeAt(point) == pressed;
+        chrome_hover_ = inside ? pressed : Chrome::kNone;
+        UpdateChrome();
+        if (inside) CloseSettings();
+        return 0;
+      }
       if (panel_held_) {
         panel_held_ = false;
         ReleaseCapture();
@@ -1852,6 +2308,11 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         close_pressed_ = false;
         close_hover_ = false;
         UpdateClose();
+      }
+      if (chrome_pressed_ != Chrome::kNone) {
+        chrome_pressed_ = Chrome::kNone;
+        chrome_hover_ = Chrome::kNone;
+        UpdateChrome();
       }
       if (panel_held_) {
         panel_held_ = false;
@@ -1884,7 +2345,9 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_KEYDOWN:
       if (moving_) return 0;
       if (view_ == View::kSettings && panel_->OnKey(wparam)) return 0;
-      if (wparam == VK_TAB) {
+      if (wparam == VK_BACK && view_ == View::kSettings) {
+        CloseSettings();
+      } else if (wparam == VK_TAB) {
         if (focus_shown_ || !Reachable(focus_)) focus_ = NextReachable(focus_, (GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
         ShowFocus(Reachable(focus_));
       } else if (wparam == VK_RETURN || wparam == VK_SPACE) {
@@ -1893,6 +2356,16 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         PostMessageW(window_, WM_CLOSE, 0, 0);
       }
       return 0;
+    // Alt+Left and the mouse's back button go back to the About window too.
+    case WM_SYSKEYDOWN:
+      if (wparam == VK_LEFT && view_ == View::kSettings && !moving_) {
+        CloseSettings();
+        return 0;
+      }
+      return DefWindowProcW(window_, message, wparam, lparam);
+    case WM_XBUTTONUP:
+      if (GET_XBUTTON_WPARAM(wparam) == XBUTTON1 && view_ == View::kSettings && !moving_) CloseSettings();
+      return TRUE;
     case kMsgSetupStep:
       OnStep(static_cast<int>(wparam));
       return 0;
@@ -1922,6 +2395,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         case kSwapTimer: Swap(); break;
         case kClearTimer: ClearStage(); break;
         case kRedrawTimer: OnRedrawTimer(); break;
+        case kResizeTimer: Relayout(); break;
         case kFadeTimer:
           KillTimer(window_, kFadeTimer);
           if (fading_ != nullptr) {
@@ -1966,9 +2440,10 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_DESTROY:
       for (UINT_PTR timer : {kStatusTimer, kFinishTimer, kPaceTimer, kStageTimer, kCloakTimer, kLandTimer, kSwapTimer, kClearTimer,
-                             kFadeTimer, kRedrawTimer}) {
+                             kFadeTimer, kRedrawTimer, kResizeTimer}) {
         KillTimer(window_, timer);
       }
+      if (access_ != nullptr) access_->Disconnect();
       ClearStage();
       PostQuitMessage(0);
       return 0;

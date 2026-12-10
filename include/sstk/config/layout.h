@@ -258,6 +258,15 @@ inline constexpr float kSettingsMaxAspect = 1.7f;
 inline constexpr float kSettingsMinWidth = 860.0f;
 inline constexpr float kSettingsMinHeight = 600.0f;
 inline constexpr float kSettingsMaxShare = 0.94f;
+// Settings can be made any size down to this, by its edges, which take the pointer this far in.
+inline constexpr float kSettingsLeastWidth = 760.0f;
+inline constexpr float kSettingsLeastHeight = 480.0f;
+inline constexpr float kResizeEdge = 6.0f;
+inline constexpr float kResizeCorner = 14.0f;
+// Back to the About window: the heading takes a click, under a veil this far around it, and so does an arrow beside
+// the close button, drawn as the close button is.
+inline constexpr float kHeadingPad = 6.0f;
+inline constexpr float kBackGlyph = 10.0f;
 // The heading in its top-left corner: the icon, its tile in line with the sections' left edge, and beside it the title
 // over the version. The band it sits in carries the window.
 inline constexpr float kHeaderTop = 20.0f;
@@ -279,16 +288,17 @@ inline constexpr float kSectionIconLeft = 12.0f;
 inline constexpr float kSectionTextGap = 10.0f;
 inline constexpr float kSectionFontSize = 13.0f;
 inline constexpr float kSectionRadius = 6.0f;
-// The page of the chosen section. Its title stands in the band, in a heavy sans, its capitals as tall as the icon's
-// tile. Below, it scrolls: subheadings in the same face over cards of rows, each row a title over a few grey lines that
-// say what it does, and its control at the right.
-inline constexpr float kPageGap = 24.0f;       // From the sections to the page.
+// The page of the chosen section, past a hairline that parts it from the sections. Its title stands in the band, in the
+// labels' semibold display face, its capitals level with the middle of the icon's tile. Below, it scrolls under the band,
+// fading out as it goes under: subheadings in the same face over cards of rows, each row a title over a few grey lines
+// that say what it does, and its control at the right.
+inline constexpr float kPageGap = 24.0f;       // From the sections to the page, the hairline halfway.
 inline constexpr float kPageRight = 20.0f;
 inline constexpr float kPageMaxWidth = 820.0f;
 inline constexpr float kPageTop = kSectionsTop;
 inline constexpr float kPageBottom = 28.0f;
-inline constexpr const wchar_t* kPageTitleFaces[] = {L"Segoe UI Variable Display", L"Segoe UI"};
-inline constexpr int kPageTitleWeight = 700;
+inline constexpr float kPageTitleSize = 26.0f;
+inline constexpr float kScrollFade = 24.0f;    // How far under the band the page fades out, once it is scrolled.
 inline constexpr float kSubheadingSize = 15.0f;
 inline constexpr float kSubheadingHeight = 34.0f;  // Its band, its capitals in the middle, the card right under it.
 inline constexpr float kGroupRadius = 8.0f;

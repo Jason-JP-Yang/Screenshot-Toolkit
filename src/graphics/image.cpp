@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace sstk {
@@ -750,6 +751,27 @@ float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style) 
   return advance;
 }
 
+std::vector<float> MeasureCarets(const wchar_t* text, int font_pixels, const TextStyle& style) {
+  const int length = lstrlenW(text);
+  std::vector<float> carets(static_cast<size_t>(length) + 1, 0.0f);
+  if (length == 0) return carets;
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (dc == nullptr) return carets;
+  HGDIOBJ previous_font = nullptr;
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
+  if (font != nullptr) {
+    std::vector<int> extents(static_cast<size_t>(length), 0);
+    SIZE extent{};
+    if (GetTextExtentExPointW(dc, text, length, 0, nullptr, extents.data(), &extent)) {
+      for (int i = 0; i < length; ++i) carets[static_cast<size_t>(i) + 1] = static_cast<float>(extents[static_cast<size_t>(i)]) / kOversample;
+    }
+    SelectObject(dc, previous_font);
+    DeleteObject(font);
+  }
+  DeleteDC(dc);
+  return carets;
+}
+
 TextMeasurer::TextMeasurer(int font_pixels, const TextStyle& style) : dc_(CreateCompatibleDC(nullptr)) {
   if (dc_ != nullptr) font_ = SelectFace(dc_, font_pixels, style, &previous_);
 }
@@ -926,6 +948,34 @@ Image RenderCloseGlyph(int size, float stroke, uint32_t color) {
     const float d = std::min(SegmentDistance(px, py, start, start, end, end), SegmentDistance(px, py, end, start, start, end));
     return Coverage(d - stroke * 0.5f);
   });
+}
+
+Image RenderBackGlyph(int size, float stroke, uint32_t color) {
+  const float start = stroke * 0.5f;
+  const float end = static_cast<float>(size) - stroke * 0.5f;
+  const float middle = static_cast<float>(size) * 0.5f;
+  const float head = middle - start;  // The head's strokes leave the tip at forty-five degrees.
+  return RenderShape(size, size, color, [&](float px, float py) {
+    const float d = std::min({SegmentDistance(px, py, start, middle, end, middle), SegmentDistance(px, py, start, middle, start + head, start),
+                              SegmentDistance(px, py, start, middle, start + head, end)});
+    return Coverage(d - stroke * 0.5f);
+  });
+}
+
+Image RenderFade(int width, int height, uint32_t color) {
+  Image fade = Image::Allocate(std::max(width, 1), std::max(height, 1));
+  if (!fade) return fade;
+  const float r = static_cast<float>((color >> 16) & 0xFF);
+  const float g = static_cast<float>((color >> 8) & 0xFF);
+  const float b = static_cast<float>(color & 0xFF);
+  uint8_t* out = fade.data();
+  for (int y = 0; y < fade.height(); ++y) {
+    const float t = (static_cast<float>(y) + 0.5f) / static_cast<float>(fade.height());
+    const float alpha = 1.0f - t * t * (3.0f - 2.0f * t);
+    const uint8_t pixel[4] = {ToByte(b * alpha), ToByte(g * alpha), ToByte(r * alpha), ToByte(alpha * 255.0f)};
+    for (int x = 0; x < fade.width(); ++x, out += 4) std::memcpy(out, pixel, 4);
+  }
+  return fade;
 }
 
 Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {

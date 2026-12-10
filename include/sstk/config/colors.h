@@ -137,6 +137,7 @@ struct SettingsPalette {
   uint32_t confirm;
   float thumb_alpha;  // The scroll bar's thumb, in the hairline's color.
   float lift_alpha;   // A markup tool's row while it is carried, in the hover color.
+  float mark_alpha;   // Under selected text, in the text's ink.
 };
 
 inline constexpr SettingsPalette kSettingsDark{
@@ -146,7 +147,7 @@ inline constexpr SettingsPalette kSettingsDark{
     0x2A2B30, 0xF3F2EF, 0x16171A,
     0x35363C,
     0xD8474C, 0.55f, 0xB3242A,
-    0.22f, 0.10f,
+    0.22f, 0.10f, 0.22f,
 };
 
 inline constexpr SettingsPalette kSettingsLight{
@@ -156,7 +157,7 @@ inline constexpr SettingsPalette kSettingsLight{
     0xE8E7E3, 0x16171A, 0xF3F2EF,
     0xD3D2CD,
     0x8E1519, 0.45f, 0xB3242A,
-    0.25f, 0.08f,
+    0.25f, 0.08f, 0.14f,
 };
 
 // The close button under the pointer, as Windows draws its own.
@@ -257,9 +258,11 @@ inline constexpr ShadowSpec kCapsuleShadow{9.0f, 0.34f, 4.0f};
 inline constexpr ShadowSpec kDragShadowWide{15.0f, 0.34f, 11.0f};
 inline constexpr ShadowSpec kDragShadowTight{3.5f, 0.16f, 2.5f};
 
-// The setup and About window's shadow while it opens into Settings, close to the one Windows gives it at rest.
-inline constexpr ShadowSpec kStageShadowWide{18.0f, 0.30f, 8.0f};
-inline constexpr ShadowSpec kStageShadowTight{2.5f, 0.16f, 1.0f};
+// The About window's shadow while it moves into Settings and back, which stands in for the one Windows gives a window
+// at rest: as large and as dark, so that the window doesn't lose it on the way. Fluent's highest elevation, a 64 pixel
+// blur 32 below with an ambient blur all around.
+inline constexpr ShadowSpec kStageShadowWide{32.0f, 0.26f, 32.0f};
+inline constexpr ShadowSpec kStageShadowTight{10.5f, 0.18f, 2.0f};
 
 // The toolbar's grip, in the controls' ink at these alphas: resting, under the pointer, and held.
 inline constexpr float kToolbarGripAlpha = 0.26f;

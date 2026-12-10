@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <initializer_list>
 #include <iterator>
@@ -224,10 +225,24 @@ TextLine SettingsPanel::Text(const std::wstring& text, float dip, uint32_t color
   return RenderText(text.c_str(), static_cast<int>(Px(dip)), color, label ? LabelFace(color) : TextFace(color));
 }
 
-// In the heavy sans of the page titles and subheadings.
-TextLine SettingsPanel::Heavy(const std::wstring& text, int pixels, uint32_t color) const {
-  const TextStyle style{config::kPageTitleFaces, ARRAYSIZE(config::kPageTitleFaces), config::kPageTitleWeight, false, InkPower(color)};
-  return RenderText(text.c_str(), pixels, color, style);
+SettingsPanel::Run SettingsPanel::MakeRun(const std::wstring& text, float dip, uint32_t color, bool label, IDCompositionVisual* parent,
+                                          IDCompositionVisual* ink, float left, float center, float line) const {
+  Run run;
+  run.text = text;
+  run.parent = parent;
+  run.ink = ink;
+  run.left = std::round(left);
+  run.top = std::round(center - line * 0.5f);
+  run.bottom = run.top + std::round(line);
+  run.carets = MeasureCarets(text.c_str(), static_cast<int>(Px(dip)), label ? LabelFace(color) : TextFace(color));
+  return run;
+}
+
+void SettingsPanel::AddText(std::vector<Run>& runs, IDCompositionVisual* parent, const std::wstring& text, float dip, uint32_t color,
+                            bool label, float left, float center, float line, int heading) {
+  ComPtr<IDCompositionVisual> ink = AddLine(parent, Text(text, dip, color, label), left, center);
+  runs.push_back(MakeRun(text, dip, color, label, parent, ink.Get(), left, center, line));
+  runs.back().heading = heading;
 }
 
 ComPtr<IDCompositionVisual> SettingsPanel::AddImage(IDCompositionVisual* parent, const Image& image, float left, float top) {
@@ -323,6 +338,12 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   settings_ = CurrentSettings();
   hover_ = -1;
   pressed_ = -1;
+  selecting_ = false;
+  anchor_ = Spot{};
+  focus_ = Spot{};
+  marks_.clear();
+  runs_.clear();
+  runs_stale_ = true;
   targets_.clear();
   sections_.clear();
   pages_.clear();
@@ -340,6 +361,7 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   page_ = std::clamp(page_, 0, page_count_ - 1);
   scrolls_.resize(static_cast<size_t>(page_count_), 0.0f);
   column_right_ = ColumnRight();
+  divider_ = std::round(column_right_ + Px(config::kPageGap) * 0.5f);
 
   // Every button, the window's own too, is as wide as the longest label needs.
   const wchar_t* const labels[] = {config::kButtonOpen,       config::kButtonChange, config::kButtonDefault, config::kButtonReset,
@@ -358,6 +380,18 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   root_ = compositor_.CreateVisual();
   parent->AddVisual(root_.Get(), FALSE, nullptr);
   BuildSections(root_.Get());
+
+  // A hairline the window's height parts the sections and the heading from the page.
+  const config::SettingsPalette& colors = Colors(light_);
+  ComPtr<IDCompositionVisual> divider =
+      compositor_.CreateSolidVisual(Argb(colors.hairline, colors.hairline_alpha), 1.0f, static_cast<float>(size_.cy));
+  divider->SetOffsetX(divider_);
+  divider_effect_ = compositor_.CreateEffectGroup();
+  divider->SetEffect(divider_effect_.Get());
+  root_->AddVisual(divider.Get(), FALSE, nullptr);
+  divider_alpha_ = AnimFloat{};
+  divider_alpha_.Bind(divider_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+
   BuildPages(root_.Get());
 
   const float rise = Px(config::kSettingsRise);
@@ -365,6 +399,7 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
     section.alpha.Snap(shown ? 1.0f : 0.0f);
     section.rise.Snap(shown ? 0.0f : rise);
   }
+  divider_alpha_.Snap(shown ? 1.0f : 0.0f);
   chosen_alpha_.Snap(shown ? 1.0f : 0.0f);
   chosen_rise_.Snap(shown ? 0.0f : rise);
   for (int i = 0; i < page_count_; ++i) {
@@ -379,6 +414,7 @@ void SettingsPanel::Arrive(const TimeBase& now) {
     sections_[i].alpha.To(device(), now, 1.0f, config::kSettingsArrive, delay);
     sections_[i].rise.To(device(), now, 0.0f, config::kSettingsArrive, delay);
   }
+  divider_alpha_.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
   const double chosen_delay = config::kSettingsArriveDelay + config::kSettingsStagger * page_;
   chosen_alpha_.To(device(), now, 1.0f, config::kSettingsArrive, chosen_delay);
   chosen_rise_.To(device(), now, 0.0f, config::kSettingsArrive, chosen_delay);
@@ -505,7 +541,7 @@ float SettingsPanel::AddCard(int page, float top, std::vector<Row>& rows, bool d
     const RECT rect{static_cast<LONG>(page_left_), static_cast<LONG>(y), static_cast<LONG>(page_right_), static_cast<LONG>(y + heights[i])};
     const float title_center = counts[i] > 0 ? y + pad + title_line * 0.5f : y + heights[i] * 0.5f;
     if (row.title != nullptr) {
-      AddLine(content, Text(row.title, config::kRowFontSize, body.title, false), inner_left, title_center);
+      AddText(pages_[page].runs, content, row.title, config::kRowFontSize, body.title, false, inner_left, title_center, title_line, 0);
     } else if (row.line_place >= 0) {
       places_[row.line_place] =
           PlaceSpot{page, RECT{static_cast<LONG>(page_left_), static_cast<LONG>(std::round(title_center - title_line * 0.5f)),
@@ -530,15 +566,11 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
   const float band = Px(config::kHeaderBand);
   const float gap = Px(config::kButtonGap);
 
-  // The pages' titles: their capitals as tall as the icon's tile, and level with it.
-  const float logo = Px(config::kHeaderLogo);
-  const float logo_inset = LogoInset(static_cast<int>(logo));
-  const float title_baseline = Px(config::kHeaderTop) + logo - logo_inset;
-  constexpr int kProbePixels = 48;
-  const TextLine probe = Heavy(L"H", kProbePixels, body.title);
-  const int title_pixels = probe.cap_height > 0.0f
-                               ? static_cast<int>(std::lround(kProbePixels * (logo - logo_inset * 2.0f) / probe.cap_height))
-                               : static_cast<int>(logo);
+  // The pages' titles, their capitals level with the middle of the icon's tile.
+  const float title_center = Px(config::kHeaderTop) + Px(config::kHeaderLogo) * 0.5f;
+  const float title_line = std::round(Px(config::kPageTitleSize) * 1.4f);
+  const float heading_line = std::round(Px(config::kSubheadingSize) * 1.4f);
+  const float fade = Px(config::kScrollFade);
 
   SYSTEMTIME now{};
   GetLocalTime(&now);
@@ -655,10 +687,10 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     page.alpha.Bind(page.effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     page.rise.Bind(page.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
 
-    const TextLine title = Heavy(kSections[p].name, title_pixels, body.title);
-    AddImage(page.root.Get(), title.image, page_left_ - title.origin, title_baseline - title.baseline);
+    AddText(page.runs, page.root.Get(), kSections[p].name, config::kPageTitleSize, body.title, true, page_left_, title_center, title_line, 1);
+    page.runs.back().fixed = true;
 
-    // Below the band the page scrolls, under a clip that stays.
+    // Below the band the page scrolls, under a clip that stays, and once scrolled it fades out going under the band.
     ComPtr<IDCompositionVisual> view = compositor_.CreateVisual();
     ComPtr<IDCompositionRectangleClip> clip = compositor_.CreateClip();
     clip->SetLeft(0.0f);
@@ -671,12 +703,17 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     view->AddVisual(page.content.Get(), FALSE, nullptr);
     page.offset.Bind(page.content.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
     IDCompositionVisual* content = page.content.Get();
+    ComPtr<IDCompositionVisual> shade =
+        AddImage(view.Get(), RenderFade(size_.cx - static_cast<int>(divider_) - 1, static_cast<int>(fade), body.body), divider_ + 1.0f, band);
+    page.fade_effect = compositor_.CreateEffectGroup();
+    shade->SetEffect(page.fade_effect.Get());
+    page.fade.Bind(page.fade_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
 
     float y = Px(config::kPageTop);
     float bottom = y;
     const auto heading = [&](const wchar_t* text, bool danger) {
-      const TextLine line = Heavy(text, static_cast<int>(Px(config::kSubheadingSize)), danger ? colors.danger : body.title);
-      AddLine(content, line, page_left_, y + Px(config::kSubheadingHeight) * 0.5f);
+      AddText(page.runs, content, text, config::kSubheadingSize, danger ? colors.danger : body.title, true, page_left_,
+              y + Px(config::kSubheadingHeight) * 0.5f, heading_line, 2);
       y += Px(config::kSubheadingHeight);
     };
     const auto card = [&](std::vector<Row> rows, bool danger) {
@@ -1047,6 +1084,7 @@ void SettingsPanel::AddPathButtons(int page, bool model, float right, float midd
 
 void SettingsPanel::AddNote(int page, const Row& row, float left, float center, float width, int lines) {
   Note note;
+  note.page = page;
   note.left = left;
   note.center = center;
   note.width = width;
@@ -1195,11 +1233,14 @@ float SettingsPanel::AddTools(int page, float top) {
     row.line.Snap(k + 1 < count ? 1.0f : 0.0f);
 
     AddImage(visual, grip_image, inner_left, std::round((tool_row_ - grip) * 0.5f));
-    AddLine(visual, Text(config::kToolNames[tool], config::kRowFontSize, body.title, false), text_left, pad + title_line * 0.5f);
+    row.runs.clear();
+    AddText(row.runs, visual, config::kToolNames[tool], config::kRowFontSize, body.title, false, text_left, pad + title_line * 0.5f, title_line, 0);
     for (size_t i = 0; i < texts[tool].size(); ++i) {
-      AddLine(visual, Text(texts[tool][i], config::kRowTextSize, body.text, false), text_left,
-              pad + title_line + text_line * (0.5f + static_cast<float>(i)));
+      AddText(row.runs, visual, texts[tool][i], config::kRowTextSize, body.text, false, text_left,
+              pad + title_line + text_line * (0.5f + static_cast<float>(i)), text_line, 0);
+      row.runs.back().joins = i > 0;
     }
+    for (Run& run : row.runs) run.tool = tool;
 
     const RECT rect{static_cast<LONG>(page_left_), static_cast<LONG>(row_top), static_cast<LONG>(page_right_), static_cast<LONG>(row_top + tool_row_)};
     RECT switch_rect = rect;
@@ -1236,10 +1277,19 @@ void SettingsPanel::ShowNote(Note& note, bool animate) {
   const int next = animate ? 1 - note.fader.active : note.fader.active;
   IDCompositionVisual* visual = note.fader.visual[next].Get();
   visual->RemoveAllVisuals();
+  // Its runs are in the page's content, under both of its layers.
+  IDCompositionVisual* content = pages_[note.page].content.Get();
+  note.runs.clear();
   for (size_t i = 0; i < lines.size(); ++i) {
     if (lines[i].empty()) continue;
-    AddLine(visual, RenderText(lines[i].c_str(), pixels, color, style), note.left, note.center + step * static_cast<float>(i));
+    const float center = note.center + step * static_cast<float>(i);
+    AddLine(visual, RenderText(lines[i].c_str(), pixels, color, style), note.left, center);
+    note.runs.push_back(MakeRun(lines[i], config::kRowTextSize, color, false, content, note.fader.visual[0].Get(), note.left, center, step));
+    note.runs.back().joins = i > 0;
+    if (note.path && lines[i] != text) note.runs.back().whole = text;
   }
+  if (selecting_ || HasSelection()) ClearSelection();
+  runs_stale_ = true;
   if (animate) {
     const TimeBase now = compositor_.Now();
     note.fader.alpha[next].To(device(), now, 1.0f, config::kPathFade);
@@ -1363,8 +1413,10 @@ void SettingsPanel::ShowPage(int page, bool animate) {
   if (page < 0 || page >= page_count_ || page == page_) return;
   StopRecording();
   SetHover(-1);
+  ClearSelection();
   const int old = page_;
   page_ = page;
+  runs_stale_ = true;
   const Section& section = sections_[page];
   const float top = static_cast<float>(section.rect.top);
   const float bottom = static_cast<float>(section.rect.bottom);
@@ -1394,12 +1446,15 @@ void SettingsPanel::ScrollTo(int page, float to, bool animate) {
   to = std::round(std::clamp(to, 0.0f, target.reach));
   scrolls_[static_cast<size_t>(page)] = to;
   const float thumb = target.thumb_top_least + (target.reach > 0.0f ? target.thumb_room * to / target.reach : 0.0f);
+  const float fade = std::min(to / std::max(Px(config::kScrollFade), 1.0f), 1.0f);
   if (animate) {
     const TimeBase now = compositor_.Now();
     target.offset.To(device(), now, -to, config::kPageScroll);
+    target.fade.To(device(), now, fade, config::kPageScroll);
     if (target.thumb != nullptr) target.thumb_top.To(device(), now, thumb, config::kPageScroll);
   } else {
     target.offset.Snap(-to);
+    target.fade.Snap(fade);
     if (target.thumb != nullptr) target.thumb_top.Snap(thumb);
   }
 }
@@ -1440,7 +1495,9 @@ void SettingsPanel::Press(int target, bool down) {
 
 void SettingsPanel::OnMove(POINT point) {
   last_point_ = point;
-  if (pressed_ >= 0 && targets_[pressed_].kind == Kind::kTool) {
+  if (selecting_) {
+    Select(anchor_, SpotAt(point));
+  } else if (pressed_ >= 0 && targets_[pressed_].kind == Kind::kTool) {
     const float y = point.y + scrolls_[static_cast<size_t>(page_)];
     if (carried_ >= 0 || std::fabs(y - press_y_) >= Px(config::kToolDragSlop)) CarryTool(POINT{point.x, std::lround(y)});
   } else if (pressed_ >= 0) {
@@ -1452,17 +1509,30 @@ void SettingsPanel::OnMove(POINT point) {
 }
 
 void SettingsPanel::OnLeave() {
-  if (pressed_ >= 0) return;
+  if (pressed_ >= 0 || selecting_) return;
   SetHover(-1);
   compositor_.Commit();
 }
 
+// A press on the page that no control takes, or on a markup tool's text, starts a selection there.
 bool SettingsPanel::OnDown(POINT point) {
   last_point_ = point;
   const int target = Find(point);
   // A press anywhere but on the field waiting for keys calls the wait off.
   if (target < 0 || targets_[target].kind != Kind::kHotkey || targets_[target].index != recording_) StopRecording();
-  if (target < 0) return false;
+  ClearSelection();
+  if (built_ && point.x >= divider_ && !Runs().empty() && (target < 0 || (targets_[target].kind == Kind::kTool && OverText(point)))) {
+    SetHover(-1);
+    const Spot spot = SpotAt(point);
+    selecting_ = true;
+    Select(spot, spot);
+    compositor_.Commit();
+    return true;
+  }
+  if (target < 0) {
+    compositor_.Commit();
+    return false;
+  }
   pressed_ = target;
   const Target& t = targets_[target];
   if (t.kind == Kind::kTool) {
@@ -1478,6 +1548,12 @@ bool SettingsPanel::OnDown(POINT point) {
 
 void SettingsPanel::OnUp(POINT point) {
   last_point_ = point;
+  if (selecting_) {
+    selecting_ = false;
+    SetHover(Find(point));
+    compositor_.Commit();
+    return;
+  }
   if (pressed_ < 0) return;
   const int target = pressed_;
   pressed_ = -1;
@@ -1504,6 +1580,7 @@ void SettingsPanel::OnUp(POINT point) {
 }
 
 void SettingsPanel::OnCancel() {
+  selecting_ = false;
   if (pressed_ < 0) return;
   const int target = pressed_;
   pressed_ = -1;
@@ -1513,11 +1590,30 @@ void SettingsPanel::OnCancel() {
   compositor_.Commit();
 }
 
-// Up and Down go through the sections; Page Up, Page Down, Home, and End scroll the page.
+// Up and Down go through the sections; Page Up, Page Down, Home, and End scroll the page. Ctrl+A selects the page's
+// text and Ctrl+C copies what is selected; Esc lets a selection go before it closes the window.
 bool SettingsPanel::OnKey(WPARAM key) {
-  if (pressed_ >= 0) return false;
+  if (!built_ || pressed_ >= 0) return false;
   const float view = (size_.cy - Px(config::kHeaderBand)) * 0.85f;
   const float scroll = scrolls_[static_cast<size_t>(page_)];
+  if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+    if (key == 'C') {
+      Copy();
+      return true;
+    }
+    if (key == 'A' && !selecting_ && !Runs().empty()) {
+      const Run& last = runs_.back();
+      Select(Spot{0, 0}, Spot{static_cast<int>(runs_.size()) - 1, static_cast<int>(last.carets.size()) - 1});
+      compositor_.Commit();
+      return true;
+    }
+    return false;
+  }
+  if (key == VK_ESCAPE && HasSelection() && !selecting_) {
+    ClearSelection();
+    compositor_.Commit();
+    return true;
+  }
   switch (key) {
     case VK_UP: ShowPage(std::max(page_ - 1, 0), true); break;
     case VK_DOWN: ShowPage(std::min(page_ + 1, page_count_ - 1), true); break;
@@ -1536,7 +1632,11 @@ void SettingsPanel::OnWheel(POINT point, int delta) {
   if (!built_ || pressed_ >= 0 || point.x < column_right_) return;
   last_point_ = point;
   ScrollTo(page_, scrolls_[static_cast<size_t>(page_)] - static_cast<float>(delta) / WHEEL_DELTA * Px(config::kWheelStep), true);
-  SetHover(Find(point));
+  if (selecting_) {
+    Select(anchor_, SpotAt(point));
+  } else {
+    SetHover(Find(point));
+  }
   compositor_.Commit();
 }
 
@@ -1636,6 +1736,8 @@ void SettingsPanel::Unhook() {
 // The rows slide to their places in the list, but the one carried, which follows the pointer. A hairline parts each
 // from the next.
 void SettingsPanel::PlaceTools(bool animate) {
+  if (HasSelection()) ClearSelection();
+  runs_stale_ = true;
   const TimeBase now = compositor_.Now();
   const int count = static_cast<int>(tool_list_.size());
   for (int k = 0; k < count; ++k) {
@@ -1845,6 +1947,192 @@ void SettingsPanel::Save(const wchar_t* key, const std::wstring& value) {
   settings_ = CurrentSettings();
   AnnounceSettingsChanged();
   ShowNotes();
+}
+
+void SettingsPanel::TextChanged() {
+  if (selecting_ || HasSelection()) {
+    ClearSelection();
+    compositor_.Commit();
+  }
+  runs_stale_ = true;
+}
+
+// The title, then the content's text by where it stands: each row's title over what it says, the window's lines among
+// them.
+const std::vector<SettingsPanel::Run>& SettingsPanel::Runs() const {
+  if (!runs_stale_) return runs_;
+  runs_stale_ = false;
+  runs_.clear();
+  if (!built_) return runs_;
+  const Page& page = pages_[static_cast<size_t>(page_)];
+  runs_ = page.runs;
+  for (const Note& note : notes_) {
+    if (note.page == page_) runs_.insert(runs_.end(), note.runs.begin(), note.runs.end());
+  }
+  if (tool_page_ == page_) {
+    for (int tool : tool_list_) runs_.insert(runs_.end(), tools_[static_cast<size_t>(tool)].runs.begin(), tools_[static_cast<size_t>(tool)].runs.end());
+  }
+  const config::SetupPalette& body = Body(light_);
+  for (const Place place : {Place::kUpdateLine, Place::kStatusLine}) {
+    const PlaceSpot& spot = places_[static_cast<int>(place)];
+    if (spot.page != page_ || spot.rect.bottom <= spot.rect.top) continue;
+    const std::wstring text = host_.PlaceText(place);
+    if (text.empty()) continue;
+    runs_.push_back(MakeRun(text, config::kRowFontSize, body.title, false, page.content.Get(), host_.PlaceInk(place),
+                            spot.rect.left + Px(config::kRowInset), (spot.rect.top + spot.rect.bottom) * 0.5f,
+                            static_cast<float>(spot.rect.bottom - spot.rect.top)));
+  }
+  std::stable_sort(runs_.begin(), runs_.end(), [this](const Run& a, const Run& b) {
+    if (a.fixed != b.fixed) return a.fixed;
+    const float a_top = RunTop(a);
+    const float b_top = RunTop(b);
+    return a_top != b_top ? a_top < b_top : a.left < b.left;
+  });
+  return runs_;
+}
+
+float SettingsPanel::RunTop(const Run& run) const {
+  return run.top + (run.tool >= 0 ? tools_[static_cast<size_t>(run.tool)].top.target() : 0.0f);
+}
+
+// The run nearest the point, in the band or below it, and the caret nearest it there.
+SettingsPanel::Spot SettingsPanel::SpotAt(POINT point) const {
+  const std::vector<Run>& runs = Runs();
+  if (runs.empty()) return Spot{};
+  const bool above = point.y < Px(config::kHeaderBand);
+  const float y = above ? static_cast<float>(point.y) : point.y + scrolls_[static_cast<size_t>(page_)];
+  int best = -1;
+  float nearest = 0.0f;
+  for (size_t i = 0; i < runs.size(); ++i) {
+    if (runs[i].fixed != above) continue;
+    const float top = RunTop(runs[i]);
+    const float bottom = top + runs[i].bottom - runs[i].top;
+    const float distance = y < top ? top - y : y > bottom ? y - bottom : 0.0f;
+    if (best < 0 || distance < nearest) {
+      best = static_cast<int>(i);
+      nearest = distance;
+    }
+  }
+  if (best < 0) return above ? Spot{} : Spot{static_cast<int>(runs.size()) - 1, static_cast<int>(runs.back().carets.size()) - 1};
+  const Run& run = runs[static_cast<size_t>(best)];
+  const float x = point.x - run.left;
+  int at = 0;
+  for (size_t c = 1; c < run.carets.size(); ++c) {
+    if (std::fabs(run.carets[c] - x) < std::fabs(run.carets[static_cast<size_t>(at)] - x)) at = static_cast<int>(c);
+  }
+  return Spot{best, at};
+}
+
+bool SettingsPanel::OverText(POINT point) const {
+  if (!built_ || point.x < divider_) return false;
+  const bool above = point.y < Px(config::kHeaderBand);
+  const float y = above ? static_cast<float>(point.y) : point.y + scrolls_[static_cast<size_t>(page_)];
+  for (const Run& run : Runs()) {
+    if (run.fixed != above) continue;
+    const float top = RunTop(run);
+    if (y >= top && y < top + run.bottom - run.top && point.x >= run.left && point.x < run.left + run.carets.back()) return true;
+  }
+  return false;
+}
+
+bool SettingsPanel::HasSelection() const { return anchor_.run != focus_.run || anchor_.at != focus_.at; }
+
+void SettingsPanel::Select(Spot anchor, Spot focus) {
+  if (anchor.run == anchor_.run && anchor.at == anchor_.at && focus.run == focus_.run && focus.at == focus_.at && !marks_.empty()) return;
+  anchor_ = anchor;
+  focus_ = focus;
+  ShowMarks();
+}
+
+void SettingsPanel::ClearSelection() {
+  selecting_ = false;
+  anchor_ = Spot{};
+  focus_ = Spot{};
+  ShowMarks();
+}
+
+// A mark in the text's ink under each run's selected part, drawn in what the run is drawn in, so that it scrolls and
+// moves with it.
+void SettingsPanel::ShowMarks() {
+  for (auto& [parent, mark] : marks_) parent->RemoveVisual(mark.Get());
+  marks_.clear();
+  if (!HasSelection() || runs_stale_) return;
+  const bool forward = anchor_.run < focus_.run || (anchor_.run == focus_.run && anchor_.at < focus_.at);
+  const Spot from = forward ? anchor_ : focus_;
+  const Spot to = forward ? focus_ : anchor_;
+  const uint32_t argb = Argb(Body(light_).title, Colors(light_).mark_alpha);
+  for (int i = from.run; i <= to.run && i < static_cast<int>(runs_.size()); ++i) {
+    const Run& run = runs_[static_cast<size_t>(i)];
+    const int last = static_cast<int>(run.carets.size()) - 1;
+    const int start = i == from.run ? std::min(from.at, last) : 0;
+    const int end = i == to.run ? std::min(to.at, last) : last;
+    if (end <= start) continue;
+    const float left = std::round(run.left + run.carets[static_cast<size_t>(start)]);
+    const float right = std::round(run.left + run.carets[static_cast<size_t>(end)]);
+    ComPtr<IDCompositionVisual> mark = compositor_.CreateSolidVisual(argb, std::max(right - left, 1.0f), run.bottom - run.top);
+    mark->SetOffsetX(left);
+    mark->SetOffsetY(run.top);
+    run.parent->AddVisual(mark.Get(), FALSE, run.ink.Get());
+    marks_.emplace_back(run.parent, mark);
+  }
+}
+
+// Lines wrapped from one text go back together with spaces; anything else starts a line of its own.
+std::wstring SettingsPanel::SelectedText() const {
+  std::wstring text;
+  if (!HasSelection() || runs_stale_) return text;
+  const bool forward = anchor_.run < focus_.run || (anchor_.run == focus_.run && anchor_.at < focus_.at);
+  const Spot from = forward ? anchor_ : focus_;
+  const Spot to = forward ? focus_ : anchor_;
+  for (int i = from.run; i <= to.run && i < static_cast<int>(runs_.size()); ++i) {
+    const Run& run = runs_[static_cast<size_t>(i)];
+    const int last = static_cast<int>(run.carets.size()) - 1;
+    const int start = i == from.run ? std::min(from.at, last) : 0;
+    const int end = i == to.run ? std::min(to.at, last) : last;
+    if (i > from.run) text += run.joins ? L" " : L"\r\n";
+    text += start == 0 && end == last && !run.whole.empty() ? run.whole : run.text.substr(static_cast<size_t>(start), static_cast<size_t>(end - start));
+  }
+  return text;
+}
+
+void SettingsPanel::Copy() const {
+  const std::wstring text = SelectedText();
+  if (text.empty() || !OpenClipboard(host_.owner())) return;
+  EmptyClipboard();
+  const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+  if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    if (void* data = GlobalLock(memory)) {
+      std::memcpy(data, text.c_str(), bytes);
+      GlobalUnlock(memory);
+      if (SetClipboardData(CF_UNICODETEXT, memory) == nullptr) GlobalFree(memory);
+    } else {
+      GlobalFree(memory);
+    }
+  }
+  CloseClipboard();
+}
+
+// The sections, then the page's text, a wrapped text as one piece, where each shows in the window.
+std::vector<ReadableText> SettingsPanel::Readable() const {
+  std::vector<ReadableText> lines;
+  if (!built_) return lines;
+  for (int i = 0; i < page_count_; ++i) lines.push_back(ReadableText{kSections[i].name, sections_[static_cast<size_t>(i)].rect, 0, false});
+  const float band = Px(config::kHeaderBand);
+  const float scroll = scrolls_[static_cast<size_t>(page_)];
+  for (const Run& run : Runs()) {
+    const float top = run.fixed ? run.top : RunTop(run) - scroll;
+    const RECT rect{static_cast<LONG>(run.left), static_cast<LONG>(top), static_cast<LONG>(run.left + run.carets.back()),
+                    static_cast<LONG>(top + run.bottom - run.top)};
+    const std::wstring& text = run.whole.empty() ? run.text : run.whole;
+    if (run.joins && !lines.empty()) {
+      ReadableText& line = lines.back();
+      line.text += L" " + text;
+      UnionRect(&line.rect, &line.rect, &rect);
+      continue;
+    }
+    lines.push_back(ReadableText{text, rect, run.heading, !run.fixed && (rect.bottom <= band || rect.top >= size_.cy)});
+  }
+  return lines;
 }
 
 }  // namespace sstk
