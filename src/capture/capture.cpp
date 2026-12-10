@@ -113,6 +113,11 @@ void RunCaptureLoop(HWND controller, HANDLE trigger_event, HANDLE edit_event, HA
   for (;;) {
     const DWORD woken = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
     if (woken != WAIT_OBJECT_0 && woken != WAIT_OBJECT_0 + 1) return;
+    // A delay waits here, the screen left as it is, and gives way to quitting.
+    const Settings settings = CurrentSettings();
+    if (settings.capture_delay > 0.0 && WaitForSingleObject(quit_event, static_cast<DWORD>(settings.capture_delay * 1000.0)) == WAIT_OBJECT_0) {
+      return;
+    }
 
     auto result = std::make_unique<CaptureResult>();
     result->id = next_id++;
@@ -128,7 +133,6 @@ void RunCaptureLoop(HWND controller, HANDLE trigger_event, HANDLE edit_event, HA
     // Test tooling makes the overlay capturable, so there the flash has to wait for the read.
     if (!OverlayVisibleToCapture()) PostMessageW(controller, kMsgFlash, reinterpret_cast<WPARAM>(monitor), 0);
 
-    const Settings settings = CurrentSettings();
     result->screen = AnalyzeScreen(monitor, settings.offer_no_taskbar);
     const double analyzed = NowSeconds();
     result->frame = CaptureScreen(result->screen.bounds, settings.capture_pointer);

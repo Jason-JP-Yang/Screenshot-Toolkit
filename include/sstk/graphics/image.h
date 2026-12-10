@@ -5,6 +5,7 @@
 #include "sstk/base/platform.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace sstk {
@@ -122,9 +123,11 @@ struct GlyphSpec {
 // One option's glyph, centered on a cell. Color is 0xRRGGBB.
 Image RenderGlyph(const GlyphSpec& glyph, int width, int height, float scale, uint32_t color, float color_alpha);
 
-// A key's outline around its symbol, `height` pixels tall. Color is 0xRRGGBB.
-enum class Keycap { kWindows, kEnter };
-Image RenderKeycap(Keycap key, int height, float scale, uint32_t color);
+// A key's outline around what it shows, `height` pixels tall: the Windows logo for "Win", the return arrow for
+// "Enter", and anything else in letters. Color is 0xRRGGBB.
+Image RenderKeycap(const std::wstring& name, int height, float scale, uint32_t color);
+// Several, left to right, `gap` pixels apart.
+Image RenderKeycaps(const std::vector<std::wstring>& names, int height, float scale, uint32_t color, float gap);
 
 // A check, cross, or exclamation mark on a `size` pixel square. Color is 0xRRGGBB.
 enum class StatusIcon { kCheck, kCross, kExclamation };
@@ -165,11 +168,27 @@ inline Image RenderLabel(const wchar_t* text, int font_pixels, uint32_t color) {
 // How far the pen moves over the text, as RenderText would set it, without drawing it.
 float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style);
 
+// The same for many pieces of text in one face and size, keeping the font between them.
+class TextMeasurer {
+ public:
+  TextMeasurer(int font_pixels, const TextStyle& style);
+  ~TextMeasurer();
+  TextMeasurer(const TextMeasurer&) = delete;
+  TextMeasurer& operator=(const TextMeasurer&) = delete;
+  float operator()(const std::wstring& text) const;
+
+ private:
+  HDC dc_ = nullptr;
+  HFONT font_ = nullptr;
+  HGDIOBJ previous_ = nullptr;
+};
+
 // A window's close cross, `size` pixels square with strokes `stroke` wide. Color is 0xRRGGBB.
 Image RenderCloseGlyph(int size, float stroke, uint32_t color);
 
-// The Settings window's sections, as line icons on a 24-unit grid. Color is 0xRRGGBB.
-enum class SettingsIcon { kGeneral, kCapture, kThumbnails, kScrolling, kSaving, kEraser, kUpdates };
+// The Settings window's sections, and the grip a markup tool is dragged by, as line icons on a 24-unit grid. Color is
+// 0xRRGGBB.
+enum class SettingsIcon { kGeneral, kCapture, kEditor, kHotkeys, kGrip };
 Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color);
 
 // The program's icon: three viewfinder brackets on a graphite tile, the fourth corner a screenshot. Each size is

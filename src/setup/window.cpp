@@ -844,7 +844,7 @@ void SetupWindow::BuildSettings() {
   PlaceRows();
 }
 
-// The update line and button on Updates, and the running line and Quit or Quick Restart on General.
+// The update line and Check for Updates, and the running line and Quit or Quick Restart, both on General as row titles.
 void SetupWindow::PlaceRows() {
   using Place = SettingsPanel::Place;
   const Place line_places[2] = {Place::kUpdateLine, Place::kStatusLine};
@@ -1095,7 +1095,9 @@ void SetupWindow::SetProgress(float fraction) {
   compositor_.Commit();
 }
 
+// In Settings the window's buttons sit in the page, which scrolls.
 int SetupWindow::HitTest(POINT point) const {
+  if (view_ == View::kSettings && panel_ != nullptr) point = panel_->ToContent(point);
   for (int i = 0; i < button_count(); ++i) {
     if (Reachable(i) && PtInRect(&buttons_visual_[i].rect, point)) return i;
   }
@@ -1801,6 +1803,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         return 0;
       }
+      if (view_ == View::kSettings) panel_->StopRecording();
       pressed_ = index;
       focus_ = index;
       SetCapture(window_);
@@ -1864,6 +1867,20 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         compositor_.Commit();
       }
       return 0;
+    case WM_MOUSEWHEEL: {
+      if (moving_ || view_ != View::kSettings) return 0;
+      POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      ScreenToClient(window_, &point);
+      panel_->OnWheel(point, GET_WHEEL_DELTA_WPARAM(wparam));
+      if (pressed_ < 0 && !panel_held_) SetHover(HitTest(point));
+      return 0;
+    }
+    case SettingsPanel::kMsgRecordKey:
+      if (panel_ != nullptr) panel_->OnRecordKey(wparam, lparam);
+      return 0;
+    case WM_ACTIVATE:
+      if (LOWORD(wparam) == WA_INACTIVE && panel_ != nullptr) panel_->StopRecording();
+      return DefWindowProcW(window_, message, wparam, lparam);
     case WM_KEYDOWN:
       if (moving_) return 0;
       if (view_ == View::kSettings && panel_->OnKey(wparam)) return 0;

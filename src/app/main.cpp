@@ -210,6 +210,7 @@ void OfferUpdate(App& app) {
 void ApplySettings(App& app) {
   const Settings settings = CurrentSettings();
   SetCaptureActions(settings.print_screen, settings.win_shift_s);
+  SetHotkeys(settings.hotkeys);
   if (app.overlay) app.overlay->OnSettingsChanged();
 }
 

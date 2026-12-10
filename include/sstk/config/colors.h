@@ -132,6 +132,11 @@ struct SettingsPalette {
   uint32_t pill;      // The chosen option of a choice.
   uint32_t pill_ink;
   uint32_t border;    // Around the window on Windows 11, and around it while it moves into Settings.
+  uint32_t danger;    // The danger zone's subheading and the edge of its card, which the Reset button's deep red face
+  float danger_alpha;   // matches, going brighter once it asks for a second press.
+  uint32_t confirm;
+  float thumb_alpha;  // The scroll bar's thumb, in the hairline's color.
+  float lift_alpha;   // A markup tool's row while it is carried, in the hover color.
 };
 
 inline constexpr SettingsPalette kSettingsDark{
@@ -140,6 +145,8 @@ inline constexpr SettingsPalette kSettingsDark{
     0x3A3B41, 0xA9AAAF, 0xF3F2EF, 0x16171A,
     0x2A2B30, 0xF3F2EF, 0x16171A,
     0x35363C,
+    0xD8474C, 0.55f, 0xB3242A,
+    0.22f, 0.10f,
 };
 
 inline constexpr SettingsPalette kSettingsLight{
@@ -148,6 +155,8 @@ inline constexpr SettingsPalette kSettingsLight{
     0xD3D2CD, 0xFFFFFF, 0x16171A, 0xF3F2EF,
     0xE8E7E3, 0x16171A, 0xF3F2EF,
     0xD3D2CD,
+    0x8E1519, 0.45f, 0xB3242A,
+    0.25f, 0.08f,
 };
 
 // The close button under the pointer, as Windows draws its own.

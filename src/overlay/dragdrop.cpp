@@ -1,5 +1,6 @@
 #include "sstk/overlay/dragdrop.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/config/hooks.h"
 
 #include <objidl.h>
@@ -24,7 +25,8 @@ int CancelButtonKey(bool swapped) {
 class DropSource final : public IDropSource {
  public:
   DropSource(HWND controller, uint64_t id, const std::atomic<uint64_t>& cancelled_through)
-      : controller_(controller), id_(id), cancelled_through_(cancelled_through) {}
+      : controller_(controller), id_(id), cancelled_through_(cancelled_through),
+        cancel_key_(static_cast<int>(CurrentSettings().hotkey(config::Hotkey::kCancelDrag).key)) {}
 
   STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
     if (iid == IID_IUnknown || iid == IID_IDropSource) {
@@ -46,7 +48,7 @@ class DropSource final : public IDropSource {
     // Read from the hardware: this thread never saw the press, and the keyboard belongs to the foreground app.
     // The hooks normally catch these first, and only then does the press not show here.
     const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
-    const bool key = escape_pressed || (GetAsyncKeyState(static_cast<int>(config::kDragCancelKey)) & 0x8000) != 0;
+    const bool key = escape_pressed || (GetAsyncKeyState(cancel_key_) & 0x8000) != 0;
     const bool button = (GetAsyncKeyState(CancelButtonKey(swapped)) & 0x8000) != 0;
     if (key || button || id_ <= cancelled_through_.load(std::memory_order_relaxed)) {
       cancelled_ = true;
@@ -78,6 +80,7 @@ class DropSource final : public IDropSource {
   HWND controller_;
   uint64_t id_;
   const std::atomic<uint64_t>& cancelled_through_;
+  int cancel_key_;
   bool accepts_ = false;
   bool cancelled_ = false;
   POINT release_{};

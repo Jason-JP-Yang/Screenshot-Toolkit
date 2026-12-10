@@ -3,6 +3,7 @@
 // listed here.
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 namespace sstk::config {
@@ -12,6 +13,11 @@ namespace sstk::config {
 enum class KeyAction { kQuick, kEditor, kOff };
 inline constexpr KeyAction kPrintScreenAction = KeyAction::kQuick;
 inline constexpr KeyAction kWinShiftSAction = KeyAction::kEditor;
+
+// Seconds between the key and the screenshot, so that a menu or a tooltip can be opened first, and the waits Settings
+// offers.
+inline constexpr double kCaptureDelay = 0.0;
+inline constexpr double kCaptureDelayChoices[] = {0.0, 3.0, 5.0, 10.0};
 
 // How brightly the screen flashes as a screenshot is taken. See kFlashPeaks in colors.h.
 enum class FlashStrength { kOff, kSoft, kNormal, kBright };
@@ -41,7 +47,7 @@ inline constexpr ClickAction kThumbnailClick = ClickAction::kEditor;
 // How long thumbnails stay, in seconds, and the times Settings offers. A time set by hand in settings.ini joins them
 // while it is the one chosen, as do the scrolling screenshot's times and heights below.
 inline constexpr double kDwellSeconds = 3.0;
-inline constexpr double kDwellChoices[] = {1.0, 2.0, 3.0, 5.0, 10.0};
+inline constexpr double kDwellChoices[] = {2.0, 3.0, 5.0, 10.0};
 inline constexpr double kDropDwellBonus = 2.0;
 
 // Whether each screenshot goes on the clipboard too.
@@ -64,6 +70,14 @@ inline constexpr const wchar_t* kFileNameFormats[] = {
     L"%04d-%02d-%02d %02d%02d%02d",
     L"%04d%02d%02d_%02d%02d%02d",
 };
+
+// The markup toolbar's tools, as editor/document.h numbers them, the first kMarkupInkTools laying down ink: the order
+// they stand in, and which of them it shows. At least one that lays down ink always stays.
+inline constexpr int kMarkupTools = 10;
+inline constexpr int kMarkupInkTools = 6;
+inline constexpr int kAiEraserTool = 7;  // Offered only in builds with the AI eraser.
+inline constexpr std::array<int, kMarkupTools> kToolOrder{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+inline constexpr std::array<bool, kMarkupTools> kToolsShown{true, true, true, true, true, true, true, true, true, true};
 
 // Whether the AI eraser runs on the processor even where there is a graphics card.
 inline constexpr bool kEraseOnProcessor = false;

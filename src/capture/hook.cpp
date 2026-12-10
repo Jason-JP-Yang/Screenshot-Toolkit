@@ -29,13 +29,16 @@ std::atomic<DWORD> g_hook_thread{0};
 bool g_key_down[256] = {};
 bool g_capture_held[std::size(kCaptureChords)] = {};
 std::atomic<config::KeyAction> g_capture_actions[std::size(kCaptureChords)] = {config::kPrintScreenAction, config::kWinShiftSAction};
-bool g_previous_key_held = false;
-bool g_next_key_held = false;
-bool g_scroll_key_held = false;
-bool g_cancel_key_held = false;
+// The hotkeys the hooks act on, as Settings has them.
+std::atomic<uint32_t> g_hotkeys[config::kEditorHotkeys] = {
+    config::PackChord(config::kHotkeys[0]), config::PackChord(config::kHotkeys[1]), config::PackChord(config::kHotkeys[2]),
+    config::PackChord(config::kHotkeys[3])};
+bool g_hotkey_held[config::kEditorHotkeys] = {};
 bool g_button_held[kMouseButtonCount] = {};
 bool g_editor_held[256] = {};  // Keys pressed for the editing panel, whose release is its too.
 std::atomic<ULONGLONG> g_editor_beat{0};
+
+config::Chord Hotkey(config::Hotkey which) { return config::UnpackChord(g_hotkeys[static_cast<int>(which)].load(std::memory_order_relaxed)); }
 
 bool IsHeld(int virtual_key) { return (GetAsyncKeyState(virtual_key) & 0x8000) != 0; }
 
@@ -43,6 +46,8 @@ bool AreHeld(const config::Modifiers& wanted) {
   return (IsHeld(VK_LWIN) || IsHeld(VK_RWIN)) == wanted.win && IsHeld(VK_SHIFT) == wanted.shift &&
          IsHeld(VK_CONTROL) == wanted.control && IsHeld(VK_MENU) == wanted.alt;
 }
+
+bool HasModifiers(const config::Modifiers& modifiers) { return modifiers.win || modifiers.shift || modifiers.control || modifiers.alt; }
 
 void MaskWinKeyRelease() {
   INPUT input{};
@@ -67,7 +72,7 @@ bool Capture(int chord) {
 
 bool StepSelector(int direction) {
   PostMessageW(g_controller, kMsgSelectorStep, 0, direction);
-  if (config::kSelectorModifiers.win) MaskWinKeyRelease();
+  if (Hotkey(direction < 0 ? config::Hotkey::kPreviousPart : config::Hotkey::kNextPart).modifiers.win) MaskWinKeyRelease();
   return true;
 }
 
@@ -79,7 +84,7 @@ bool CancelDrag(int) {
 bool ScrollChord(int) {
   Trace("hook: scroll chord");
   PostMessageW(g_controller, kMsgScrollChord, 0, 0);
-  if (config::kScrollChord.modifiers.win) MaskWinKeyRelease();
+  if (Hotkey(config::Hotkey::kScroll).modifiers.win) MaskWinKeyRelease();
   return true;
 }
 
@@ -106,21 +111,25 @@ bool HandleChord(bool& held, bool is_down, bool allowed, bool (*fire)(int), int 
 
 HookMode Mode() { return g_mode.load(std::memory_order_relaxed); }
 
-bool IsSelecting() {
-  return (Mode() == HookMode::kSelector || Mode() == HookMode::kScrollReady) && AreHeld(config::kSelectorModifiers);
+bool IsSelecting(const config::Chord& chord) {
+  return (Mode() == HookMode::kSelector || Mode() == HookMode::kScrollReady) && AreHeld(chord.modifiers);
 }
 
 bool IsScrolling() { return Mode() == HookMode::kScrolling; }
 
-bool IsScrollChord() {
+bool IsScrollChord(const config::Chord& chord) {
   if (Mode() != HookMode::kScrollReady && Mode() != HookMode::kScrolling) return false;
-  if (AreHeld(config::kScrollChord.modifiers)) return true;
-  config::Modifiers shifted = config::kScrollChord.modifiers;
+  if (AreHeld(chord.modifiers)) return true;
+  config::Modifiers shifted = chord.modifiers;
   shifted.shift = true;
   return config::kScrollChordTakesShift && AreHeld(shifted);
 }
 
 bool IsDragging() { return Mode() == HookMode::kDrag; }
+
+// A cancel chord with modifiers wants them held; without, it works whatever is held, as a drag is often under way with
+// some.
+bool IsCancelChord(const config::Chord& chord) { return IsDragging() && (!HasModifiers(chord.modifiers) || AreHeld(chord.modifiers)); }
 
 // The panel has the keys only while it answers, so that a stalled one can never keep them from the system.
 bool EditorListening() {
@@ -186,19 +195,47 @@ bool IsButtonDown(WPARAM message) {
   return message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN;
 }
 
-// Returns true when the key event must not reach the rest of the system.
+struct Candidate {
+  bool* held;
+  bool matches;  // The key is this chord's.
+  bool allowed;  // Its modifiers are held, and its mode is on.
+  bool (*fire)(int);
+  int argument;
+};
+
+// Returns true when the key event must not reach the rest of the system. Chords may share a key, so one that is not
+// allowed leaves it to the next.
 bool HandleKey(DWORD virtual_key, bool is_down) {
-  for (int i = 0; i < static_cast<int>(std::size(kCaptureChords)); ++i) {
+  const config::Chord previous = Hotkey(config::Hotkey::kPreviousPart);
+  const config::Chord next = Hotkey(config::Hotkey::kNextPart);
+  const config::Chord scroll = Hotkey(config::Hotkey::kScroll);
+  const config::Chord cancel = Hotkey(config::Hotkey::kCancelDrag);
+  auto capture = [&](int i) {
     const config::Chord& chord = *kCaptureChords[i];
     const bool taken = g_capture_actions[i].load(std::memory_order_relaxed) != config::KeyAction::kOff;
-    if (virtual_key == chord.key && (taken || g_capture_held[i])) {
-      return HandleChord(g_capture_held[i], is_down, AreHeld(chord.modifiers), IsScrolling() ? FinishScrolling : Capture, i);
+    return Candidate{&g_capture_held[i], virtual_key == chord.key && (taken || g_capture_held[i]), AreHeld(chord.modifiers),
+                     IsScrolling() ? FinishScrolling : Capture, i};
+  };
+  const Candidate candidates[] = {
+      capture(0),
+      capture(1),
+      {&g_hotkey_held[2], virtual_key == scroll.key, IsScrollChord(scroll), ScrollChord, 0},
+      {&g_hotkey_held[0], virtual_key == previous.key, IsSelecting(previous), StepSelector, -1},
+      {&g_hotkey_held[1], virtual_key == next.key, IsSelecting(next), StepSelector, 1},
+      {&g_hotkey_held[3], virtual_key == cancel.key, IsCancelChord(cancel), CancelDrag, 0},
+  };
+  for (const Candidate& candidate : candidates) {
+    if (!candidate.matches) continue;
+    if (!is_down) {
+      if (!*candidate.held) continue;
+      *candidate.held = false;
+      return true;
     }
+    if (*candidate.held) return true;  // Auto-repeat of a press that already fired.
+    if (!candidate.allowed) continue;
+    *candidate.held = candidate.fire(candidate.argument);
+    if (*candidate.held) return true;
   }
-  if (virtual_key == config::kScrollChord.key) return HandleChord(g_scroll_key_held, is_down, IsScrollChord(), ScrollChord, 0);
-  if (virtual_key == config::kSelectorPreviousKey) return HandleChord(g_previous_key_held, is_down, IsSelecting(), StepSelector, -1);
-  if (virtual_key == config::kSelectorNextKey) return HandleChord(g_next_key_held, is_down, IsSelecting(), StepSelector, 1);
-  if (virtual_key == config::kDragCancelKey) return HandleChord(g_cancel_key_held, is_down, IsDragging(), CancelDrag, 0);
   return false;
 }
 
@@ -236,10 +273,16 @@ bool HandleButton(WPARAM message, const MSLLHOOKSTRUCT& info) {
       return false;
   }
 
+  // The side buttons step the selector with the keys' modifiers held, and never with none, as they are a browser's back
+  // and forward.
   bool& held = g_button_held[static_cast<int>(button)];
+  const config::Chord previous = Hotkey(config::Hotkey::kPreviousPart);
+  const config::Chord next = Hotkey(config::Hotkey::kNextPart);
   if (button == config::kDragCancelButton && IsDragging()) return HandleChord(held, is_down, true, CancelDrag, 0);
-  if (button == config::kSelectorPreviousButton) return HandleChord(held, is_down, IsSelecting(), StepSelector, -1);
-  if (button == config::kSelectorNextButton) return HandleChord(held, is_down, IsSelecting(), StepSelector, 1);
+  if (button == config::kSelectorPreviousButton) {
+    return HandleChord(held, is_down, HasModifiers(previous.modifiers) && IsSelecting(previous), StepSelector, -1);
+  }
+  if (button == config::kSelectorNextButton) return HandleChord(held, is_down, HasModifiers(next.modifiers) && IsSelecting(next), StepSelector, 1);
   return HandleChord(held, is_down, false, nullptr, 0);
 }
 
@@ -338,6 +381,10 @@ void EditorHeartbeat() { g_editor_beat.store(GetTickCount64(), std::memory_order
 void SetCaptureActions(config::KeyAction print_screen, config::KeyAction win_shift_s) {
   g_capture_actions[0].store(print_screen, std::memory_order_relaxed);
   g_capture_actions[1].store(win_shift_s, std::memory_order_relaxed);
+}
+
+void SetHotkeys(const std::array<config::Chord, config::kHotkeyCount>& hotkeys) {
+  for (int i = 0; i < config::kEditorHotkeys; ++i) g_hotkeys[i].store(config::PackChord(hotkeys[static_cast<size_t>(i)]), std::memory_order_relaxed);
 }
 
 void SetInputWatch(bool watch) {

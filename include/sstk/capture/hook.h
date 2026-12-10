@@ -1,9 +1,12 @@
 // Low-level hooks: the capture keys always, and while a thumbnail is on screen the chords that act on it.
-// Which keys and buttons those are is set in sstk/config/hooks.h.
+// Which keys and buttons those are is set in sstk/config/hooks.h, and the chords can be changed in Settings.
 #pragma once
 
 #include "sstk/base/platform.h"
 #include "sstk/config/core.h"
+#include "sstk/config/hooks.h"
+
+#include <array>
 
 namespace sstk {
 
@@ -25,6 +28,9 @@ void EditorHeartbeat();
 
 // What each capture chord does, from the settings. One set to kOff keeps its Windows meaning.
 void SetCaptureActions(config::KeyAction print_screen, config::KeyAction win_shift_s);
+
+// The chords the hooks act on while a thumbnail is on screen, from the settings: the first config::kEditorHotkeys.
+void SetHotkeys(const std::array<config::Chord, config::kHotkeyCount>& hotkeys);
 
 // While watching, which hooks the mouse too, every key and button pressed and every wheel turned is reported with
 // kMsgKeyInput or kMsgPointerInput, but for the chords taken here and keys that only modify others.

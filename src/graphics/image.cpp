@@ -521,29 +521,83 @@ Image RenderGlyph(const GlyphSpec& glyph, int width, int height, float scale, ui
   });
 }
 
-Image RenderKeycap(Keycap key, int height, float scale, uint32_t color) {
-  const int width = static_cast<int>(std::round(height * 17.0f / 15.0f));
-  const float cx = width * 0.5f;
-  const float cy = height * 0.5f;
-  const float stroke = std::max(scale, 1.0f);
-  return RenderShape(width, height, color, [&](float px, float py) {
-    const float cap = Outline(px, py, cx, cy, width * 0.5f, height * 0.5f, 3.4f * scale, stroke);
-    const float ux = (px - cx) / scale;
-    const float uy = (py - cy) / scale;
-    float symbol;
-    if (key == Keycap::kWindows) {
-      float pane = 1e9f;
-      for (const float sx : {-1.88f, 1.88f}) {
-        for (const float sy : {-1.88f, 1.88f}) pane = std::min(pane, RoundedBoxDistance(ux, uy, sx, sy, 1.45f, 1.45f, 0.35f));
-      }
-      symbol = Coverage(pane * scale);
-    } else {
-      const float arrow = std::min({SegmentDistance(ux, uy, 2.8f, -2.6f, 2.8f, 1.1f), SegmentDistance(ux, uy, 2.8f, 1.1f, -2.9f, 1.1f),
-                                    SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, -0.9f), SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, 3.1f)});
-      symbol = Coverage((arrow - 0.52f) * scale);
+namespace {
+
+// Lays one premultiplied image over another.
+void Overlay(Image& canvas, const Image& part, int at_x, int at_y) {
+  for (int y = 0; y < part.height(); ++y) {
+    const int to_y = at_y + y;
+    if (to_y < 0 || to_y >= canvas.height()) continue;
+    for (int x = 0; x < part.width(); ++x) {
+      const int to_x = at_x + x;
+      if (to_x < 0 || to_x >= canvas.width()) continue;
+      const uint8_t* from = part.data() + static_cast<ptrdiff_t>(y) * part.stride() + static_cast<ptrdiff_t>(x) * 4;
+      uint8_t* to = canvas.data() + static_cast<ptrdiff_t>(to_y) * canvas.stride() + static_cast<ptrdiff_t>(to_x) * 4;
+      const int keep = 255 - from[3];
+      for (int c = 0; c < 4; ++c) to[c] = static_cast<uint8_t>(from[c] + (to[c] * keep + 127) / 255);
     }
-    return std::max(cap, symbol);
+  }
+}
+
+}  // namespace
+
+Image RenderKeycap(const std::wstring& name, int height, float scale, uint32_t color) {
+  const bool windows = name == L"Win";
+  const float stroke = std::max(scale, 1.0f);
+  const float corner = 3.4f * scale;
+  const float least = std::round(height * 17.0f / 15.0f);
+  if (windows || name == L"Enter") {
+    const int width = static_cast<int>(least);
+    const float cx = width * 0.5f;
+    const float cy = height * 0.5f;
+    return RenderShape(width, height, color, [&](float px, float py) {
+      const float cap = Outline(px, py, cx, cy, width * 0.5f, height * 0.5f, corner, stroke);
+      const float ux = (px - cx) / scale;
+      const float uy = (py - cy) / scale;
+      float symbol;
+      if (windows) {
+        float pane = 1e9f;
+        for (const float sx : {-1.88f, 1.88f}) {
+          for (const float sy : {-1.88f, 1.88f}) pane = std::min(pane, RoundedBoxDistance(ux, uy, sx, sy, 1.45f, 1.45f, 0.35f));
+        }
+        symbol = Coverage(pane * scale);
+      } else {
+        const float arrow = std::min({SegmentDistance(ux, uy, 2.8f, -2.6f, 2.8f, 1.1f), SegmentDistance(ux, uy, 2.8f, 1.1f, -2.9f, 1.1f),
+                                      SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, -0.9f), SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, 3.1f)});
+        symbol = Coverage((arrow - 0.52f) * scale);
+      }
+      return std::max(cap, symbol);
+    });
+  }
+  // Letters, in the selector's label face, at about the height of the symbols' marks.
+  const TextLine text = RenderText(name.c_str(), std::max(static_cast<int>(std::lround(height * 0.6f)), 1), color);
+  const float pad = std::round(height * 0.3f);
+  const int width = static_cast<int>(std::max(least, std::ceil(text.advance + pad * 2.0f)));
+  Image cap = RenderShape(width, height, color, [&](float px, float py) {
+    return Outline(px, py, width * 0.5f, height * 0.5f, width * 0.5f, height * 0.5f, corner, stroke);
   });
+  if (cap && text.image) {
+    Overlay(cap, text.image, static_cast<int>(std::lround((width - text.advance) * 0.5f - text.origin)),
+            static_cast<int>(std::lround(height * 0.5f - (text.baseline - text.cap_height * 0.5f))));
+  }
+  return cap;
+}
+
+Image RenderKeycaps(const std::vector<std::wstring>& names, int height, float scale, uint32_t color, float gap) {
+  std::vector<Image> caps;
+  int width = 0;
+  for (const std::wstring& name : names) {
+    caps.push_back(RenderKeycap(name, height, scale, color));
+    width += caps.back().width() + (caps.size() > 1 ? static_cast<int>(std::lround(gap)) : 0);
+  }
+  Image row = Image::Allocate(std::max(width, 1), height);
+  if (!row) return row;
+  int x = 0;
+  for (const Image& cap : caps) {
+    Overlay(row, cap, x, 0);
+    x += cap.width() + static_cast<int>(std::lround(gap));
+  }
+  return row;
 }
 
 Image RenderStatusIcon(StatusIcon icon, int size, float scale, uint32_t color) {
@@ -694,6 +748,25 @@ float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style) 
   }
   DeleteDC(dc);
   return advance;
+}
+
+TextMeasurer::TextMeasurer(int font_pixels, const TextStyle& style) : dc_(CreateCompatibleDC(nullptr)) {
+  if (dc_ != nullptr) font_ = SelectFace(dc_, font_pixels, style, &previous_);
+}
+
+TextMeasurer::~TextMeasurer() {
+  if (font_ != nullptr) {
+    SelectObject(dc_, previous_);
+    DeleteObject(font_);
+  }
+  if (dc_ != nullptr) DeleteDC(dc_);
+}
+
+float TextMeasurer::operator()(const std::wstring& text) const {
+  if (font_ == nullptr) return 0.0f;
+  SIZE extent{};
+  GetTextExtentPoint32W(dc_, text.c_str(), static_cast<int>(text.size()), &extent);
+  return static_cast<float>(extent.cx) / kOversample;
 }
 
 TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color, const TextStyle& style) {
@@ -855,29 +928,6 @@ Image RenderCloseGlyph(int size, float stroke, uint32_t color) {
   });
 }
 
-namespace {
-
-// Distance to the edge of a four-pointed star with concave sides, whose points lie `reach` from its middle.
-float SparkleDistance(float x, float y, float cx, float cy, float reach) {
-  const float dx = std::fabs(x - cx);
-  const float dy = std::fabs(y - cy);
-  const float side = reach - std::hypot(dx - reach, dy - reach);
-  return std::fabs(std::max({side, dx - reach, dy - reach}));
-}
-
-// Distance to an arc of a circle from `from` to `to` radians, clockwise on screen.
-float ArcDistance(float x, float y, float cx, float cy, float radius, float from, float to) {
-  constexpr float kTurn = 6.28318531f;
-  float angle = std::atan2(y - cy, x - cx);
-  while (angle < from) angle += kTurn;
-  while (angle >= from + kTurn) angle -= kTurn;
-  if (angle <= to) return std::fabs(std::hypot(x - cx, y - cy) - radius);
-  return std::min(std::hypot(x - (cx + radius * std::cos(from)), y - (cy + radius * std::sin(from))),
-                  std::hypot(x - (cx + radius * std::cos(to)), y - (cy + radius * std::sin(to))));
-}
-
-}  // namespace
-
 Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
   const float scale = size / 24.0f;
   const float half = 0.85f;  // Half a stroke, in grid units.
@@ -895,47 +945,29 @@ Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
                                          BracketDistance(x, 24.0f - y, 3.5f, 2.5f, 8.5f), BracketDistance(24.0f - x, 24.0f - y, 3.5f, 2.5f, 8.5f)});
         return std::max(line(brackets), Coverage((std::hypot(x - 12.0f, y - 12.0f) - 2.0f) * scale));
       }
-      case SettingsIcon::kThumbnails: {
-        const float front = RoundedBoxDistance(x, y, 13.75f, 14.5f, 6.75f, 5.0f, 2.0f);
-        const float back = RoundedBoxDistance(x, y, 10.25f, 10.0f, 6.75f, 5.0f, 2.0f);
-        const float clear = std::clamp((front - 1.9f) * scale + 0.5f, 0.0f, 1.0f);
-        return std::max(line(std::fabs(front)), line(std::fabs(back)) * clear);
+      case SettingsIcon::kEditor: {
+        // A pen leaning right, along its own axis from the tip: u runs up the pen, v across it.
+        const float u = (x - 4.5f) * 0.70710678f - (y - 19.5f) * 0.70710678f;
+        const float v = (x - 4.5f) * 0.70710678f + (y - 19.5f) * 0.70710678f;
+        const float body = std::fabs(RoundedBoxDistance(u, v, 12.4f, 0.0f, 6.7f, 2.6f, 1.2f));
+        const float tip = std::min(SegmentDistance(u, v, 0.0f, 0.0f, 5.7f, 2.6f), SegmentDistance(u, v, 0.0f, 0.0f, 5.7f, -2.6f));
+        const float band = SegmentDistance(u, v, 15.6f, -2.6f, 15.6f, 2.6f);
+        return line(std::min({body, tip, band}));
       }
-      case SettingsIcon::kScrolling: {
-        const float page = std::fabs(RoundedBoxDistance(x, y, 12.0f, 12.0f, 6.5f, 8.5f, 2.0f));
-        const float arrow = std::min({SegmentDistance(x, y, 12.0f, 8.0f, 12.0f, 15.5f), SegmentDistance(x, y, 9.5f, 13.0f, 12.0f, 15.5f),
-                                      SegmentDistance(x, y, 14.5f, 13.0f, 12.0f, 15.5f)});
-        return line(std::min(page, arrow));
+      case SettingsIcon::kHotkeys: {
+        const float body = std::fabs(RoundedBoxDistance(x, y, 12.0f, 12.0f, 9.0f, 6.25f, 2.0f));
+        float keys = 1e9f;
+        for (const float kx : {7.5f, 10.5f, 13.5f, 16.5f}) keys = std::min(keys, std::hypot(x - kx, y - 9.0f));
+        for (const float kx : {9.0f, 12.0f, 15.0f}) keys = std::min(keys, std::hypot(x - kx, y - 12.0f));
+        const float bar = SegmentDistance(x, y, 9.0f, 15.0f, 15.0f, 15.0f);
+        return std::max({line(body), line(bar), Coverage((keys - 0.95f) * scale)});
       }
-      case SettingsIcon::kSaving: {
-        const float body = std::fabs(RoundedBoxDistance(x, y, 12.0f, 13.75f, 8.5f, 5.75f, 2.0f));
-        const float tab = std::fabs(RoundedBoxDistance(x, y, 7.5f, 7.25f, 4.0f, 2.25f, 1.75f));
-        const float above = std::clamp((8.0f - y) * scale + 0.5f, 0.0f, 1.0f);
-        return std::max(line(body), line(tab) * above);
-      }
-      case SettingsIcon::kEraser:
-        return line(std::min(SparkleDistance(x, y, 10.5f, 13.5f, 7.5f), SparkleDistance(x, y, 18.0f, 5.5f, 3.25f)));
-      case SettingsIcon::kUpdates: {
-        constexpr float kDegrees = 3.14159265f / 180.0f;
-        const float from = -35.0f * kDegrees;
-        const float to = 235.0f * kDegrees;
-        const float radius = 7.75f;
-        const float tip_x = 12.0f + radius * std::cos(to);
-        const float tip_y = 12.0f + radius * std::sin(to);
-        // The head points on round the circle, its arms reaching back from the tip on either side of the arc.
-        const float along_x = -std::sin(to);
-        const float along_y = std::cos(to);
-        const float arm = 3.75f;
-        const float spread = 0.80f;
-        auto arm_end = [&](float side, float* ax, float* ay) {
-          *ax = tip_x - arm * (along_x * std::cos(spread) - side * along_y * std::sin(spread));
-          *ay = tip_y - arm * (along_y * std::cos(spread) + side * along_x * std::sin(spread));
-        };
-        float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
-        arm_end(1.0f, &ax, &ay);
-        arm_end(-1.0f, &bx, &by);
-        const float head = std::min(SegmentDistance(x, y, tip_x, tip_y, ax, ay), SegmentDistance(x, y, tip_x, tip_y, bx, by));
-        return line(std::min(ArcDistance(x, y, 12.0f, 12.0f, radius, from, to), head));
+      case SettingsIcon::kGrip: {
+        float dots = 1e9f;
+        for (const float gx : {9.5f, 14.5f}) {
+          for (const float gy : {7.0f, 12.0f, 17.0f}) dots = std::min(dots, std::hypot(x - gx, y - gy));
+        }
+        return Coverage((dots - 1.5f) * scale);
       }
     }
     return 0.0f;

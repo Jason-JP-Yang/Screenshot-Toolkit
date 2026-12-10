@@ -192,6 +192,9 @@ inline constexpr float kPageRise = 8.0f;
 inline constexpr SpringSpec kSwitchLeading{0.22f, 0.78f};
 inline constexpr SpringSpec kSwitchTrailing{0.32f, 0.84f};
 inline constexpr SpringSpec kSwitchColor{0.20f, 1.0f};
-inline constexpr SpringSpec kPathFade{0.24f, 1.0f};
+inline constexpr SpringSpec kPathFade{0.24f, 1.0f};  // A description that changes, as a path or an example does.
+inline constexpr SpringSpec kPageScroll{0.30f, 1.0f};
+inline constexpr SpringSpec kToolSlide{0.30f, 0.86f};  // Markup tools making room for the one carried,
+inline constexpr SpringSpec kToolSettle{0.34f, 0.80f};  // and that one settling where it was let go.
 
 }  // namespace sstk::config

@@ -4,6 +4,7 @@
 #include "sstk/config/colors.h"
 #include "sstk/config/layout.h"
 #include "sstk/erase/client.h"
+#include "sstk/graphics/image.h"
 #include "sstk/service/service.h"
 
 #include <knownfolders.h>
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <initializer_list>
 #include <iterator>
 
 namespace sstk {
@@ -25,30 +27,17 @@ struct SectionSpec {
   SettingsIcon icon;
 };
 
-// Between General and Updates, in the order a screenshot meets them: taken, shown, scrolled, saved, and erased in.
 constexpr SectionSpec kSections[] = {
     {config::kSectionGeneral, SettingsIcon::kGeneral},
     {config::kSectionCapture, SettingsIcon::kCapture},
-    {config::kSectionThumbnails, SettingsIcon::kThumbnails},
-    {config::kSectionScrolling, SettingsIcon::kScrolling},
-    {config::kSectionFiles, SettingsIcon::kSaving},
-#ifdef SSTK_AI_ERASER
-    {config::kSectionEraser, SettingsIcon::kEraser},
-#endif
-    {config::kSectionUpdates, SettingsIcon::kUpdates},
+    {config::kSectionEditor, SettingsIcon::kEditor},
+    {config::kSectionHotkeys, SettingsIcon::kHotkeys},
 };
 
 constexpr int kGeneralPage = 0;
 constexpr int kCapturePage = 1;
-constexpr int kThumbnailsPage = 2;
-constexpr int kScrollingPage = 3;
-constexpr int kFilesPage = 4;
-#ifdef SSTK_AI_ERASER
-constexpr int kEraserPage = 5;
-constexpr int kUpdatesPage = 6;
-#else
-constexpr int kUpdatesPage = 5;
-#endif
+constexpr int kEditorPage = 2;
+constexpr int kHotkeysPage = 3;
 
 uint32_t Argb(uint32_t rgb, float alpha = 1.0f) {
   return (static_cast<uint32_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)) << 24) | (rgb & 0xFFFFFF);
@@ -91,6 +80,46 @@ std::vector<std::wstring> Spelled(const wchar_t* const (&words)[N]) {
 template <typename T, size_t N>
 std::vector<double> Listed(const T (&numbers)[N]) {
   return std::vector<double>(std::begin(numbers), std::end(numbers));
+}
+
+std::vector<std::wstring> Words(std::initializer_list<const wchar_t*> words) { return std::vector<std::wstring>(words.begin(), words.end()); }
+
+// A pattern with each {} filled in, in order.
+std::wstring Fill(const wchar_t* pattern, std::initializer_list<std::wstring> values) {
+  std::wstring text = pattern;
+  size_t at = 0;
+  for (const std::wstring& value : values) {
+    at = text.find(L"{}", at);
+    if (at == std::wstring::npos) break;
+    text.replace(at, 2, value);
+    at += value.size();
+  }
+  return text;
+}
+
+std::wstring KeyActionText(config::KeyAction action, const wchar_t* key) {
+  switch (action) {
+    case config::KeyAction::kQuick: return config::kDescKeyQuick;
+    case config::KeyAction::kEditor: return config::kDescKeyEditor;
+    default: return Fill(config::kDescKeyOff, {key});
+  }
+}
+
+const wchar_t* LockedText(config::KeyAction action) {
+  switch (action) {
+    case config::KeyAction::kQuick: return config::kDescLockedQuick;
+    case config::KeyAction::kEditor: return config::kDescLockedEditor;
+    default: return config::kDescLockedOff;
+  }
+}
+
+// What a hotkey does, and what else does it as its key stands.
+std::wstring HotkeyText(const Settings& settings, int which) {
+  std::wstring text = config::kHotkeyTexts[which];
+  const config::Chord& chord = settings.hotkeys[static_cast<size_t>(which)];
+  if (which == static_cast<int>(config::Hotkey::kUndo) && !chord.modifiers.shift) text += config::kDescUndoShift;
+  if (which == static_cast<int>(config::Hotkey::kDelete) && chord.key == VK_DELETE) text += config::kDescDeleteBack;
+  return text;
 }
 
 // A path too long for its room keeps its drive and as much of its end as fits.
@@ -146,16 +175,59 @@ std::wstring Pick(HWND owner, bool folder, const std::wstring& current, const wc
 const config::SetupPalette& Body(bool light) { return light ? config::kSetupLight : config::kSetupDark; }
 const config::SettingsPalette& Colors(bool light) { return light ? config::kSettingsLight : config::kSettingsDark; }
 
+// While a hotkey waits for keys, every key goes to the window and nowhere else, its release too. Modifiers already
+// down when it began are left alone, so that Windows sees them come up.
+HHOOK g_record_hook = nullptr;
+HWND g_record_window = nullptr;
+bool g_record_taken[256] = {};
+bool g_record_earlier[256] = {};
+constexpr DWORD kModifierKeys[] = {VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN};
+
+bool RecordHeld(std::initializer_list<DWORD> keys) {
+  for (DWORD key : keys) {
+    if (g_record_taken[key] || g_record_earlier[key]) return true;
+  }
+  return false;
+}
+
+bool RecordKeysHeld() { return std::find(std::begin(g_record_taken), std::end(g_record_taken), true) != std::end(g_record_taken); }
+
+LRESULT CALLBACK RecordProc(int code, WPARAM wparam, LPARAM lparam) {
+  if (code == HC_ACTION) {
+    const auto* info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
+    const DWORD key = info->vkCode & 0xFF;
+    const bool down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+    if (g_record_earlier[key]) {
+      if (!down) g_record_earlier[key] = false;
+    } else if ((info->flags & LLKHF_INJECTED) == 0 && (down || g_record_taken[key])) {
+      const bool again = down && g_record_taken[key];
+      g_record_taken[key] = down;
+      const LPARAM state = (down ? 1 : 0) | (RecordHeld({VK_LWIN, VK_RWIN}) ? 2 : 0) | (RecordHeld({VK_SHIFT, VK_LSHIFT, VK_RSHIFT}) ? 4 : 0) |
+                           (RecordHeld({VK_CONTROL, VK_LCONTROL, VK_RCONTROL}) ? 8 : 0) | (RecordHeld({VK_MENU, VK_LMENU, VK_RMENU}) ? 16 : 0) |
+                           (again ? 32 : 0);
+      PostMessageW(g_record_window, SettingsPanel::kMsgRecordKey, key, state);
+      return 1;
+    }
+  }
+  return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
 }  // namespace
 
 SettingsPanel::SettingsPanel(Compositor& compositor, Host& host) : compositor_(compositor), host_(host) {}
 
-SettingsPanel::~SettingsPanel() = default;
+SettingsPanel::~SettingsPanel() { Unhook(); }
 
 float SettingsPanel::Px(float dip) const { return std::round(dip * scale_); }
 
 TextLine SettingsPanel::Text(const std::wstring& text, float dip, uint32_t color, bool label) const {
   return RenderText(text.c_str(), static_cast<int>(Px(dip)), color, label ? LabelFace(color) : TextFace(color));
+}
+
+// In the heavy sans of the page titles and subheadings.
+TextLine SettingsPanel::Heavy(const std::wstring& text, int pixels, uint32_t color) const {
+  const TextStyle style{config::kPageTitleFaces, ARRAYSIZE(config::kPageTitleFaces), config::kPageTitleWeight, false, InkPower(color)};
+  return RenderText(text.c_str(), pixels, color, style);
 }
 
 ComPtr<IDCompositionVisual> SettingsPanel::AddImage(IDCompositionVisual* parent, const Image& image, float left, float top) {
@@ -191,11 +263,58 @@ ComPtr<IDCompositionVisual> SettingsPanel::AddRounded(IDCompositionVisual* paren
   return visual;
 }
 
+// Broken between words to fit `width`, in the face and size of a row's description.
+std::vector<std::wstring> SettingsPanel::Wrap(const std::wstring& text, float width) const {
+  const TextMeasurer measure(static_cast<int>(Px(config::kRowTextSize)), TextFace(Body(light_).text));
+  std::vector<std::wstring> lines;
+  std::wstring line;
+  size_t start = 0;
+  while (start < text.size()) {
+    size_t end = text.find(L' ', start);
+    if (end == std::wstring::npos) end = text.size();
+    const std::wstring word = text.substr(start, end - start);
+    std::wstring longer = line.empty() ? word : line + L' ' + word;
+    if (!line.empty() && measure(longer) > width) {
+      lines.push_back(std::move(line));
+      line = word;
+    } else {
+      line = std::move(longer);
+    }
+    start = end + 1;
+  }
+  if (!line.empty()) lines.push_back(std::move(line));
+  return lines;
+}
+
+// The sections reach at least as far as the heading's title does, and the page starts past them.
+float SettingsPanel::ColumnRight() const {
+  const float logo = Px(config::kHeaderLogo);
+  const float pen = Px(config::kSectionsLeft) - LogoInset(static_cast<int>(logo)) + logo + Px(config::kHeaderGap);
+  const int pixels = static_cast<int>(Px(config::kHeaderTitleSize));
+  TextStyle face{config::kSetupTitleFaces, ARRAYSIZE(config::kSetupTitleFaces), FW_NORMAL, false, 1.0f};
+  float title = MeasureText(config::kSetupTitleUpright, pixels, face);
+  face.italic = true;
+  title += MeasureText(config::kSetupTitleItalic, pixels, face);
+  return std::max(Px(config::kSectionsLeft + config::kSectionsWidth), std::ceil(pen + title));
+}
+
+float SettingsPanel::ChoiceWidth(const std::vector<std::wstring>& labels) const {
+  const int pixels = static_cast<int>(Px(config::kControlFontSize));
+  const TextStyle face = LabelFace(Body(light_).title);
+  float total = Px(config::kChoicePadding) * 2.0f;
+  for (const std::wstring& label : labels) total += std::round(MeasureText(label.c_str(), pixels, face) + Px(config::kChoiceInset) * 2.0f);
+  return total;
+}
+
 bool SettingsPanel::BuiltFor(SIZE size, float scale, bool light) const {
   return built_ && size.cx == size_.cx && size.cy == size_.cy && scale == scale_ && light == light_;
 }
 
 void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, bool light, bool shown) {
+  recording_ = -1;
+  taken_ = false;
+  Unhook();
+  carried_ = -1;
   size_ = size;
   scale_ = scale;
   light_ = light;
@@ -210,13 +329,22 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   switches_.clear();
   choices_.clear();
   buttons_.clear();
-  paths_.clear();
+  notes_.clear();
+  hotkeys_.clear();
+  tools_.clear();
+  tool_list_.clear();
+  tool_holder_.Reset();
+  tool_page_ = -1;
+  for (PlaceSpot& place : places_) place = PlaceSpot{};
   page_count_ = ARRAYSIZE(kSections);
   page_ = std::clamp(page_, 0, page_count_ - 1);
+  scrolls_.resize(static_cast<size_t>(page_count_), 0.0f);
+  column_right_ = ColumnRight();
 
   // Every button, the window's own too, is as wide as the longest label needs.
-  const wchar_t* const labels[] = {config::kButtonOpen, config::kButtonChange, config::kButtonDefault, config::kButtonReset,
-                                   config::kButtonConfirm, config::kSetupCheckUpdates, config::kSetupQuit, config::kSetupRestart};
+  const wchar_t* const labels[] = {config::kButtonOpen,       config::kButtonChange, config::kButtonDefault, config::kButtonReset,
+                                   config::kButtonConfirm,    config::kButtonRestore, config::kSetupCheckUpdates, config::kSetupQuit,
+                                   config::kSetupRestart};
   const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
   const TextStyle label_face = LabelFace(Body(light).title);
   float widest = 0.0f;
@@ -263,7 +391,7 @@ void SettingsPanel::BuildSections(IDCompositionVisual* parent) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
   const float left = Px(config::kSectionsLeft);
-  const float width = Px(config::kSectionsWidth);
+  const float width = column_right_ - left;
   const float height = Px(config::kSectionHeight);
   const float radius = Px(config::kSectionRadius);
   const float icon_size = Px(config::kSectionIcon);
@@ -322,71 +450,200 @@ void SettingsPanel::BuildSections(IDCompositionVisual* parent) {
   }
 }
 
-float SettingsPanel::AddGroup(IDCompositionVisual* page, float top, int rows, float left, float right) {
+// A card: a hairline edge, deep red for the danger zone, around the surface, parted between rows unless they part
+// themselves.
+float SettingsPanel::AddGroup(IDCompositionVisual* parent, float top, const std::vector<float>& heights, bool parted, bool danger) {
   const config::SettingsPalette& colors = Colors(light_);
-  const float row = Px(config::kRowHeight);
-  const float height = row * rows;
-  const float width = right - left;
+  float height = 0.0f;
+  for (float row : heights) height += row;
+  const float width = page_right_ - page_left_;
   const float radius = Px(config::kGroupRadius);
   const uint32_t hairline = Argb(colors.hairline, colors.hairline_alpha);
-  AddRounded(page, hairline, left, top, width, height, radius);
-  AddRounded(page, Argb(colors.surface), left + 1.0f, top + 1.0f, width - 2.0f, height - 2.0f, radius - 1.0f);
-  const float inset = Px(config::kRowInset);
-  for (int i = 1; i < rows; ++i) AddRounded(page, hairline, left + inset, std::round(top + row * i), width - inset * 2.0f, 1.0f, 0.0f);
+  AddRounded(parent, danger ? Argb(colors.danger, colors.danger_alpha) : hairline, page_left_, top, width, height, radius);
+  AddRounded(parent, Argb(colors.surface), page_left_ + 1.0f, top + 1.0f, width - 2.0f, height - 2.0f, radius - 1.0f);
+  if (parted) {
+    const float inset = Px(config::kRowInset);
+    float y = top;
+    for (size_t i = 0; i + 1 < heights.size(); ++i) {
+      y += heights[i];
+      AddRounded(parent, hairline, page_left_ + inset, std::round(y), width - inset * 2.0f, 1.0f, 0.0f);
+    }
+  }
   return top + height;
 }
 
-float SettingsPanel::AddLabel(IDCompositionVisual* page, const wchar_t* text, float left, float center) {
-  const TextLine line = Text(text, config::kRowFontSize, Body(light_).title, false);
-  AddLine(page, line, left, center);
-  return left + line.advance;
+// Each row is as tall as its title and the most lines its description may take, its control in the middle.
+float SettingsPanel::AddCard(int page, float top, std::vector<Row>& rows, bool danger) {
+  const config::SetupPalette& body = Body(light_);
+  IDCompositionVisual* content = pages_[page].content.Get();
+  const float inner_left = page_left_ + Px(config::kRowInset);
+  const float inner_right = page_right_ - Px(config::kRowInset);
+  const float pad = Px(config::kRowPadding);
+  const float title_line = Px(config::kRowTitleLine);
+  const float text_line = Px(config::kRowTextLine);
+  std::vector<float> heights;
+  std::vector<int> counts;
+  std::vector<float> widths;
+  for (const Row& row : rows) {
+    const float width = inner_right - row.control - Px(config::kRowTextGap) - inner_left;
+    int lines = 0;
+    if (row.path) {
+      lines = 1;
+    } else if (row.text) {
+      const std::vector<std::wstring> texts = row.variants.empty() ? std::vector<std::wstring>{row.text()} : row.variants;
+      for (const std::wstring& text : texts) lines = std::max(lines, static_cast<int>(Wrap(text, width).size()));
+    }
+    widths.push_back(width);
+    counts.push_back(lines);
+    heights.push_back(lines > 0 ? pad * 2.0f + title_line + text_line * static_cast<float>(lines) : Px(config::kRowHeight));
+  }
+  const float bottom = AddGroup(content, top, heights, true, danger);
+
+  float y = top;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const Row& row = rows[i];
+    const RECT rect{static_cast<LONG>(page_left_), static_cast<LONG>(y), static_cast<LONG>(page_right_), static_cast<LONG>(y + heights[i])};
+    const float title_center = counts[i] > 0 ? y + pad + title_line * 0.5f : y + heights[i] * 0.5f;
+    if (row.title != nullptr) {
+      AddLine(content, Text(row.title, config::kRowFontSize, body.title, false), inner_left, title_center);
+    } else if (row.line_place >= 0) {
+      places_[row.line_place] =
+          PlaceSpot{page, RECT{static_cast<LONG>(page_left_), static_cast<LONG>(std::round(title_center - title_line * 0.5f)),
+                               static_cast<LONG>(page_right_), static_cast<LONG>(std::round(title_center + title_line * 0.5f))}};
+    }
+    if (counts[i] > 0) AddNote(page, row, inner_left, y + pad + title_line + text_line * 0.5f, widths[i], counts[i]);
+    if (row.place) row.place(rect);
+    y += heights[i];
+  }
+  return bottom;
 }
 
 void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
   const config::SetupPalette& body = Body(light_);
-  const float least_left = Px(config::kSectionsLeft + config::kSectionsWidth + config::kPageGap);
+  const config::SettingsPalette& colors = Colors(light_);
+  const float least_left = column_right_ + Px(config::kPageGap);
   const float most_right = size_.cx - Px(config::kPageRight);
   const float width = std::min(most_right - least_left, Px(config::kPageMaxWidth));
   page_left_ = std::round(least_left + (most_right - least_left - width) * 0.5f);
   page_right_ = page_left_ + std::round(width);
-  const float row = Px(config::kRowHeight);
-  const float inset = Px(config::kRowInset);
-  const float inner_left = page_left_ + inset;
-  const float inner_right = page_right_ - inset;
-  const float group_gap = Px(config::kGroupGap);
-  // Each page's title is set as the heading's title is, on the same baseline.
-  const TextStyle title_face{config::kSetupTitleFaces, ARRAYSIZE(config::kSetupTitleFaces), FW_NORMAL, false, InkPower(body.title)};
-  const int title_pixels = static_cast<int>(Px(config::kHeaderTitleSize));
-  const float title_baseline = Px(config::kHeaderTop) + Px(config::kHeaderTitleBaseline);
-  auto center = [&](float top, int index) { return top + row * index + row * 0.5f; };
-  auto row_rect = [&](float top, int index) {
-    return RECT{static_cast<LONG>(page_left_), static_cast<LONG>(top + row * index), static_cast<LONG>(page_right_),
-                static_cast<LONG>(top + row * (index + 1))};
-  };
-  auto button_rect = [&](float middle) {
-    const float height = Px(config::kControlHeight);
-    const float top = std::round(middle - height * 0.5f);
-    return RECT{static_cast<LONG>(inner_right - button_width_), static_cast<LONG>(top), static_cast<LONG>(inner_right),
-                static_cast<LONG>(top + height)};
-  };
-  // Numbers to choose from. One set by hand in settings.ini joins them while it is the one chosen.
-  auto numbers = [](std::vector<double> choices, double current, auto label) {
-    auto found = std::find_if(choices.begin(), choices.end(), [&](double choice) { return std::fabs(choice - current) < 1e-6; });
-    if (found == choices.end()) found = choices.insert(std::lower_bound(choices.begin(), choices.end(), current), current);
-    Options options;
-    options.chosen = static_cast<int>(found - choices.begin());
-    for (double choice : choices) {
-      options.labels.push_back(label(choice));
-      options.values.push_back(Number(choice));
-    }
-    return options;
-  };
-  auto seconds = [](double value) { return Number(value) + config::kUnitSeconds; };
-  auto pixels = [](double value) { return Grouped(value) + config::kUnitPixels; };
+  const float inner_right = page_right_ - Px(config::kRowInset);
+  const float band = Px(config::kHeaderBand);
+  const float gap = Px(config::kButtonGap);
+
+  // The pages' titles: their capitals as tall as the icon's tile, and level with it.
+  const float logo = Px(config::kHeaderLogo);
+  const float logo_inset = LogoInset(static_cast<int>(logo));
+  const float title_baseline = Px(config::kHeaderTop) + logo - logo_inset;
+  constexpr int kProbePixels = 48;
+  const TextLine probe = Heavy(L"H", kProbePixels, body.title);
+  const int title_pixels = probe.cap_height > 0.0f
+                               ? static_cast<int>(std::lround(kProbePixels * (logo - logo_inset * 2.0f) / probe.cap_height))
+                               : static_cast<int>(logo);
+
   SYSTEMTIME now{};
   GetLocalTime(&now);
-  std::vector<std::wstring> file_names;
-  for (size_t i = 0; i < std::size(kFileNameWords); ++i) file_names.push_back(ShotFileName(now, static_cast<config::FileNaming>(i)));
+
+  // Numbers chosen by name. One set by hand in settings.ini joins them as Custom while it is the one chosen.
+  struct Numbers {
+    Options options;
+    std::vector<double> values;
+  };
+  const auto numbers = [](std::vector<double> values, std::vector<std::wstring> names, double current) {
+    auto found = std::find_if(values.begin(), values.end(), [&](double value) { return std::fabs(value - current) < 1e-6; });
+    if (found == values.end()) {
+      const auto at = std::lower_bound(values.begin(), values.end(), current) - values.begin();
+      values.insert(values.begin() + at, current);
+      names.insert(names.begin() + at, config::kChoiceCustom);
+      found = values.begin() + at;
+    }
+    Numbers result;
+    result.options.chosen = static_cast<int>(found - values.begin());
+    result.options.labels = std::move(names);
+    for (double value : values) result.options.values.push_back(Number(value));
+    result.values = std::move(values);
+    return result;
+  };
+  const auto each = [](const std::vector<double>& values, auto text) {
+    std::vector<std::wstring> variants;
+    for (double value : values) variants.push_back(text(value));
+    return variants;
+  };
+  const auto fixed = [](const wchar_t* text) { return std::function<std::wstring()>([text] { return std::wstring(text); }); };
+  const auto chord = [this](config::Hotkey which) { return ChordText(settings_.hotkey(which)); };
+
+  // The rows, each as its control and the text that says what it does.
+  const auto toggle = [&](int p, const wchar_t* title, const wchar_t* key, bool on, std::function<std::wstring()> text) {
+    Row row;
+    row.title = title;
+    row.text = std::move(text);
+    row.control = Px(config::kSwitchWidth);
+    row.place = [=, this](const RECT& r) { AddSwitch(pages_[p].content.Get(), p, key, -1, on, (r.top + r.bottom) * 0.5f, inner_right, r); };
+    return row;
+  };
+  const auto choose = [&](int p, const wchar_t* title, const wchar_t* key, Options options, std::function<std::wstring()> text,
+                          std::vector<std::wstring> variants) {
+    Row row;
+    row.title = title;
+    row.text = std::move(text);
+    row.variants = std::move(variants);
+    row.control = ChoiceWidth(options.labels);
+    row.place = [=, this](const RECT& r) { AddChoice(p, key, options, inner_right, (r.top + r.bottom) * 0.5f); };
+    return row;
+  };
+  const auto button = [&](int p, const wchar_t* title, const wchar_t* text, Action action, const wchar_t* label, const wchar_t* confirm,
+                          bool danger) {
+    Row row;
+    row.title = title;
+    row.text = fixed(text);
+    row.control = button_width_;
+    row.place = [=, this](const RECT& r) { AddButton(p, action, label, confirm, inner_right, (r.top + r.bottom) * 0.5f, true, danger); };
+    return row;
+  };
+  // One of the window's own: its line stands where the title would, and its button at the end.
+  const auto window_row = [&](int p, Place line, Place button_place, const wchar_t* text) {
+    Row row;
+    row.text = fixed(text);
+    row.control = button_width_;
+    row.line_place = static_cast<int>(line);
+    row.place = [=, this](const RECT& r) {
+      const float height = Px(config::kControlHeight);
+      const float top = std::round((r.top + r.bottom - height) * 0.5f);
+      places_[static_cast<int>(button_place)] =
+          PlaceSpot{p, RECT{static_cast<LONG>(inner_right - button_width_), static_cast<LONG>(top), static_cast<LONG>(inner_right),
+                            static_cast<LONG>(top + height)}};
+    };
+    return row;
+  };
+  const auto path = [&](int p, const wchar_t* title, bool model) {
+    Row row;
+    row.title = title;
+    row.path = true;
+    row.text = [this, model] { return PathText(model); };
+    row.control = button_width_ * 3.0f + gap * 2.0f;
+    row.place = [=, this](const RECT& r) { AddPathButtons(p, model, inner_right, (r.top + r.bottom) * 0.5f); };
+    return row;
+  };
+  const auto hotkey = [&](int p, int which) {
+    Row row;
+    row.title = config::kHotkeyNames[which];
+    row.text = [this, which] { return HotkeyText(settings_, which); };
+    const std::wstring plain = config::kHotkeyTexts[which];
+    row.variants = {plain};
+    if (which == static_cast<int>(config::Hotkey::kUndo)) row.variants.push_back(plain + config::kDescUndoShift);
+    if (which == static_cast<int>(config::Hotkey::kDelete)) row.variants.push_back(plain + config::kDescDeleteBack);
+    row.control = Px(config::kHotkeyWidth);
+    row.place = [=, this](const RECT& r) { AddHotkey(p, which, inner_right, (r.top + r.bottom) * 0.5f); };
+    return row;
+  };
+  const auto locked = [&](int p, const wchar_t* title, int field) {
+    Row row;
+    row.title = title;
+    row.text = [this, field] { return std::wstring(LockedText(field == kPrintScreenField ? settings_.print_screen : settings_.win_shift_s)); };
+    row.variants = Words({config::kDescLockedQuick, config::kDescLockedEditor, config::kDescLockedOff});
+    row.control = Px(config::kHotkeyWidth);
+    row.place = [=, this](const RECT& r) { AddHotkey(p, field, inner_right, (r.top + r.bottom) * 0.5f); };
+    return row;
+  };
 
   pages_.resize(page_count_);
   for (int p = 0; p < page_count_; ++p) {
@@ -397,128 +654,220 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     parent->AddVisual(page.root.Get(), FALSE, nullptr);
     page.alpha.Bind(page.effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     page.rise.Bind(page.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
-    IDCompositionVisual* v = page.root.Get();
 
-    const TextLine title = RenderText(kSections[p].name, title_pixels, body.title, title_face);
-    AddImage(v, title.image, page_left_ - title.origin, title_baseline - title.baseline);
+    const TextLine title = Heavy(kSections[p].name, title_pixels, body.title);
+    AddImage(page.root.Get(), title.image, page_left_ - title.origin, title_baseline - title.baseline);
 
-    // Rows go one under another on the card begun last, and each card under the one before.
-    float next_card = Px(config::kPageTop);
-    float card_top = next_card;
-    int next_row = 0;
-    auto card = [&](int rows) {
-      card_top = next_card;
-      AddGroup(v, card_top, rows, page_left_, page_right_);
-      next_card = card_top + row * rows + group_gap;
-      next_row = 0;
+    // Below the band the page scrolls, under a clip that stays.
+    ComPtr<IDCompositionVisual> view = compositor_.CreateVisual();
+    ComPtr<IDCompositionRectangleClip> clip = compositor_.CreateClip();
+    clip->SetLeft(0.0f);
+    clip->SetTop(band);
+    clip->SetRight(static_cast<float>(size_.cx));
+    clip->SetBottom(static_cast<float>(size_.cy));
+    view->SetClip(clip.Get());
+    page.root->AddVisual(view.Get(), FALSE, nullptr);
+    page.content = compositor_.CreateVisual();
+    view->AddVisual(page.content.Get(), FALSE, nullptr);
+    page.offset.Bind(page.content.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
+    IDCompositionVisual* content = page.content.Get();
+
+    float y = Px(config::kPageTop);
+    float bottom = y;
+    const auto heading = [&](const wchar_t* text, bool danger) {
+      const TextLine line = Heavy(text, static_cast<int>(Px(config::kSubheadingSize)), danger ? colors.danger : body.title);
+      AddLine(content, line, page_left_, y + Px(config::kSubheadingHeight) * 0.5f);
+      y += Px(config::kSubheadingHeight);
     };
-    // The next row, with its label if it has one. Returns its place on the card.
-    auto line = [&](const wchar_t* label) {
-      if (label != nullptr) AddLabel(v, label, inner_left, center(card_top, next_row));
-      return next_row++;
-    };
-    auto toggle = [&](const wchar_t* label, const wchar_t* key, bool on) {
-      AddSwitch(p, key, on, row_rect(card_top, line(label)), inner_right);
-    };
-    auto choose = [&](const wchar_t* label, const wchar_t* key, Options options) {
-      AddChoice(p, key, std::move(options), inner_right, center(card_top, line(label)));
-    };
-    auto path = [&](const wchar_t* label, bool model) {
-      const int at = next_row;
-      const float label_right = AddLabel(v, label, inner_left, center(card_top, at));
-      AddPath(p, model, label_right + Px(config::kPathGap), inner_right, center(card_top, at));
-      ++next_row;
-    };
-    // A row of the window's own: a line, and a button at its end.
-    auto place = [&](Place line_place, Place button_place) {
-      const int at = line(nullptr);
-      places_[static_cast<int>(line_place)] = PlaceSpot{p, row_rect(card_top, at)};
-      places_[static_cast<int>(button_place)] = PlaceSpot{p, button_rect(center(card_top, at))};
+    const auto card = [&](std::vector<Row> rows, bool danger) {
+      bottom = AddCard(p, y, rows, danger);
+      y = bottom + Px(config::kGroupGap);
     };
 
     switch (p) {
       case kGeneralPage:
-        card(1);
-        choose(config::kRowAppearance, kKeyTheme,
-               Options{{config::kChoiceSystem, config::kChoiceLight, config::kChoiceDark}, Spelled(kThemeWords), static_cast<int>(settings_.theme)});
-        card(2);
-        place(Place::kStatusLine, Place::kStatusButton);
-        AddButton(p, Action::kReset, config::kButtonReset, config::kButtonConfirm, inner_right, center(card_top, line(config::kRowReset)), true);
+        heading(config::kHeadAppearance, false);
+        card({choose(p, config::kRowTheme, kKeyTheme,
+                     Options{Words({config::kChoiceSystem, config::kChoiceLight, config::kChoiceDark}), Spelled(kThemeWords),
+                             static_cast<int>(settings_.theme)},
+                     fixed(config::kDescTheme), {})},
+             false);
+        heading(config::kHeadRunning, false);
+        card({window_row(p, Place::kStatusLine, Place::kStatusButton, config::kDescRunning)}, false);
+        heading(config::kHeadUpdates, false);
+        card({window_row(p, Place::kUpdateLine, Place::kUpdateButton, config::kDescUpdates),
+              toggle(p, config::kRowAutoUpdate, kKeyAutoUpdate, settings_.auto_update, fixed(config::kDescAutoUpdate))},
+             false);
+        heading(config::kHeadDanger, true);
+        card({button(p, config::kRowReset, config::kDescReset, Action::kReset, config::kButtonReset, config::kButtonConfirm, true)}, true);
         break;
+
       case kCapturePage: {
-        const std::vector<std::wstring> actions = {config::kChoiceQuick, config::kChoiceEditor, config::kChoiceOff};
-        card(2);
-        choose(config::kRowPrintScreen, kKeyPrintScreen, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.print_screen)});
-        choose(config::kRowWinShiftS, kKeyWinShiftS, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.win_shift_s)});
-        card(3);
-        choose(config::kRowFlash, kKeyCaptureFlash,
-               Options{{config::kChoiceOff, config::kChoiceSoft, config::kChoiceNormal, config::kChoiceBright}, Spelled(kFlashWords),
-                       static_cast<int>(settings_.flash)});
-        toggle(config::kRowPointer, kKeyCapturePointer, settings_.capture_pointer);
-        toggle(config::kRowShowInShots, kKeyCaptureIncludesThumbnails, settings_.capture_includes_thumbnails);
-        card(1);
-        toggle(config::kRowNoTaskbar, kKeyOfferNoTaskbar, settings_.offer_no_taskbar);
+        const std::vector<std::wstring> actions = Words({config::kChoiceQuick, config::kChoiceEditor, config::kChoiceOff});
+        const auto action_texts = [](const wchar_t* key) {
+          return std::vector<std::wstring>{config::kDescKeyQuick, config::kDescKeyEditor, Fill(config::kDescKeyOff, {key})};
+        };
+        heading(config::kHeadKeys, false);
+        card({choose(p, config::kRowPrintScreen, kKeyPrintScreen, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.print_screen)},
+                     [this] { return KeyActionText(settings_.print_screen, config::kRowPrintScreen); }, action_texts(config::kRowPrintScreen)),
+              choose(p, config::kRowWinShiftS, kKeyWinShiftS, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.win_shift_s)},
+                     [this] { return KeyActionText(settings_.win_shift_s, config::kRowWinShiftS); }, action_texts(config::kRowWinShiftS))},
+             false);
+
+        heading(config::kHeadTaking, false);
+        const Numbers delay = numbers(Listed(config::kCaptureDelayChoices),
+                                      Words({config::kChoiceOff, config::kChoiceShort, config::kChoiceMedium, config::kChoiceLong}), settings_.capture_delay);
+        const auto delay_text = [](double seconds) {
+          return seconds <= 0.0 ? std::wstring(config::kDescDelayOff) : Fill(config::kDescDelay, {Number(seconds)});
+        };
+        card({choose(p, config::kRowDelay, kKeyCaptureDelay, delay.options, [this, delay_text] { return delay_text(settings_.capture_delay); },
+                     each(delay.values, delay_text)),
+              choose(p, config::kRowFlash, kKeyCaptureFlash,
+                     Options{Words({config::kChoiceOff, config::kChoiceSoft, config::kChoiceNormal, config::kChoiceBright}), Spelled(kFlashWords),
+                             static_cast<int>(settings_.flash)},
+                     fixed(config::kDescFlash), {}),
+              toggle(p, config::kRowPointer, kKeyCapturePointer, settings_.capture_pointer, fixed(config::kDescPointer)),
+              toggle(p, config::kRowShowInShots, kKeyCaptureIncludesThumbnails, settings_.capture_includes_thumbnails,
+                     fixed(config::kDescShowInShots))},
+             false);
+
+        heading(config::kHeadThumbnails, false);
+        const Numbers dwell = numbers(Listed(config::kDwellChoices),
+                                      Words({config::kChoiceShort, config::kChoiceMedium, config::kChoiceLong, config::kChoiceVeryLong}),
+                                      settings_.dwell_seconds);
+        const auto dwell_text = [](double seconds) { return Fill(config::kDescDwell, {Number(seconds)}); };
+        const auto click_text = [](config::ClickAction click) {
+          return std::wstring(click == config::ClickAction::kEditor ? config::kDescClickEditor : config::kDescClickViewer);
+        };
+        card({choose(p, config::kRowCardSize, kKeyThumbnailSize,
+                     Options{Words({config::kChoiceSmall, config::kChoiceMedium, config::kChoiceLarge}), Spelled(kCardSizeWords),
+                             static_cast<int>(settings_.card_size)},
+                     fixed(config::kDescCardSize), {}),
+              choose(p, config::kRowDwell, kKeyDwellSeconds, dwell.options, [this, dwell_text] { return dwell_text(settings_.dwell_seconds); },
+                     each(dwell.values, dwell_text)),
+              choose(p, config::kRowClick, kKeyThumbnailClick,
+                     Options{Words({config::kChoiceEditor, config::kChoiceViewer}), Spelled(kClickWords), static_cast<int>(settings_.thumbnail_click)},
+                     [this, click_text] { return click_text(settings_.thumbnail_click); }, Words({config::kDescClickEditor, config::kDescClickViewer}))},
+             false);
+
+        heading(config::kHeadParts, false);
+        card({toggle(p, config::kRowNoTaskbar, kKeyOfferNoTaskbar, settings_.offer_no_taskbar,
+                     [chord] { return Fill(config::kDescNoTaskbar, {chord(config::Hotkey::kPreviousPart), chord(config::Hotkey::kNextPart)}); })},
+             false);
+
+        heading(config::kHeadScrolling, false);
+        const std::vector<std::wstring> lengths = Words({config::kChoiceShort, config::kChoiceMedium, config::kChoiceLong});
+        const Numbers start = numbers(Listed(config::kScrollStartChoices), lengths, settings_.scroll_start_seconds);
+        const Numbers idle = numbers(Listed(config::kScrollIdleChoices), lengths, settings_.scroll_idle_seconds);
+        const Numbers height = numbers(Listed(config::kScrollHeightChoices), lengths, settings_.scroll_max_height);
+        const auto start_text = [](double seconds) { return Fill(config::kDescScrollStart, {Number(seconds)}); };
+        const auto idle_text = [chord](double seconds) { return Fill(config::kDescScrollIdle, {Number(seconds), chord(config::Hotkey::kScroll)}); };
+        const auto height_text = [](double pixels) { return Fill(config::kDescScrollHeight, {Grouped(pixels)}); };
+        card({toggle(p, config::kRowOfferScrolling, kKeyOfferScrolling, settings_.offer_scrolling,
+                     [chord] { return Fill(config::kDescOfferScrolling, {chord(config::Hotkey::kScroll)}); }),
+              choose(p, config::kRowScrollStart, kKeyScrollStartSeconds, start.options,
+                     [this, start_text] { return start_text(settings_.scroll_start_seconds); }, each(start.values, start_text)),
+              choose(p, config::kRowScrollIdle, kKeyScrollIdleSeconds, idle.options,
+                     [this, idle_text] { return idle_text(settings_.scroll_idle_seconds); }, each(idle.values, idle_text)),
+              choose(p, config::kRowScrollHeight, kKeyScrollMaxHeight, height.options,
+                     [this, height_text] { return height_text(settings_.scroll_max_height); }, each(height.values, height_text))},
+             false);
+
+        heading(config::kHeadSaving, false);
+        const auto format_text = [](config::FileFormat format) {
+          return std::wstring(format == config::FileFormat::kPng ? config::kDescPng : config::kDescJpeg);
+        };
+        const auto name_text = [now](config::FileNaming naming, config::FileFormat format) {
+          return Fill(config::kDescFileName, {ShotFileName(now, naming) + ShotFileExtension(format)});
+        };
+        std::vector<std::wstring> names;
+        for (size_t i = 0; i < std::size(kFileNameWords); ++i) names.push_back(name_text(static_cast<config::FileNaming>(i), settings_.file_format));
+        const auto bin_text = [](bool recycle) { return std::wstring(recycle ? config::kDescRecycle : config::kDescDelete); };
+        card({path(p, config::kRowGallery, false),
+              choose(p, config::kRowFormat, kKeyFileFormat,
+                     Options{Words({config::kChoicePng, config::kChoiceJpeg}), Spelled(kFileFormatWords), static_cast<int>(settings_.file_format)},
+                     [this, format_text] { return format_text(settings_.file_format); }, Words({config::kDescPng, config::kDescJpeg})),
+              choose(p, config::kRowFileName, kKeyFileName,
+                     Options{Words({config::kChoiceStandard, config::kChoiceDateOnly, config::kChoiceCompact}), Spelled(kFileNameWords),
+                             static_cast<int>(settings_.file_naming)},
+                     [this, name_text] { return name_text(settings_.file_naming, settings_.file_format); }, names),
+              toggle(p, config::kRowClipboard, kKeyCopyToClipboard, settings_.copy_to_clipboard, fixed(config::kDescClipboard)),
+              choose(p, config::kRowBin, kKeyDeleteToRecycleBin,
+                     Options{Words({config::kChoiceRecycle, config::kChoiceDelete}), {Flag(true), Flag(false)}, settings_.delete_to_recycle_bin ? 0 : 1},
+                     [this, bin_text] { return bin_text(settings_.delete_to_recycle_bin); }, Words({config::kDescRecycle, config::kDescDelete}))},
+             false);
         break;
       }
-      case kThumbnailsPage:
-        card(3);
-        choose(config::kRowCardSize, kKeyThumbnailSize,
-               Options{{config::kChoiceSmall, config::kChoiceMedium, config::kChoiceLarge}, Spelled(kCardSizeWords),
-                       static_cast<int>(settings_.card_size)});
-        choose(config::kRowDwell, kKeyDwellSeconds, numbers(Listed(config::kDwellChoices), settings_.dwell_seconds, seconds));
-        choose(config::kRowClick, kKeyThumbnailClick,
-               Options{{config::kChoiceEditor, config::kChoiceViewer}, Spelled(kClickWords), static_cast<int>(settings_.thumbnail_click)});
-        break;
-      case kScrollingPage:
-        card(1);
-        toggle(config::kRowOfferScrolling, kKeyOfferScrolling, settings_.offer_scrolling);
-        card(3);
-        choose(config::kRowScrollStart, kKeyScrollStartSeconds, numbers(Listed(config::kScrollStartChoices), settings_.scroll_start_seconds, seconds));
-        choose(config::kRowScrollIdle, kKeyScrollIdleSeconds, numbers(Listed(config::kScrollIdleChoices), settings_.scroll_idle_seconds, seconds));
-        choose(config::kRowScrollHeight, kKeyScrollMaxHeight, numbers(Listed(config::kScrollHeightChoices), settings_.scroll_max_height, pixels));
-        break;
-      case kFilesPage:
-        card(1);
-        path(config::kRowGallery, false);
-        card(2);
-        choose(config::kRowFormat, kKeyFileFormat,
-               Options{{config::kChoicePng, config::kChoiceJpeg}, Spelled(kFileFormatWords), static_cast<int>(settings_.file_format)});
-        choose(config::kRowFileName, kKeyFileName, Options{file_names, Spelled(kFileNameWords), static_cast<int>(settings_.file_naming)});
-        card(2);
-        toggle(config::kRowClipboard, kKeyCopyToClipboard, settings_.copy_to_clipboard);
-        choose(config::kRowBin, kKeyDeleteToRecycleBin,
-               Options{{config::kChoiceRecycle, config::kChoiceDelete}, {Flag(true), Flag(false)}, settings_.delete_to_recycle_bin ? 0 : 1});
-        break;
+
+      case kEditorPage:
+        heading(config::kHeadTools, false);
+        bottom = AddTools(p, y);
+        y = bottom + Px(config::kGroupGap);
 #ifdef SSTK_AI_ERASER
-      case kEraserPage:
-        card(2);
-        choose(config::kRowEraseOn, kKeyEraseOnProcessor,
-               Options{{config::kChoiceCard, config::kChoiceProcessor}, {Flag(false), Flag(true)}, settings_.erase_on_processor ? 1 : 0});
-        path(config::kRowEraseModel, true);
-        break;
+        heading(config::kHeadEraser, false);
+        card({choose(p, config::kRowEraseOn, kKeyEraseOnProcessor,
+                     Options{Words({config::kChoiceCard, config::kChoiceProcessor}), {Flag(false), Flag(true)}, settings_.erase_on_processor ? 1 : 0},
+                     [this] { return std::wstring(settings_.erase_on_processor ? config::kDescEraseProcessor : config::kDescEraseCard); },
+                     Words({config::kDescEraseCard, config::kDescEraseProcessor})),
+              path(p, config::kRowEraseModel, true)},
+             false);
 #endif
-      case kUpdatesPage:
-        card(2);
-        place(Place::kUpdateLine, Place::kUpdateButton);
-        toggle(config::kRowAutoUpdate, kKeyAutoUpdate, settings_.auto_update);
         break;
+
+      case kHotkeysPage: {
+        const auto at = [](config::Hotkey which) { return static_cast<int>(which); };
+        heading(config::kHeadKeys, false);
+        card({locked(p, config::kRowPrintScreen, kPrintScreenField), locked(p, config::kRowWinShiftS, kWinShiftSField)}, false);
+        heading(config::kHeadParts, false);
+        card({hotkey(p, at(config::Hotkey::kPreviousPart)), hotkey(p, at(config::Hotkey::kNextPart))}, false);
+        heading(config::kHeadScrolling, false);
+        card({hotkey(p, at(config::Hotkey::kScroll))}, false);
+        heading(config::kHeadThumbnails, false);
+        card({hotkey(p, at(config::Hotkey::kCancelDrag))}, false);
+        heading(config::kHeadEditor, false);
+        std::vector<Row> editor;
+        for (int which = config::kEditorHotkeys; which < config::kHotkeyCount; ++which) editor.push_back(hotkey(p, which));
+        card(std::move(editor), false);
+        card({button(p, config::kRowRestoreHotkeys, config::kDescRestoreHotkeys, Action::kRestoreHotkeys, config::kButtonRestore, nullptr, false)},
+             false);
+        break;
+      }
+
       default:
         break;
     }
+
+    // A thumb along the window's right edge shows how far a page too long for the window is scrolled.
+    page.reach = std::max(0.0f, bottom + Px(config::kPageBottom) - static_cast<float>(size_.cy));
+    if (page.reach > 0.0f) {
+      const float view_height = size_.cy - band;
+      const float track_top = band + Px(config::kScrollThumbInset);
+      const float track = size_.cy - Px(config::kScrollThumbInset) - track_top;
+      const float thumb_width = Px(config::kScrollThumbWidth);
+      const float thumb_height = std::max(Px(config::kScrollThumbLeast), std::round(track * view_height / (view_height + page.reach)));
+      page.thumb = AddRounded(page.root.Get(), Argb(colors.hairline, colors.thumb_alpha), size_.cx - Px(config::kScrollThumbInset) - thumb_width,
+                              track_top, thumb_width, thumb_height, thumb_width * 0.5f);
+      page.thumb_top_least = track_top;
+      page.thumb_room = track - thumb_height;
+      page.thumb_top.Bind(page.thumb.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
+    }
+    ScrollTo(p, scrolls_[p], false);
   }
 }
 
-void SettingsPanel::AddSwitch(int page, const wchar_t* key, bool on, const RECT& row, float right) {
+int SettingsPanel::AddSwitch(IDCompositionVisual* parent, int page, const wchar_t* key, int tool, bool on, float middle, float right,
+                             const RECT& target) {
   const config::SettingsPalette& colors = Colors(light_);
   const float width = Px(config::kSwitchWidth);
   const float height = Px(config::kSwitchHeight);
   const float knob = Px(config::kSwitchKnob);
   const float inset = std::round((height - knob) * 0.5f);
   const float radius = Px(config::kSwitchRadius);
-  const float top = std::round((row.top + row.bottom - height) * 0.5f);
+  const float top = std::round(middle - height * 0.5f);
 
   Switch control;
   control.key = key;
+  control.tool = tool;
   control.on = on;
   control.rest_left[0] = inset;
   control.rest_right[0] = inset + knob;
@@ -526,7 +875,7 @@ void SettingsPanel::AddSwitch(int page, const wchar_t* key, bool on, const RECT&
   control.rest_right[1] = width - inset;
   control.stretch = Px(config::kSwitchStretch);
 
-  ComPtr<IDCompositionVisual> track = AddRounded(pages_[page].root.Get(), Argb(colors.off), right - width, top, width, height, radius);
+  ComPtr<IDCompositionVisual> track = AddRounded(parent, Argb(colors.off), right - width, top, width, height, radius);
   ComPtr<IDCompositionVisual> lit = compositor_.CreateSolidVisual(Argb(colors.on), width, height);
   control.on_effect[0] = compositor_.CreateEffectGroup();
   lit->SetEffect(control.on_effect[0].Get());
@@ -554,11 +903,13 @@ void SettingsPanel::AddSwitch(int page, const wchar_t* key, bool on, const RECT&
   control.left.Snap(control.rest_left[on ? 1 : 0]);
   control.right.Snap(control.rest_right[on ? 1 : 0]);
 
-  targets_.push_back(Target{row, page, Kind::kSwitch, static_cast<int>(switches_.size()), 0});
+  const int index = static_cast<int>(targets_.size());
+  targets_.push_back(Target{target, page, Kind::kSwitch, static_cast<int>(switches_.size()), 0});
   switches_.push_back(std::move(control));
+  return index;
 }
 
-void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, float right, float center) {
+void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, float right, float middle) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
   const float height = Px(config::kControlHeight);
@@ -579,8 +930,8 @@ void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, flo
     total += widths.back();
   }
   const float left = std::round(right - total);
-  const float top = std::round(center - height * 0.5f);
-  ComPtr<IDCompositionVisual> groove = AddRounded(pages_[page].root.Get(), Argb(colors.groove), left, top, total, height, radius);
+  const float top = std::round(middle - height * 0.5f);
+  ComPtr<IDCompositionVisual> groove = AddRounded(pages_[page].content.Get(), Argb(colors.groove), left, top, total, height, radius);
 
   Choice choice;
   choice.key = key;
@@ -625,21 +976,23 @@ void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, flo
   choices_.push_back(std::move(choice));
 }
 
-float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown) {
+// A danger button is deep red at rest. One that asks for a second press turns, under the pointer, to its other label.
+float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float middle, bool shown,
+                               bool danger) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
+  const config::SetupButtonColors& look = danger ? body.danger : body.secondary;
   const float height = Px(config::kControlHeight);
   const float width = button_width_;
-  const TextLine text = Text(label, config::kControlFontSize, body.title, true);
-  TextLine alarm;
-  if (confirm != nullptr) alarm = Text(confirm, config::kControlFontSize, body.danger.ink, true);
   const float left = std::round(right - width);
-  const float top = std::round(center - height * 0.5f);
+  const float top = std::round(middle - height * 0.5f);
+  const TextLine text = Text(label, config::kControlFontSize, danger ? look.ink : body.title, true);
 
   Button button;
   button.action = action;
   button.rect = RECT{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
   button.shown = shown;
+  button.hover_alpha = look.hover_alpha;
   button.root = compositor_.CreateVisual();
   button.root->SetOffsetX(left);
   button.root->SetOffsetY(top);
@@ -649,25 +1002,23 @@ float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, co
   button.scale->SetCenterX(width * 0.5f);
   button.scale->SetCenterY(height * 0.5f);
   button.root->SetTransform(button.scale.Get());
-  pages_[page].root->AddVisual(button.root.Get(), FALSE, nullptr);
+  pages_[page].content->AddVisual(button.root.Get(), FALSE, nullptr);
 
-  ComPtr<IDCompositionVisual> face = AddRounded(button.root.Get(), Argb(colors.groove), 0.0f, 0.0f, width, height, Px(config::kControlRadius));
+  ComPtr<IDCompositionVisual> face =
+      AddRounded(button.root.Get(), Argb(danger ? look.face : colors.groove), 0.0f, 0.0f, width, height, Px(config::kControlRadius));
   AddLine(face.Get(), text, std::round((width - text.advance) * 0.5f), height * 0.5f);
   if (confirm != nullptr) {
-    ComPtr<IDCompositionVisual> danger = compositor_.CreateSolidVisual(Argb(body.danger.face), width, height);
-    button.danger_effect[0] = compositor_.CreateEffectGroup();
-    danger->SetEffect(button.danger_effect[0].Get());
-    face->AddVisual(danger.Get(), FALSE, nullptr);
-    ComPtr<IDCompositionVisual> words = compositor_.CreateVisual();
-    button.danger_effect[1] = compositor_.CreateEffectGroup();
-    words->SetEffect(button.danger_effect[1].Get());
-    face->AddVisual(words.Get(), FALSE, nullptr);
-    AddLine(words.Get(), alarm, std::round((width - alarm.advance) * 0.5f), height * 0.5f);
-    button.danger.Bind(button.danger_effect[0].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-    button.danger.Bind(button.danger_effect[1].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-    button.danger.Snap(0.0f);
+    ComPtr<IDCompositionVisual> asking = compositor_.CreateVisual();
+    button.confirm_effect = compositor_.CreateEffectGroup();
+    asking->SetEffect(button.confirm_effect.Get());
+    asking->AddVisual(compositor_.CreateSolidVisual(Argb(danger ? colors.confirm : body.danger.face), width, height).Get(), FALSE, nullptr);
+    const TextLine words = Text(confirm, config::kControlFontSize, body.danger.ink, true);
+    AddLine(asking.Get(), words, std::round((width - words.advance) * 0.5f), height * 0.5f);
+    face->AddVisual(asking.Get(), FALSE, nullptr);
+    button.confirm.Bind(button.confirm_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    button.confirm.Snap(0.0f);
   }
-  ComPtr<IDCompositionVisual> veil = compositor_.CreateSolidVisual(Argb(body.secondary.hover), width, height);
+  ComPtr<IDCompositionVisual> veil = compositor_.CreateSolidVisual(Argb(look.hover), width, height);
   button.veil_effect = compositor_.CreateEffectGroup();
   veil->SetEffect(button.veil_effect.Get());
   face->AddVisual(veil.Get(), FALSE, nullptr);
@@ -685,28 +1036,179 @@ float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, co
   return left;
 }
 
-void SettingsPanel::AddPath(int page, bool model, float left, float right, float center) {
+// Change, Open, and while a path of the user's own is set, Default.
+void SettingsPanel::AddPathButtons(int page, bool model, float right, float middle) {
   const float gap = Px(config::kButtonGap);
-  float x = AddButton(page, model ? Action::kChangeModel : Action::kChangeGallery, config::kButtonChange, nullptr, right, center, true) - gap;
-  x = AddButton(page, model ? Action::kOpenModel : Action::kOpenGallery, config::kButtonOpen, nullptr, x, center, true) - gap;
+  float x = AddButton(page, model ? Action::kChangeModel : Action::kChangeGallery, config::kButtonChange, nullptr, right, middle, true, false) - gap;
+  x = AddButton(page, model ? Action::kOpenModel : Action::kOpenGallery, config::kButtonOpen, nullptr, x, middle, true, false) - gap;
   const bool custom = !(model ? settings_.erase_model : settings_.gallery_folder).empty();
-  x = AddButton(page, model ? Action::kDefaultModel : Action::kDefaultGallery, config::kButtonDefault, nullptr, x, center, custom);
+  AddButton(page, model ? Action::kDefaultModel : Action::kDefaultGallery, config::kButtonDefault, nullptr, x, middle, custom, false);
+}
 
-  PathRow row;
-  row.model = model;
-  row.text_left = left;
-  row.text_right = x - Px(config::kPathGap);
-  row.center = center;
+void SettingsPanel::AddNote(int page, const Row& row, float left, float center, float width, int lines) {
+  Note note;
+  note.left = left;
+  note.center = center;
+  note.width = width;
+  note.lines = lines;
+  note.path = row.path;
+  note.text = row.text;
   for (int i = 0; i < 2; ++i) {
-    row.text.visual[i] = compositor_.CreateVisual();
-    row.text.effect[i] = compositor_.CreateEffectGroup();
-    row.text.visual[i]->SetEffect(row.text.effect[i].Get());
-    pages_[page].root->AddVisual(row.text.visual[i].Get(), FALSE, nullptr);
-    row.text.alpha[i].Bind(row.text.effect[i].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-    row.text.alpha[i].Snap(0.0f);
+    note.fader.visual[i] = compositor_.CreateVisual();
+    note.fader.effect[i] = compositor_.CreateEffectGroup();
+    note.fader.visual[i]->SetEffect(note.fader.effect[i].Get());
+    pages_[page].content->AddVisual(note.fader.visual[i].Get(), FALSE, nullptr);
+    note.fader.alpha[i].Bind(note.fader.effect[i].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    note.fader.alpha[i].Snap(0.0f);
   }
-  paths_.push_back(std::move(row));
-  ShowPath(paths_.back(), false);
+  notes_.push_back(std::move(note));
+  ShowNote(notes_.back(), false);
+}
+
+// Locked, a screenshot key's keycaps stand in grey at the row's end. Any other hotkey sits in a field that a click sets
+// waiting for new keys.
+void SettingsPanel::AddHotkey(int page, int which, float right, float middle) {
+  const config::SetupPalette& body = Body(light_);
+  const config::SettingsPalette& colors = Colors(light_);
+  const float width = Px(config::kHotkeyWidth);
+  const float height = Px(config::kControlHeight);
+  const float radius = Px(config::kControlRadius);
+  const float left = std::round(right - width);
+  const float top = std::round(middle - height * 0.5f);
+
+  HotkeyField field;
+  field.which = which;
+  field.rect = RECT{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
+  field.root = compositor_.CreateVisual();
+  field.root->SetOffsetX(left);
+  field.root->SetOffsetY(top);
+  pages_[page].content->AddVisual(field.root.Get(), FALSE, nullptr);
+  if (which >= 0) {
+    ComPtr<IDCompositionVisual> groove = AddRounded(field.root.Get(), Argb(colors.groove), 0.0f, 0.0f, width, height, radius);
+    ComPtr<IDCompositionVisual> veil = compositor_.CreateSolidVisual(Argb(body.secondary.hover), width, height);
+    field.veil_effect = compositor_.CreateEffectGroup();
+    veil->SetEffect(field.veil_effect.Get());
+    groove->AddVisual(veil.Get(), FALSE, nullptr);
+    field.veil.Bind(field.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    field.veil.Snap(0.0f);
+    ComPtr<IDCompositionVisual> ring = AddImage(
+        field.root.Get(), RenderRoundedOutline(static_cast<int>(width), static_cast<int>(height), radius, Px(config::kSetupFocusStroke), colors.on),
+        0.0f, 0.0f);
+    field.ring_effect = compositor_.CreateEffectGroup();
+    ring->SetEffect(field.ring_effect.Get());
+    field.ring.Bind(field.ring_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    field.ring.Snap(0.0f);
+  }
+  for (int i = 0; i < 2; ++i) {
+    field.face.visual[i] = compositor_.CreateVisual();
+    field.face.effect[i] = compositor_.CreateEffectGroup();
+    field.face.visual[i]->SetEffect(field.face.effect[i].Get());
+    field.root->AddVisual(field.face.visual[i].Get(), FALSE, nullptr);
+    field.face.alpha[i].Bind(field.face.effect[i].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    field.face.alpha[i].Snap(0.0f);
+  }
+  const int index = static_cast<int>(hotkeys_.size());
+  if (which >= 0) targets_.push_back(Target{field.rect, page, Kind::kHotkey, index, 0});
+  hotkeys_.push_back(std::move(field));
+  ShowHotkey(hotkeys_.back(), false);
+}
+
+// The markup tools, a row each in the toolbar's order, on a card of their own. A row is carried anywhere but by its
+// switch, and the others make room; pressed without moving, it turns on or off.
+float SettingsPanel::AddTools(int page, float top) {
+  const config::SetupPalette& body = Body(light_);
+  const config::SettingsPalette& colors = Colors(light_);
+  IDCompositionVisual* content = pages_[page].content.Get();
+  const float inset = Px(config::kRowInset);
+  const float inner_left = page_left_ + inset;
+  const float inner_right = page_right_ - inset;
+  const float width = page_right_ - page_left_;
+  const float grip = Px(config::kGripSize);
+  const float text_left = inner_left + grip + Px(config::kGripGap);
+  const float switch_width = Px(config::kSwitchWidth);
+  const float text_width = inner_right - switch_width - Px(config::kRowTextGap) - text_left;
+  const float pad = Px(config::kRowPadding);
+  const float title_line = Px(config::kRowTitleLine);
+  const float text_line = Px(config::kRowTextLine);
+
+  tool_list_.clear();
+  for (int tool : settings_.tool_order) {
+#ifndef SSTK_AI_ERASER
+    if (tool == config::kAiEraserTool) continue;
+#endif
+    tool_list_.push_back(tool);
+  }
+  const int count = static_cast<int>(tool_list_.size());
+  std::vector<std::vector<std::wstring>> texts(config::kMarkupTools);
+  size_t lines = 1;
+  for (int tool : tool_list_) {
+    texts[tool] = Wrap(config::kToolTexts[tool], text_width);
+    lines = std::max(lines, texts[tool].size());
+  }
+  tool_page_ = page;
+  tool_top_ = top;
+  tool_row_ = pad * 2.0f + title_line + text_line * static_cast<float>(lines);
+  const float bottom = AddGroup(content, top, std::vector<float>(static_cast<size_t>(count), tool_row_), false, false);
+
+  tool_holder_ = compositor_.CreateVisual();
+  ComPtr<IDCompositionRectangleClip> clip = compositor_.CreateClip();
+  clip->SetLeft(page_left_ + 1.0f);
+  clip->SetTop(top + 1.0f);
+  clip->SetRight(page_right_ - 1.0f);
+  clip->SetBottom(bottom - 1.0f);
+  SetClipRadii(clip.Get(), Px(config::kGroupRadius) - 1.0f, nullptr);
+  tool_holder_->SetClip(clip.Get());
+  tool_holder_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  content->AddVisual(tool_holder_.Get(), FALSE, nullptr);
+
+  const Image grip_image = RenderSettingsIcon(SettingsIcon::kGrip, static_cast<int>(grip), body.text);
+  tools_.clear();
+  tools_.resize(config::kMarkupTools);
+  for (int k = 0; k < count; ++k) {
+    const int tool = tool_list_[k];
+    const float row_top = top + tool_row_ * static_cast<float>(k);
+    ToolRow& row = tools_[tool];
+    row.tool = tool;
+    row.root = compositor_.CreateVisual();
+    tool_holder_->AddVisual(row.root.Get(), FALSE, nullptr);
+    row.top.Bind(row.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
+    row.top.Snap(row_top);
+    IDCompositionVisual* visual = row.root.Get();
+
+    ComPtr<IDCompositionVisual> surface = compositor_.CreateSolidVisual(Argb(colors.surface), width, tool_row_);
+    surface->SetOffsetX(page_left_);
+    visual->AddVisual(surface.Get(), FALSE, nullptr);
+    ComPtr<IDCompositionVisual> lift = compositor_.CreateSolidVisual(Argb(colors.hover), width, tool_row_);
+    lift->SetOffsetX(page_left_);
+    row.lift_effect = compositor_.CreateEffectGroup();
+    lift->SetEffect(row.lift_effect.Get());
+    visual->AddVisual(lift.Get(), FALSE, nullptr);
+    row.lift.Bind(row.lift_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    row.lift.Snap(0.0f);
+    ComPtr<IDCompositionVisual> line = compositor_.CreateSolidVisual(Argb(colors.hairline, colors.hairline_alpha), inner_right - inner_left, 1.0f);
+    line->SetOffsetX(inner_left);
+    line->SetOffsetY(tool_row_ - 1.0f);
+    row.line_effect = compositor_.CreateEffectGroup();
+    line->SetEffect(row.line_effect.Get());
+    visual->AddVisual(line.Get(), FALSE, nullptr);
+    row.line.Bind(row.line_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    row.line.Snap(k + 1 < count ? 1.0f : 0.0f);
+
+    AddImage(visual, grip_image, inner_left, std::round((tool_row_ - grip) * 0.5f));
+    AddLine(visual, Text(config::kToolNames[tool], config::kRowFontSize, body.title, false), text_left, pad + title_line * 0.5f);
+    for (size_t i = 0; i < texts[tool].size(); ++i) {
+      AddLine(visual, Text(texts[tool][i], config::kRowTextSize, body.text, false), text_left,
+              pad + title_line + text_line * (0.5f + static_cast<float>(i)));
+    }
+
+    const RECT rect{static_cast<LONG>(page_left_), static_cast<LONG>(row_top), static_cast<LONG>(page_right_), static_cast<LONG>(row_top + tool_row_)};
+    RECT switch_rect = rect;
+    switch_rect.left = static_cast<LONG>(inner_right - switch_width - pad);
+    row.switch_target = AddSwitch(visual, page, nullptr, tool, settings_.tools_shown[static_cast<size_t>(tool)], tool_row_ * 0.5f, inner_right, switch_rect);
+    row.row_target = static_cast<int>(targets_.size());
+    targets_.push_back(Target{rect, page, Kind::kTool, tool, 0});
+  }
+  return bottom;
 }
 
 std::wstring SettingsPanel::PathText(bool model) const {
@@ -719,41 +1221,104 @@ std::wstring SettingsPanel::PathText(bool model) const {
   return result;
 }
 
-// Set against the buttons beside it, and cut short in the middle where it is too long for its room.
-void SettingsPanel::ShowPath(PathRow& row, bool animate) {
+// Drawn afresh as the setting it speaks of changes, and cross-faded. A path keeps to one line, cut short in the middle.
+void SettingsPanel::ShowNote(Note& note, bool animate) {
+  const std::wstring text = note.text();
+  if (animate && text == note.shown) return;
+  note.shown = text;
   const uint32_t color = Body(light_).text;
   const TextStyle style = TextFace(color);
-  const int pixels = static_cast<int>(Px(config::kRowFontSize));
-  const std::wstring text = Fit(PathText(row.model), row.text_right - row.text_left, pixels, style);
-  const TextLine line = RenderText(text.c_str(), pixels, color, style);
-  const int next = animate ? 1 - row.text.active : row.text.active;
-  IDCompositionVisual* visual = row.text.visual[next].Get();
-  visual->SetContent(line.image ? compositor_.CreateSurface(line.image, false).Get() : nullptr);
-  visual->SetOffsetX(std::round(row.text_right - line.advance - line.origin));
-  visual->SetOffsetY(std::round(row.center - (line.baseline - line.cap_height * 0.5f)));
+  const int pixels = static_cast<int>(Px(config::kRowTextSize));
+  const float step = Px(config::kRowTextLine);
+  const std::vector<std::wstring> lines = note.path ? std::vector<std::wstring>{Fit(text, note.width, pixels, style)} : Wrap(text, note.width);
+  // Longer than the room kept for it, as with a long hotkey, it is laid out again.
+  if (static_cast<int>(lines.size()) > note.lines) host_.Redraw(true);
+  const int next = animate ? 1 - note.fader.active : note.fader.active;
+  IDCompositionVisual* visual = note.fader.visual[next].Get();
+  visual->RemoveAllVisuals();
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (lines[i].empty()) continue;
+    AddLine(visual, RenderText(lines[i].c_str(), pixels, color, style), note.left, note.center + step * static_cast<float>(i));
+  }
   if (animate) {
     const TimeBase now = compositor_.Now();
-    row.text.alpha[next].To(device(), now, 1.0f, config::kPathFade);
-    row.text.alpha[row.text.active].To(device(), now, 0.0f, config::kPathFade);
+    note.fader.alpha[next].To(device(), now, 1.0f, config::kPathFade);
+    note.fader.alpha[note.fader.active].To(device(), now, 0.0f, config::kPathFade);
   } else {
-    row.text.alpha[next].Snap(1.0f);
-    row.text.alpha[1 - next].Snap(0.0f);
+    note.fader.alpha[next].Snap(1.0f);
+    note.fader.alpha[1 - next].Snap(0.0f);
   }
-  row.text.active = next;
+  note.fader.active = next;
 }
 
-IDCompositionVisual* SettingsPanel::PlaceParent(Place place) const { return pages_[places_[static_cast<int>(place)].page].root.Get(); }
+void SettingsPanel::ShowNotes() {
+  for (Note& note : notes_) ShowNote(note, true);
+}
+
+// A field shows its hotkey's keycaps, or while it waits for keys, what to do.
+void SettingsPanel::ShowHotkey(HotkeyField& field, bool animate) {
+  const config::SetupPalette& body = Body(light_);
+  const config::SettingsPalette& colors = Colors(light_);
+  const float width = static_cast<float>(field.rect.right - field.rect.left);
+  const float height = static_cast<float>(field.rect.bottom - field.rect.top);
+  const bool waiting = recording_ >= 0 && &hotkeys_[recording_] == &field;
+  std::wstring shown;
+  Image image;
+  float x = 0.0f;
+  float y = 0.0f;
+  if (waiting) {
+    const wchar_t* text = taken_ ? config::kHotkeyTaken : config::kHotkeyPrompt;
+    shown = std::wstring(L"\n") + text;
+    TextLine line = Text(text, config::kControlFontSize, taken_ ? colors.danger : body.text, false);
+    x = (width - line.advance) * 0.5f - line.origin;
+    y = height * 0.5f - (line.baseline - line.cap_height * 0.5f);
+    image = std::move(line.image);
+  } else {
+    const config::Chord chord = field.which == kPrintScreenField ? config::kPrintScreenChord
+                                : field.which == kWinShiftSField ? config::kWinShiftSChord
+                                                                 : settings_.hotkeys[static_cast<size_t>(field.which)];
+    shown = ChordText(chord);
+    image = RenderKeycaps(ChordKeyNames(chord), static_cast<int>(Px(config::kHotkeyCap)), scale_, field.which < 0 ? body.text : body.title,
+                          Px(config::kHotkeyCapGap));
+    x = field.which < 0 ? width - image.width() : (width - image.width()) * 0.5f;
+    y = (height - image.height()) * 0.5f;
+  }
+  if (animate && shown == field.shown) return;
+  field.shown = shown;
+  const int next = animate ? 1 - field.face.active : field.face.active;
+  IDCompositionVisual* visual = field.face.visual[next].Get();
+  visual->SetContent(image ? compositor_.CreateSurface(image, false).Get() : nullptr);
+  visual->SetOffsetX(std::round(x));
+  visual->SetOffsetY(std::round(y));
+  if (animate) {
+    const TimeBase now = compositor_.Now();
+    field.face.alpha[next].To(device(), now, 1.0f, config::kPathFade);
+    field.face.alpha[field.face.active].To(device(), now, 0.0f, config::kPathFade);
+  } else {
+    field.face.alpha[next].Snap(1.0f);
+    field.face.alpha[1 - next].Snap(0.0f);
+  }
+  field.face.active = next;
+}
+
+IDCompositionVisual* SettingsPanel::PlaceParent(Place place) const { return pages_[places_[static_cast<int>(place)].page].content.Get(); }
 
 RECT SettingsPanel::PlaceRect(Place place) const { return places_[static_cast<int>(place)].rect; }
 
 bool SettingsPanel::PlaceShown(Place place) const { return built_ && places_[static_cast<int>(place)].page == page_; }
 
+POINT SettingsPanel::ToContent(POINT point) const {
+  if (!built_ || point.x < column_right_ || point.y < Px(config::kHeaderBand)) return POINT{-32768, -32768};
+  return POINT{point.x, point.y + std::lround(scrolls_[static_cast<size_t>(page_)])};
+}
+
 int SettingsPanel::Find(POINT point) const {
+  const POINT content = ToContent(point);
   for (size_t i = 0; i < targets_.size(); ++i) {
     const Target& target = targets_[i];
     if (target.page >= 0 && target.page != page_) continue;
     if (target.kind == Kind::kButton && !buttons_[target.index].shown) continue;
-    if (PtInRect(&target.rect, point)) return static_cast<int>(i);
+    if (PtInRect(&target.rect, target.page < 0 ? point : content)) return static_cast<int>(i);
   }
   return -1;
 }
@@ -766,6 +1331,7 @@ void SettingsPanel::SetHover(int target) {
   auto veil = [&](int index, bool on) {
     if (index < 0) return;
     const Target& t = targets_[index];
+    const float twice = pressed_ == index ? 2.0f : 1.0f;
     switch (t.kind) {
       case Kind::kSection:
         sections_[t.index].veil.To(device(), now, on && t.index != page_ ? colors.hover_alpha : 0.0f, config::kSetupHover);
@@ -777,10 +1343,13 @@ void SettingsPanel::SetHover(int target) {
       }
       case Kind::kButton: {
         Button& button = buttons_[t.index];
-        button.veil.To(device(), now, on ? body.secondary.hover_alpha * (pressed_ == index ? 2.0f : 1.0f) : 0.0f, config::kSetupHover);
+        button.veil.To(device(), now, on ? button.hover_alpha * twice : 0.0f, config::kSetupHover);
         if (!on && button.confirming) Confirming(button, false);
         break;
       }
+      case Kind::kHotkey:
+        hotkeys_[t.index].veil.To(device(), now, on ? body.secondary.hover_alpha * twice : 0.0f, config::kSetupHover);
+        break;
       default:
         break;
     }
@@ -792,6 +1361,7 @@ void SettingsPanel::SetHover(int target) {
 
 void SettingsPanel::ShowPage(int page, bool animate) {
   if (page < 0 || page >= page_count_ || page == page_) return;
+  StopRecording();
   SetHover(-1);
   const int old = page_;
   page_ = page;
@@ -818,6 +1388,22 @@ void SettingsPanel::ShowPage(int page, bool animate) {
   pages_[page].rise.To(device(), now, 0.0f, config::kPageEnter);
 }
 
+// Held to whole pixels, within what the page has to show.
+void SettingsPanel::ScrollTo(int page, float to, bool animate) {
+  Page& target = pages_[page];
+  to = std::round(std::clamp(to, 0.0f, target.reach));
+  scrolls_[static_cast<size_t>(page)] = to;
+  const float thumb = target.thumb_top_least + (target.reach > 0.0f ? target.thumb_room * to / target.reach : 0.0f);
+  if (animate) {
+    const TimeBase now = compositor_.Now();
+    target.offset.To(device(), now, -to, config::kPageScroll);
+    if (target.thumb != nullptr) target.thumb_top.To(device(), now, thumb, config::kPageScroll);
+  } else {
+    target.offset.Snap(-to);
+    if (target.thumb != nullptr) target.thumb_top.Snap(thumb);
+  }
+}
+
 // The look of a control held down, or let go of.
 void SettingsPanel::Press(int target, bool down) {
   const TimeBase now = compositor_.Now();
@@ -839,8 +1425,12 @@ void SettingsPanel::Press(int target, bool down) {
     case Kind::kButton: {
       Button& button = buttons_[t.index];
       button.press.To(device(), now, down ? config::kSetupPressScale : 1.0f, config::kSetupPress);
+      button.veil.To(device(), now, down ? button.hover_alpha * 2.0f : hover_ == target ? button.hover_alpha : 0.0f, config::kSetupHover);
+      break;
+    }
+    case Kind::kHotkey: {
       const float hover = Body(light_).secondary.hover_alpha;
-      button.veil.To(device(), now, down ? hover * 2.0f : hover_ == target ? hover : 0.0f, config::kSetupHover);
+      hotkeys_[t.index].veil.To(device(), now, down ? hover * 2.0f : hover_ == target ? hover : 0.0f, config::kSetupHover);
       break;
     }
     default:
@@ -849,7 +1439,11 @@ void SettingsPanel::Press(int target, bool down) {
 }
 
 void SettingsPanel::OnMove(POINT point) {
-  if (pressed_ >= 0) {
+  last_point_ = point;
+  if (pressed_ >= 0 && targets_[pressed_].kind == Kind::kTool) {
+    const float y = point.y + scrolls_[static_cast<size_t>(page_)];
+    if (carried_ >= 0 || std::fabs(y - press_y_) >= Px(config::kToolDragSlop)) CarryTool(POINT{point.x, std::lround(y)});
+  } else if (pressed_ >= 0) {
     SetHover(Find(point) == pressed_ ? pressed_ : -1);
   } else {
     SetHover(Find(point));
@@ -864,9 +1458,17 @@ void SettingsPanel::OnLeave() {
 }
 
 bool SettingsPanel::OnDown(POINT point) {
+  last_point_ = point;
   const int target = Find(point);
+  // A press anywhere but on the field waiting for keys calls the wait off.
+  if (target < 0 || targets_[target].kind != Kind::kHotkey || targets_[target].index != recording_) StopRecording();
   if (target < 0) return false;
   pressed_ = target;
+  const Target& t = targets_[target];
+  if (t.kind == Kind::kTool) {
+    press_y_ = point.y + scrolls_[static_cast<size_t>(page_)];
+    grab_ = press_y_ - tools_[t.index].top.target();
+  }
   hover_ = -1;
   SetHover(target);
   Press(target, true);
@@ -875,12 +1477,21 @@ bool SettingsPanel::OnDown(POINT point) {
 }
 
 void SettingsPanel::OnUp(POINT point) {
+  last_point_ = point;
   if (pressed_ < 0) return;
   const int target = pressed_;
   pressed_ = -1;
   const Target& t = targets_[target];
   const bool inside = Find(point) == target;
-  if (t.kind == Kind::kSwitch) {
+  if (t.kind == Kind::kTool) {
+    if (carried_ >= 0) {
+      SettleTool();
+    } else if (inside) {
+      const int lever = tools_[t.index].switch_target;
+      Toggle(switches_[targets_[lever].index]);
+      Press(lever, false);
+    }
+  } else if (t.kind == Kind::kSwitch) {
     if (inside) Toggle(switches_[t.index]);
     Press(target, false);
   } else {
@@ -896,22 +1507,200 @@ void SettingsPanel::OnCancel() {
   if (pressed_ < 0) return;
   const int target = pressed_;
   pressed_ = -1;
+  if (carried_ >= 0) SettleTool();
   Press(target, false);
   SetHover(-1);
   compositor_.Commit();
 }
 
+// Up and Down go through the sections; Page Up, Page Down, Home, and End scroll the page.
 bool SettingsPanel::OnKey(WPARAM key) {
   if (pressed_ >= 0) return false;
-  int page = page_;
-  if (key == VK_UP || key == VK_PRIOR) page = page_ - 1;
-  else if (key == VK_DOWN || key == VK_NEXT) page = page_ + 1;
-  else if (key == VK_HOME) page = 0;
-  else if (key == VK_END) page = page_count_ - 1;
-  else return false;
-  ShowPage(std::clamp(page, 0, page_count_ - 1), true);
+  const float view = (size_.cy - Px(config::kHeaderBand)) * 0.85f;
+  const float scroll = scrolls_[static_cast<size_t>(page_)];
+  switch (key) {
+    case VK_UP: ShowPage(std::max(page_ - 1, 0), true); break;
+    case VK_DOWN: ShowPage(std::min(page_ + 1, page_count_ - 1), true); break;
+    case VK_PRIOR: ScrollTo(page_, scroll - view, true); break;
+    case VK_NEXT: ScrollTo(page_, scroll + view, true); break;
+    case VK_HOME: ScrollTo(page_, 0.0f, true); break;
+    case VK_END: ScrollTo(page_, pages_[page_].reach, true); break;
+    default: return false;
+  }
+  SetHover(Find(last_point_));
   compositor_.Commit();
   return true;
+}
+
+void SettingsPanel::OnWheel(POINT point, int delta) {
+  if (!built_ || pressed_ >= 0 || point.x < column_right_) return;
+  last_point_ = point;
+  ScrollTo(page_, scrolls_[static_cast<size_t>(page_)] - static_cast<float>(delta) / WHEEL_DELTA * Px(config::kWheelStep), true);
+  SetHover(Find(point));
+  compositor_.Commit();
+}
+
+// A key taken while a field waits: modifiers alone, releases, and repeats wait for more.
+void SettingsPanel::OnRecordKey(WPARAM key, LPARAM state) {
+  if (recording_ < 0) {
+    if (!RecordKeysHeld()) Unhook();
+    return;
+  }
+  if ((state & 1) == 0 || (state & 32) != 0 || IsModifierKey(static_cast<DWORD>(key))) return;
+  config::Chord chord{static_cast<DWORD>(key), {}};
+  chord.modifiers.win = (state & 2) != 0;
+  chord.modifiers.shift = (state & 4) != 0;
+  chord.modifiers.control = (state & 8) != 0;
+  chord.modifiers.alt = (state & 16) != 0;
+  Record(chord);
+  compositor_.Commit();
+}
+
+void SettingsPanel::StartRecording(int field) {
+  if (recording_ == field) return;
+  if (recording_ >= 0) {
+    HotkeyField& old = hotkeys_[recording_];
+    recording_ = -1;
+    old.ring.To(device(), compositor_.Now(), 0.0f, config::kSetupFade);
+    ShowHotkey(old, true);
+  }
+  if (g_record_hook == nullptr) {
+    std::fill(std::begin(g_record_taken), std::end(g_record_taken), false);
+    std::fill(std::begin(g_record_earlier), std::end(g_record_earlier), false);
+    for (DWORD key : kModifierKeys) g_record_earlier[key] = (GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0;
+    g_record_window = host_.owner();
+    g_record_hook = SetWindowsHookExW(WH_KEYBOARD_LL, RecordProc, GetModuleHandleW(nullptr), 0);
+    if (g_record_hook == nullptr) return;
+  }
+  recording_ = field;
+  taken_ = false;
+  hotkeys_[field].ring.To(device(), compositor_.Now(), 1.0f, config::kSetupFade);
+  ShowHotkey(hotkeys_[field], true);
+}
+
+void SettingsPanel::StopRecording() {
+  if (recording_ >= 0) {
+    HotkeyField& field = hotkeys_[recording_];
+    recording_ = -1;
+    taken_ = false;
+    field.ring.To(device(), compositor_.Now(), 0.0f, config::kSetupFade);
+    ShowHotkey(field, true);
+    compositor_.Commit();
+  }
+  Unhook();
+}
+
+// The keys pressed become the hotkey's. A thumbnail's hotkey can't be a screenshot key, and a hotkey already using
+// them in the same place trades keys with this one.
+void SettingsPanel::Record(config::Chord chord) {
+  HotkeyField& field = hotkeys_[recording_];
+  const int which = field.which;
+  const int pan = static_cast<int>(config::Hotkey::kPan);
+  const bool editor = which >= config::kEditorHotkeys;
+  if (editor) chord.modifiers.win = false;
+  if (which == pan) chord.modifiers = {};
+  if (!editor && (chord == config::kPrintScreenChord || chord == config::kWinShiftSChord)) {
+    taken_ = true;
+    ShowHotkey(field, true);
+    return;
+  }
+  recording_ = -1;
+  taken_ = false;
+  field.ring.To(device(), compositor_.Now(), 0.0f, config::kSetupFade);
+  const config::Chord old = settings_.hotkeys[static_cast<size_t>(which)];
+  if (chord != old) {
+    const int first = editor ? config::kEditorHotkeys : 0;
+    const int end = editor ? config::kHotkeyCount : config::kEditorHotkeys;
+    for (int other = first; other < end; ++other) {
+      if (other == which || settings_.hotkeys[static_cast<size_t>(other)] != chord) continue;
+      config::Chord given = old;
+      if (other == pan) given.modifiers = {};
+      SaveUserSetting(kHotkeyKeys[other], ChordText(given));
+    }
+    SaveUserSetting(kHotkeyKeys[which], ChordText(chord));
+    ReloadSettings();
+    settings_ = CurrentSettings();
+    AnnounceSettingsChanged();
+    ShowNotes();
+  }
+  for (HotkeyField& each : hotkeys_) ShowHotkey(each, true);
+}
+
+void SettingsPanel::Unhook() {
+  if (g_record_hook != nullptr) UnhookWindowsHookEx(g_record_hook);
+  g_record_hook = nullptr;
+  std::fill(std::begin(g_record_taken), std::end(g_record_taken), false);
+  std::fill(std::begin(g_record_earlier), std::end(g_record_earlier), false);
+}
+
+// The rows slide to their places in the list, but the one carried, which follows the pointer. A hairline parts each
+// from the next.
+void SettingsPanel::PlaceTools(bool animate) {
+  const TimeBase now = compositor_.Now();
+  const int count = static_cast<int>(tool_list_.size());
+  for (int k = 0; k < count; ++k) {
+    ToolRow& row = tools_[tool_list_[k]];
+    const float top = tool_top_ + tool_row_ * static_cast<float>(k);
+    const bool carried = row.tool == carried_;
+    if (!carried) {
+      if (animate) {
+        row.top.To(device(), now, top, config::kToolSlide);
+      } else {
+        row.top.Snap(top);
+      }
+    }
+    const float line = k + 1 < count && !carried ? 1.0f : 0.0f;
+    if (animate) {
+      row.line.To(device(), now, line, config::kSetupFade);
+    } else {
+      row.line.Snap(line);
+    }
+    for (int index : {row.switch_target, row.row_target}) {
+      RECT& rect = targets_[index].rect;
+      rect.top = static_cast<LONG>(top);
+      rect.bottom = static_cast<LONG>(top + tool_row_);
+    }
+  }
+}
+
+void SettingsPanel::CarryTool(POINT content) {
+  const int tool = targets_[pressed_].index;
+  ToolRow& row = tools_[tool];
+  const int count = static_cast<int>(tool_list_.size());
+  if (carried_ < 0) {
+    carried_ = tool;
+    tool_holder_->RemoveVisual(row.root.Get());
+    tool_holder_->AddVisual(row.root.Get(), FALSE, nullptr);
+    row.lift.To(device(), compositor_.Now(), Colors(light_).lift_alpha, config::kSetupHover);
+  }
+  const float top = std::clamp(static_cast<float>(content.y) - grab_, tool_top_, tool_top_ + tool_row_ * static_cast<float>(count - 1));
+  row.top.Snap(top);
+  const int slot = std::clamp(static_cast<int>(std::lround((top - tool_top_) / tool_row_)), 0, count - 1);
+  const auto at = std::find(tool_list_.begin(), tool_list_.end(), tool);
+  if (at - tool_list_.begin() != slot) {
+    tool_list_.erase(at);
+    tool_list_.insert(tool_list_.begin() + slot, tool);
+  }
+  PlaceTools(true);
+}
+
+// Let go, the row settles in its place, and the order is kept: the tools shown here fill the places of the tools shown
+// here, in their new order, and any other keeps its own.
+void SettingsPanel::SettleTool() {
+  const int tool = carried_;
+  carried_ = -1;
+  ToolRow& row = tools_[tool];
+  const TimeBase now = compositor_.Now();
+  const int slot = static_cast<int>(std::find(tool_list_.begin(), tool_list_.end(), tool) - tool_list_.begin());
+  row.top.To(device(), now, tool_top_ + tool_row_ * static_cast<float>(slot), config::kToolSettle);
+  row.lift.To(device(), now, 0.0f, config::kSetupHover);
+  PlaceTools(true);
+  std::array<int, config::kMarkupTools> order = settings_.tool_order;
+  size_t next = 0;
+  for (int& place : order) {
+    if (tools_[static_cast<size_t>(place)].root != nullptr) place = tool_list_[next++];
+  }
+  if (order != settings_.tool_order) Save(kKeyToolOrder, ToolOrderText(order));
 }
 
 void SettingsPanel::Activate(int target) {
@@ -926,14 +1715,33 @@ void SettingsPanel::Activate(int target) {
     case Kind::kButton:
       RunAction(buttons_[t.index].action);
       break;
+    case Kind::kHotkey:
+      if (recording_ == t.index) {
+        StopRecording();
+      } else {
+        StartRecording(t.index);
+      }
+      break;
     default:
       break;
   }
 }
 
+// A markup tool's switch won't hide the last tool that lays down ink.
 void SettingsPanel::Toggle(Switch& control) {
   control.on = !control.on;
-  if (wcscmp(control.key, kKeyAutoUpdate) != 0) {
+  if (control.tool >= 0) {
+    std::array<bool, config::kMarkupTools> shown = settings_.tools_shown;
+    shown[static_cast<size_t>(control.tool)] = control.on;
+    bool ink = false;
+    for (int i = 0; i < config::kMarkupInkTools; ++i) ink = ink || shown[static_cast<size_t>(i)];
+    if (!ink) {
+      control.on = true;
+      return;
+    }
+    const std::wstring hidden = HiddenToolsText(shown);
+    Save(kKeyHiddenTools, hidden.empty() ? std::wstring(kNoToolsWord) : hidden);
+  } else if (wcscmp(control.key, kKeyAutoUpdate) != 0) {
     Save(control.key, Flag(control.on));
   } else if (!AskServiceToSetAutoUpdate(control.on)) {
     // Everyone's setting, which only the service may write.
@@ -968,7 +1776,7 @@ void SettingsPanel::ShowButton(Button& button, bool shown) {
 
 void SettingsPanel::Confirming(Button& button, bool on) {
   button.confirming = on;
-  button.danger.To(device(), compositor_.Now(), on ? 1.0f : 0.0f, config::kSetupFade);
+  button.confirm.To(device(), compositor_.Now(), on ? 1.0f : 0.0f, config::kSetupFade);
 }
 
 void SettingsPanel::RunAction(Action action) {
@@ -1018,8 +1826,15 @@ void SettingsPanel::RunAction(Action action) {
       host_.Redraw(true);
       return;
     }
+    case Action::kRestoreHotkeys:
+      for (const wchar_t* key : kHotkeyKeys) SaveUserSetting(key, L"");
+      ReloadSettings();
+      settings_ = CurrentSettings();
+      AnnounceSettingsChanged();
+      ShowNotes();
+      for (HotkeyField& field : hotkeys_) ShowHotkey(field, true);
+      return;
   }
-  for (PathRow& row : paths_) ShowPath(row, true);
   if (Button* button = FindButton(Action::kDefaultGallery)) ShowButton(*button, !settings_.gallery_folder.empty());
   if (Button* button = FindButton(Action::kDefaultModel)) ShowButton(*button, !settings_.erase_model.empty());
 }
@@ -1029,6 +1844,7 @@ void SettingsPanel::Save(const wchar_t* key, const std::wstring& value) {
   ReloadSettings();
   settings_ = CurrentSettings();
   AnnounceSettingsChanged();
+  ShowNotes();
 }
 
 }  // namespace sstk

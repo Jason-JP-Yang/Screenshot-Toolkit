@@ -3697,8 +3697,21 @@ void Editor::OnKey(UINT key, LPARAM flags) {
   const bool down = (flags & kEditorKeyDown) != 0;
   const bool control = (flags & kEditorKeyControl) != 0;
   const bool shift = (flags & kEditorKeyShift) != 0;
+  const bool alt = (flags & kEditorKeyAlt) != 0;
   shift_ = shift;
-  if (key == VK_SPACE) {
+  const Settings settings = CurrentSettings();
+  const config::Modifiers held{.shift = shift, .control = control, .alt = alt};
+  // A digit's twin on the number pad, and the pad's plus and minus, count as the key; Backspace counts as Delete.
+  auto same_key = [&](DWORD wanted) {
+    if (wanted == key) return true;
+    if (wanted >= '0' && wanted <= '9') return key == VK_NUMPAD0 + (wanted - '0');
+    return (wanted == VK_OEM_PLUS && key == VK_ADD) || (wanted == VK_OEM_MINUS && key == VK_SUBTRACT) || (wanted == VK_DELETE && key == VK_BACK);
+  };
+  auto pressed = [&](config::Hotkey which) {
+    const config::Chord& chord = settings.hotkey(which);
+    return same_key(chord.key) && chord.modifiers == held;
+  };
+  if (key == settings.hotkey(config::Hotkey::kPan).key && !control && !alt) {
     space_ = down;
     UpdateCursor(last_point_);
     return;
@@ -3707,78 +3720,61 @@ void Editor::OnKey(UINT key, LPARAM flags) {
   const TimeBase now = compositor_.Now();
   const RectF area = Area();
   const POINT middle{std::lround((area.left + area.right) * 0.5f), std::lround((area.top + area.bottom) * 0.5f)};
-  switch (key) {
-    case VK_ESCAPE:
-      if (toolbar_->popover_open()) {
-        toolbar_->ClosePopover(now);
-      } else if (drag_ == Drag::kDraw) {
-        CancelStroke();
-        if (GetCapture() == window_) ReleaseCapture();
-      } else if (drag_ == Drag::kAiEraserPaint) {
-        DropAiEraserMask(now);
-        if (GetCapture() == window_) ReleaseCapture();
-      } else if (!selection_.empty()) {
-        ClearSelection();
-      } else if (!ai_eraser_mask_.empty() || erasing_) {
-        DropAiEraserMask(now);
-        StopErase(now);
-      } else if (phase_ == Phase::kChoosing) {
-        if (choosing_again_) {
-          const EditDocument back = before_choosing_;
-          choosing_again_ = false;
-          phase_ = Phase::kEditing;
-          ApplyDocument(back, now);
-          Refit(config::kEditorView, now);
-          outside_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
-          line_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
-          handles_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
-          toolbar_->Show(now, 0.0);
-        } else {
-          Delete(now);
-        }
+  // Undo with Shift added redoes, as long as Undo itself takes no Shift.
+  config::Chord undo_shifted = settings.hotkey(config::Hotkey::kUndo);
+  const bool undo_takes_shift = undo_shifted.modifiers.shift;
+  undo_shifted.modifiers.shift = true;
+  const bool zoom_in = pressed(config::Hotkey::kZoomIn);
+  if (pressed(config::Hotkey::kBack)) {
+    if (toolbar_->popover_open()) {
+      toolbar_->ClosePopover(now);
+    } else if (drag_ == Drag::kDraw) {
+      CancelStroke();
+      if (GetCapture() == window_) ReleaseCapture();
+    } else if (drag_ == Drag::kAiEraserPaint) {
+      DropAiEraserMask(now);
+      if (GetCapture() == window_) ReleaseCapture();
+    } else if (!selection_.empty()) {
+      ClearSelection();
+    } else if (!ai_eraser_mask_.empty() || erasing_) {
+      DropAiEraserMask(now);
+      StopErase(now);
+    } else if (phase_ == Phase::kChoosing) {
+      if (choosing_again_) {
+        const EditDocument back = before_choosing_;
+        choosing_again_ = false;
+        phase_ = Phase::kEditing;
+        ApplyDocument(back, now);
+        Refit(config::kEditorView, now);
+        outside_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
+        line_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
+        handles_alpha_.To(compositor_.device(), now, 1.0f, config::kEditorFade);
+        toolbar_->Show(now, 0.0);
       } else {
-        Land(EditorEnd::kKeep, now);
+        Delete(now);
       }
-      break;
-    case VK_RETURN:
-      if (phase_ == Phase::kEditing) Land(EditorEnd::kKeep, now);
-      break;
-    case 'Z':
-      if (control && phase_ == Phase::kEditing) {
-        if (shift) {
-          Redo(now);
-        } else {
-          Undo(now);
-        }
+    } else {
+      Land(EditorEnd::kKeep, now);
+    }
+  } else if (pressed(config::Hotkey::kDone)) {
+    if (phase_ == Phase::kEditing) Land(EditorEnd::kKeep, now);
+  } else if (pressed(config::Hotkey::kUndo)) {
+    if (phase_ == Phase::kEditing) Undo(now);
+  } else if (pressed(config::Hotkey::kRedo) || (!undo_takes_shift && same_key(undo_shifted.key) && undo_shifted.modifiers == held)) {
+    if (phase_ == Phase::kEditing) Redo(now);
+  } else if (zoom_in || pressed(config::Hotkey::kZoomOut)) {
+    if (phase_ == Phase::kEditing) {
+      const float factor = static_cast<float>(zoom_in ? config::kEditorZoomStep : 1.0 / config::kEditorZoomStep);
+      if (toolbar_->folded()) {
+        ZoomCrop(factor, POINT{std::lround((frame_.left + frame_.right) * 0.5f), std::lround((frame_.top + frame_.bottom) * 0.5f)}, now);
+      } else {
+        Zoom(factor, middle, now);
       }
-      break;
-    case 'Y':
-      if (control && phase_ == Phase::kEditing) Redo(now);
-      break;
-    case VK_OEM_PLUS:
-    case VK_ADD:
-    case VK_OEM_MINUS:
-    case VK_SUBTRACT:
-      if (control && phase_ == Phase::kEditing) {
-        const bool in = key == VK_OEM_PLUS || key == VK_ADD;
-        const float factor = static_cast<float>(in ? config::kEditorZoomStep : 1.0 / config::kEditorZoomStep);
-        if (toolbar_->folded()) {
-          ZoomCrop(factor, POINT{std::lround((frame_.left + frame_.right) * 0.5f), std::lround((frame_.top + frame_.bottom) * 0.5f)}, now);
-        } else {
-          Zoom(factor, middle, now);
-        }
-      }
-      break;
-    case '0':
-    case VK_NUMPAD0:
-      if (control) Refit(config::kEditorZoom, now);
-      break;
-    case VK_DELETE:
-    case VK_BACK:
-      DeleteSelection(now);
-      break;
-    default:
-      break;
+    }
+  } else if (pressed(config::Hotkey::kFit)) {
+    Refit(config::kEditorZoom, now);
+  } else if (pressed(config::Hotkey::kDelete)) {
+    DeleteSelection(now);
   }
   UpdateCursor(last_point_);
   compositor_.Commit();
