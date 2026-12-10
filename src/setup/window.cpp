@@ -41,8 +41,7 @@ constexpr UINT kMsgPrepare = WM_APP + 68;     // Settings is laid out ahead, whi
 constexpr UINT_PTR kStatusTimer = 1;
 constexpr UINT_PTR kFinishTimer = 2;
 constexpr UINT_PTR kPaceTimer = 3;
-constexpr UINT_PTR kStageTimer = 4;   // The stage is up: the move into Settings starts.
-constexpr UINT_PTR kCloakTimer = 5;   // The stage shows the window: the window itself steps aside.
+constexpr UINT_PTR kStageTimer = 4;   // The stage is up: it takes the window's place, and the move starts.
 constexpr UINT_PTR kLandTimer = 6;    // The move is over: the window comes back at its new size,
 constexpr UINT_PTR kSwapTimer = 7;    // and takes its content back from the stage,
 constexpr UINT_PTR kClearTimer = 8;   // which then goes.
@@ -1762,7 +1761,6 @@ void SetupWindow::CloseSettings() {
   focus_ = 0;
   GetWindowRect(window_, &from_);
   settings_rect_ = from_;
-  SetResizable(false);
 
   const AboutLayout layout = LayoutAbout();
   MONITORINFO monitor{sizeof(monitor)};
@@ -1841,6 +1839,7 @@ void SetupWindow::ShowAboutNow() {
   ClearStage();
   moving_ = false;
   Rebuild(false);
+  SetResizable(false);
   SetWindowPos(window_, nullptr, to_.left, to_.top, to_.right - to_.left, to_.bottom - to_.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -1874,9 +1873,9 @@ bool SetupWindow::BeginStage() {
   return true;
 }
 
-// In one commit the scene moves from the window onto the stage, exactly where it was, and everything sets off: the
-// window's outline grows to its new place and size, the heading settles into the corner, the About lines give way, and
-// the sections and page rise in. Going back, the outline shrinks and each of these goes the other way.
+// The scene moves from the window onto the stage, exactly where it was, and everything sets off: the window's outline
+// grows to its new place and size, the heading settles into the corner, the About lines give way, and the sections and
+// page rise in. Going back, the outline shrinks and each of these goes the other way.
 void SetupWindow::StartMove() {
   KillTimer(window_, kStageTimer);
   const bool rounded = IsWindows11();
@@ -1972,10 +1971,17 @@ void SetupWindow::StartMove() {
   card_y_.Snap(static_cast<float>(from_.top - stage_bounds_.top));
   card_w_.Snap(from_width);
   card_h_.Snap(from_height);
-  card_shadow_.Snap(1.0f);
+  card_shadow_.Snap(0.0f);
 
+  // The stage takes the scene at rest, over the window and still without a shadow, and once a frame has shown it, the
+  // window steps aside as the stage's shadow comes in and everything sets off. Sent together at the start of a frame,
+  // the shadow Windows draws and the stage's are never both shown, nor neither.
   layer_->RemoveVisual(scene_.Get());
   card_inner_->AddVisual(scene_.Get(), FALSE, nullptr);
+  compositor_.Commit();
+  device()->WaitForCommitCompletion();
+  DwmFlush();
+  card_shadow_.Snap(1.0f);
 
   const TimeBase now = compositor_.Now();
   const SpringSpec& open = config::kSettingsOpen;
@@ -2026,7 +2032,7 @@ void SetupWindow::StartMove() {
     panel_alpha_.To(device(), now, 0.0f, config::kSettingsLeave);
   }
   close_.x.To(device(), now, to_width - Px(config::kCloseWidth), open);
-  compositor_.Commit();
+  Cloak(true);
 
   // The window comes back once its outline is within half a pixel of where it ends, and stays there.
   const double settle = now.seconds + SpringSettleTime(open);
@@ -2039,29 +2045,30 @@ void SetupWindow::StartMove() {
     if (!still) break;
     land = t;
   }
-  SetTimer(window_, kCloakTimer, kFrameWaitMs, nullptr);
   SetTimer(window_, kLandTimer, Milliseconds(land - compositor_.Current().seconds), nullptr);
 }
 
-// Hidden, the window takes its new place and size; it is still drawn by DWM, so it shows again at once.
+// Hidden, the window takes its new place, size and frame, out of sight even if Windows draws the frame afresh; it is
+// still drawn by DWM, so it shows again at once. Hiding commits whatever was set going with it.
 void SetupWindow::Cloak(bool cloaked) {
-  KillTimer(window_, kCloakTimer);
   if (cloaked == cloaked_) return;
   cloaked_ = cloaked;
   const BOOL value = cloaked ? TRUE : FALSE;
   DwmSetWindowAttribute(window_, DWMWA_CLOAK, &value, sizeof(value));
   if (cloaked) {
+    SetResizable(view_ == View::kSettings);
     SetWindowPos(window_, nullptr, to_.left, to_.top, to_.right - to_.left, to_.bottom - to_.top, SWP_NOZORDER | SWP_NOACTIVATE);
     FillBackground();
     compositor_.Commit();
   }
 }
 
+// The window comes back as the stage's shadow goes, sent together at the start of a frame, as when it stepped aside.
 void SetupWindow::Land() {
   KillTimer(window_, kLandTimer);
-  if (!cloaked_) Cloak(true);
+  DwmFlush();
   Cloak(false);
-  card_shadow_.To(device(), compositor_.Now(), 0.0f, config::kQuickFade);
+  card_shadow_.Snap(0.0f);
   compositor_.Commit();
   SetTimer(window_, kSwapTimer, kFrameWaitMs, nullptr);
 }
@@ -2099,7 +2106,6 @@ void SetupWindow::Swap() {
   moving_ = false;
   compositor_.Commit();
   SetTimer(window_, kClearTimer, kClearWaitMs, nullptr);
-  SetResizable(true);
 }
 
 void SetupWindow::ClearStage() {
@@ -2390,7 +2396,6 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         case kPaceTimer: Pace(); break;
         case kStatusTimer: PollStatus(); break;
         case kStageTimer: StartMove(); break;
-        case kCloakTimer: Cloak(true); break;
         case kLandTimer: Land(); break;
         case kSwapTimer: Swap(); break;
         case kClearTimer: ClearStage(); break;
@@ -2439,8 +2444,8 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       if (CanClose()) DestroyWindow(window_);  // Setup under way cannot be left; an update goes on without the window.
       return 0;
     case WM_DESTROY:
-      for (UINT_PTR timer : {kStatusTimer, kFinishTimer, kPaceTimer, kStageTimer, kCloakTimer, kLandTimer, kSwapTimer, kClearTimer,
-                             kFadeTimer, kRedrawTimer, kResizeTimer}) {
+      for (UINT_PTR timer : {kStatusTimer, kFinishTimer, kPaceTimer, kStageTimer, kLandTimer, kSwapTimer, kClearTimer, kFadeTimer,
+                             kRedrawTimer, kResizeTimer}) {
         KillTimer(window_, timer);
       }
       if (access_ != nullptr) access_->Disconnect();
