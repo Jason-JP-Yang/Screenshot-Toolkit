@@ -434,7 +434,8 @@ Image RenderShadow(int box_width, int box_height, float radius, float pad, const
       float transparency = 1.0f;
       for (int i = 0; i < layer_count; ++i) {
         const float cy = height * 0.5f + layers[i].offset_y;
-        const float distance = RoundedBoxDistance(x + 0.5f, y + 0.5f, cx, cy, half_w, half_h, radius);
+        const float grow = layers[i].spread;
+        const float distance = RoundedBoxDistance(x + 0.5f, y + 0.5f, cx, cy, half_w + grow, half_h + grow, std::max(radius + grow, 0.0f));
         const float density = 0.5f * static_cast<float>(std::erfc(distance / (layers[i].sigma * 1.41421356f)));
         transparency *= 1.0f - layers[i].alpha * density;
       }

@@ -104,6 +104,7 @@ struct ShadowLayer {
   float sigma;
   float alpha;
   float offset_y;
+  float spread = 0.0f;  // How much larger than the box the layer's shape is, corners included; less than 0 is smaller.
 };
 
 // Soft shadow of a rounded rectangle, premultiplied black. All lengths are in output pixels.

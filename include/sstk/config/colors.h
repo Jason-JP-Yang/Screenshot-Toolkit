@@ -243,6 +243,7 @@ struct ShadowSpec {
   float sigma;
   float alpha;
   float offset;
+  float spread = 0.0f;
 };
 
 // A resting thumbnail: a wide ambient layer and a tight contact layer. They never fall on the taskbar.
@@ -258,11 +259,12 @@ inline constexpr ShadowSpec kCapsuleShadow{9.0f, 0.34f, 4.0f};
 inline constexpr ShadowSpec kDragShadowWide{15.0f, 0.34f, 11.0f};
 inline constexpr ShadowSpec kDragShadowTight{3.5f, 0.16f, 2.5f};
 
-// The About window's shadow while it moves into Settings and back, which stands in for the one Windows gives a window
-// at rest: as large and as dark, so that the window doesn't lose it on the way. Fluent's highest elevation, a 64 pixel
-// blur 32 below with an ambient blur all around.
-inline constexpr ShadowSpec kStageShadowWide{32.0f, 0.26f, 32.0f};
-inline constexpr ShadowSpec kStageShadowTight{10.5f, 0.18f, 2.0f};
+// The setup window's shadow while it moves into Settings and back, standing in for the one Windows 11 gives it when it
+// is the active window, so that the hand-over at either end can't be seen. Measured on screen against white at 175%
+// and rebuilt from three layers to within two levels in 255 along the edges and corners. Windows draws it darker for a
+// window in the dark theme: the same shape, more opaque.
+inline constexpr ShadowSpec kStageShadowLight[] = {{9.85f, 0.079f, -21.5f, -15.6f}, {20.2f, 0.205f, 38.7f, -4.0f}, {17.0f, 0.227f, 8.7f, -4.6f}};
+inline constexpr ShadowSpec kStageShadowDark[] = {{9.85f, 0.195f, -21.5f, -15.6f}, {20.2f, 0.402f, 38.7f, -4.0f}, {17.0f, 0.590f, 8.7f, -4.6f}};
 
 // The toolbar's grip, in the controls' ink at these alphas: resting, under the pointer, and held.
 inline constexpr float kToolbarGripAlpha = 0.26f;

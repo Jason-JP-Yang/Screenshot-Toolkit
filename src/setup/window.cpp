@@ -34,6 +34,10 @@ constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBO
 constexpr DWORD kExStyle = WS_EX_NOREDIRECTIONBITMAP;
 // The stage the window grows into Settings on: see-through, and never in the way of the pointer or the keyboard.
 constexpr DWORD kStageExStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+// Over the window's outline on the stage while the window itself is hidden: drawn by nothing, but taking the pointer.
+constexpr wchar_t kShieldClass[] = L"ScreenshotToolkit.SetupShield";
+constexpr DWORD kShieldExStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+constexpr double kShieldLead = 1.0 / 60.0;  // Where the outline will be by the next frame is covered too.
 constexpr UINT kMsgStarted = WM_APP + 65;     // wParam: 1 once the elevated steps run. lParam: 1 if the prompt was declined.
 constexpr UINT kMsgFinished = WM_APP + 66;    // wParam: the steps' exit code.
 constexpr UINT kMsgActionDone = WM_APP + 67;  // An About window's restart or quit is over.
@@ -47,6 +51,7 @@ constexpr UINT_PTR kSwapTimer = 7;    // and takes its content back from the sta
 constexpr UINT_PTR kClearTimer = 8;   // which then goes.
 constexpr UINT_PTR kFadeTimer = 9;    // The window as drawn before a theme was chosen has faded out.
 constexpr UINT_PTR kRedrawTimer = 10;
+constexpr UINT_PTR kShieldTimer = 11;
 constexpr UINT kStatusPollMs = 500;
 constexpr UINT kFrameWaitMs = 34;  // Two frames, for DWM to take up a window shown or hidden.
 constexpr UINT kClearWaitMs = 100;
@@ -64,6 +69,12 @@ uint32_t Argb(uint32_t rgb) { return 0xFF000000u | rgb; }
 COLORREF ToColorRef(uint32_t rgb) { return RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
 
 UINT Milliseconds(double seconds) { return static_cast<UINT>(std::max(1.0, std::ceil(seconds * 1000.0))); }
+
+// A press on the shield goes nowhere, and never takes the foreground from the window.
+LRESULT CALLBACK ShieldProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  return DefWindowProcW(window, message, wparam, lparam);
+}
 
 bool IsWindows11() {
   static const bool eleven = [] {
@@ -406,6 +417,9 @@ class SetupWindow final : private SettingsPanel::Host {
   bool BeginStage();
   void StartMove();
   void Cloak(bool cloaked);
+  void RaiseShield();
+  void FollowCard();
+  void DropShield();
   void Land();
   void Swap();
   void ClearStage();
@@ -474,6 +488,7 @@ class SetupWindow final : private SettingsPanel::Host {
   std::unique_ptr<TextAccess> access_;
   // The stage: a see-through window over the old place and the new, on which the window is drawn while it grows.
   HWND stage_ = nullptr;
+  HWND shield_ = nullptr;
   ComPtr<IDCompositionTarget> stage_target_;
   ComPtr<IDCompositionVisual> stage_root_;
   ComPtr<IDCompositionVisual> card_;
@@ -485,6 +500,7 @@ class SetupWindow final : private SettingsPanel::Host {
   AnimFloat card_h_;
   Image stage_shadow_;
   float stage_shadow_scale_ = 0.0f;
+  bool stage_shadow_light_ = false;
   int stage_pad_ = 0;
   int stage_core_ = 0;
   RECT stage_bounds_{};
@@ -590,6 +606,12 @@ int SetupWindow::Run() {
   stage_class.hInstance = instance;
   stage_class.lpszClassName = kStageClass;
   RegisterClassExW(&stage_class);
+  WNDCLASSEXW shield_class{sizeof(shield_class)};
+  shield_class.lpfnWndProc = ShieldProc;
+  shield_class.hInstance = instance;
+  shield_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  shield_class.lpszClassName = kShieldClass;
+  RegisterClassExW(&shield_class);
 
   // Created on the monitor under the pointer, so that it starts at that monitor's scale.
   POINT cursor{};
@@ -1939,19 +1961,27 @@ void SetupWindow::Prepare() {
   compositor_.Commit();
 }
 
-// One shadow cut into corners and edges, which then follow the window's size as it grows.
+// One shadow cut into corners and edges, which then follow the window's size as it grows. Each edge reaches as far out
+// as the farthest layer does, and the corners as far in, so that the edges between them are the same all along.
 void SetupWindow::PrepareShadow() {
-  if (stage_shadow_ && stage_shadow_scale_ == scale_) return;
-  const config::ShadowSpec& wide = config::kStageShadowWide;
-  const config::ShadowSpec& tight = config::kStageShadowTight;
+  if (stage_shadow_ && stage_shadow_scale_ == scale_ && stage_shadow_light_ == light_) return;
+  constexpr size_t kLayers = std::size(config::kStageShadowLight);
+  static_assert(std::size(config::kStageShadowDark) == kLayers);
+  const config::ShadowSpec* specs = light_ ? config::kStageShadowLight : config::kStageShadowDark;
   const float radius = IsWindows11() ? Px(config::kWindowRadius) : 0.0f;
-  const ShadowLayer layers[] = {{wide.sigma * scale_, wide.alpha, wide.offset * scale_}, {tight.sigma * scale_, tight.alpha, tight.offset * scale_}};
-  const float reach = (wide.sigma * 3.0f + wide.offset) * scale_;
+  ShadowLayer layers[kLayers] = {};
+  float reach = 0.0f;
+  for (size_t i = 0; i < kLayers; ++i) {
+    const config::ShadowSpec& spec = specs[i];
+    layers[i] = ShadowLayer{spec.sigma * scale_, spec.alpha, spec.offset * scale_, spec.spread * scale_};
+    reach = std::max(reach, (spec.sigma * 3.0f + std::fabs(spec.offset) + std::fabs(spec.spread)) * scale_);
+  }
   stage_pad_ = static_cast<int>(std::ceil(reach));
   stage_core_ = static_cast<int>(std::ceil(radius + reach)) + 1;
   const int box = stage_core_ * 2 + 1;
-  stage_shadow_ = RenderShadow(box, box, radius, static_cast<float>(stage_pad_), layers, ARRAYSIZE(layers));
+  stage_shadow_ = RenderShadow(box, box, radius, static_cast<float>(stage_pad_), layers, static_cast<int>(kLayers));
   stage_shadow_scale_ = scale_;
+  stage_shadow_light_ = light_;
 }
 
 void SetupWindow::OpenSettings() {
@@ -2308,6 +2338,7 @@ void SetupWindow::StartMove() {
     panel_alpha_.To(device(), now, 0.0f, config::kSettingsLeave);
   }
   close_.x.To(device(), now, to_width - Px(config::kCloseWidth), open);
+  RaiseShield();
   Cloak(true);
 
   // The window comes back once its outline is within half a pixel of where it ends, and stays there.
@@ -2346,7 +2377,48 @@ void SetupWindow::Land() {
   Cloak(false);
   card_->RemoveVisual(card_shadow_.Get());
   compositor_.Commit();
+  DropShield();
   SetTimer(window_, kSwapTimer, kFrameWaitMs, nullptr);
+}
+
+// While the window is hidden, its outline on the stage takes the pointer as the window would, so that a press there
+// never reaches what is under it. Windows' own shadow lets the pointer through, and so does the stage's.
+void SetupWindow::RaiseShield() {
+  shield_ = CreateWindowExW(kShieldExStyle, kShieldClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  if (shield_ == nullptr) return;
+  if (IsWindows11()) {
+    const DWORD square = 1;
+    DwmSetWindowAttribute(shield_, kCornerAttribute, &square, sizeof(square));
+    const COLORREF none = 0xFFFFFFFE;
+    DwmSetWindowAttribute(shield_, kBorderColorAttribute, &none, sizeof(none));
+  }
+  FollowCard();
+  SetWindowPos(shield_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  SetTimer(window_, kShieldTimer, USER_TIMER_MINIMUM, nullptr);
+}
+
+// The outline where it is now and where it will be by the next frame, read from the same springs the stage runs.
+void SetupWindow::FollowCard() {
+  if (shield_ == nullptr) return;
+  const auto at = [this](double time) {
+    const LONG left = stage_bounds_.left + std::lround(card_x_.ValueAt(time));
+    const LONG top = stage_bounds_.top + std::lround(card_y_.ValueAt(time));
+    return RECT{left, top, left + std::lround(card_w_.ValueAt(time)), top + std::lround(card_h_.ValueAt(time))};
+  };
+  const double now = compositor_.Current().seconds;
+  const RECT here = at(now);
+  const RECT next = at(now + kShieldLead);
+  RECT cover{};
+  UnionRect(&cover, &here, &next);
+  SetWindowPos(shield_, nullptr, cover.left, cover.top, cover.right - cover.left, cover.bottom - cover.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void SetupWindow::DropShield() {
+  KillTimer(window_, kShieldTimer);
+  if (shield_ != nullptr) {
+    DestroyWindow(shield_);
+    shield_ = nullptr;
+  }
 }
 
 // In one commit the scene goes back into the window, under its own frame and shadow now, and the stage is left empty.
@@ -2394,6 +2466,7 @@ void SetupWindow::Swap() {
 
 void SetupWindow::ClearStage() {
   KillTimer(window_, kClearTimer);
+  DropShield();
   card_x_ = AnimFloat{};
   card_y_ = AnimFloat{};
   card_w_ = AnimFloat{};
@@ -2707,6 +2780,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         case kSwapTimer: Swap(); break;
         case kClearTimer: ClearStage(); break;
         case kRedrawTimer: OnRedrawTimer(); break;
+        case kShieldTimer: FollowCard(); break;
         case kFadeTimer:
           KillTimer(window_, kFadeTimer);
           if (fading_ != nullptr) {
@@ -2751,7 +2825,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_DESTROY:
       for (UINT_PTR timer : {kStatusTimer, kFinishTimer, kPaceTimer, kStageTimer, kLandTimer, kSwapTimer, kClearTimer, kFadeTimer,
-                             kRedrawTimer}) {
+                             kRedrawTimer, kShieldTimer}) {
         KillTimer(window_, timer);
       }
       if (access_ != nullptr) access_->Disconnect();
