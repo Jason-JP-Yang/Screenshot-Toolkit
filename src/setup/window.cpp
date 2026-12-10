@@ -47,11 +47,9 @@ constexpr UINT_PTR kSwapTimer = 7;    // and takes its content back from the sta
 constexpr UINT_PTR kClearTimer = 8;   // which then goes.
 constexpr UINT_PTR kFadeTimer = 9;    // The window as drawn before a theme was chosen has faded out.
 constexpr UINT_PTR kRedrawTimer = 10;
-constexpr UINT_PTR kResizeTimer = 11;  // Settings has kept one size long enough to be laid out for it.
 constexpr UINT kStatusPollMs = 500;
 constexpr UINT kFrameWaitMs = 34;  // Two frames, for DWM to take up a window shown or hidden.
 constexpr UINT kClearWaitMs = 100;
-constexpr UINT kResizeWaitMs = 80;
 constexpr DWORD kRestartWaitMs = 8000;
 // Window attributes from newer SDKs.
 constexpr DWORD kDarkModeAttribute = 20;
@@ -274,10 +272,43 @@ class SetupWindow final : private SettingsPanel::Host {
     float title_baseline = 0.0f;
     float baselines[2] = {};
     RECT rects[2] = {};
+    RECT offer{};  // After installing, the row under Done.
   };
 
   // What in Settings' frame takes the pointer back to the About window.
   enum class Chrome { kNone, kBack, kHeading };
+
+  // What the stage is up for: the About window opening into Settings, Settings going back to it, or the window after
+  // installing growing by the row under Done.
+  enum class Move { kOpen, kClose, kGrow };
+
+  // That row: what it does, and at its right a switch as Settings has them, which the whole row takes the pointer for.
+  struct Offer {
+    RECT rect{};
+    RECT label{};
+    ComPtr<IDCompositionVisual> root;
+    ComPtr<IDCompositionEffectGroup> root_effect;
+    AnimFloat shown;
+    AnimFloat rise;
+    float rest_left[2] = {};
+    float rest_right[2] = {};
+    float stretch = 0.0f;
+    ComPtr<IDCompositionRectangleClip> knob_clip;
+    ComPtr<IDCompositionEffectGroup> lit_effect[2];
+    AnimFloat lit;
+    AnimFloat left;
+    AnimFloat right;
+    ComPtr<IDCompositionEffectGroup> ring_effect;
+    AnimFloat ring;
+  };
+
+  // One of the window's two rows in Settings: the holders its line and its button are drawn in, and the page's visual
+  // they are in now.
+  struct RowHolders {
+    ComPtr<IDCompositionVisual> line;
+    ComPtr<IDCompositionVisual> button;
+    ComPtr<IDCompositionVisual> parent;
+  };
 
   static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
   LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
@@ -314,6 +345,7 @@ class SetupWindow final : private SettingsPanel::Host {
   void BuildAboutBody(const AboutLayout& layout);
   void BuildSettings();
   void PlaceRows();
+  void MoveRows();
   void FillBackground();
   void BuildPiece(Piece& piece, const Image& image, float x, float y);
   void SetPiece(Piece& piece, const Image& image);
@@ -330,7 +362,7 @@ class SetupWindow final : private SettingsPanel::Host {
   int ResizeHit(POINT point) const;
   void SetResizable(bool resizable);
   void OnResized(int width, int height);
-  void Relayout();
+  void Relayout(bool live);
   std::vector<ReadableText> Readable() const;
   void BuildSlot(Slot& slot, IDCompositionVisual* parent);
   void ShowText(Slot& slot, const TextLine& line, bool animate);
@@ -380,6 +412,13 @@ class SetupWindow final : private SettingsPanel::Host {
   void DropAbout();
   void OnRedrawTimer();
 
+  // After installing.
+  bool OverOffer(POINT point) const;
+  void BuildOffer(const AboutLayout& layout);
+  void SlideOffer(bool down);
+  void GrowForOffer();
+  void BecomeAbout();
+
   SetupWindowMode mode_;
   View view_ = View::kAbout;
   HWND window_ = nullptr;
@@ -427,6 +466,9 @@ class SetupWindow final : private SettingsPanel::Host {
   AnimFloat panel_alpha_;
   bool panel_ready_ = false;
   bool panel_held_ = false;
+  RowHolders rows_[2];
+  bool sizing_ = false;         // An edge is being dragged,
+  bool laid_out_live_ = false;  // and the page was laid out for it, but not the rest.
   bool redraw_always_ = false;
   RECT settings_rect_{};  // Where Settings was left, and opens again.
   std::unique_ptr<TextAccess> access_;
@@ -476,6 +518,11 @@ class SetupWindow final : private SettingsPanel::Host {
   int focus_ = 0;
   bool focus_shown_ = false;
   bool hidden_[2] = {};
+  Offer offer_;
+  bool offering_ = false;
+  bool open_settings_ = true;  // The row's switch.
+  bool offer_pressed_ = false;
+  Move move_ = Move::kOpen;
   bool running_ = false;
   // An update the About window follows: the state sequence it started after, when, and the outcome waiting to show.
   DWORD watched_sequence_ = 0;
@@ -513,14 +560,16 @@ bool SetupWindow::Enabled(int index) const {
   return Interactive();
 }
 
+// After the buttons, the keyboard reaches the switch under Done.
 bool SetupWindow::Reachable(int index) const {
+  if (offering_ && index == button_count()) return !moving_;
   if (index < 0 || index >= button_count() || hidden_[index] || !Enabled(index)) return false;
   if (view_ == View::kAbout) return true;
   return panel_->PlaceShown(index == 0 ? SettingsPanel::Place::kUpdateButton : SettingsPanel::Place::kStatusButton);
 }
 
 int SetupWindow::NextReachable(int from, int step) const {
-  const int count = button_count();
+  const int count = button_count() + (offering_ ? 1 : 0);
   for (int k = 1; k <= count; ++k) {
     const int index = ((from + step * k) % count + count) % count;
     if (Reachable(index)) return index;
@@ -608,6 +657,8 @@ int SetupWindow::Run() {
   heading_veil_alpha_ = AnimFloat{};
   for (ButtonVisuals& button : buttons_visual_) button = ButtonVisuals{};
   for (Slot& slot : lines_) slot = Slot{};
+  for (RowHolders& row : rows_) row = RowHolders{};
+  offer_ = Offer{};
   logo_ = Piece{};
   title_ = Piece{};
   version_ = Piece{};
@@ -777,7 +828,7 @@ void SetupWindow::Rebuild(bool fade) {
     if (old != nullptr) root_->RemoveVisual(old.Get());
   }
   compositor_.Commit();
-  if (view_ == View::kAbout && mode_ == SetupWindowMode::kAbout) PostMessageW(window_, kMsgPrepare, 0, 0);
+  if (view_ == View::kAbout && panel_ != nullptr) PostMessageW(window_, kMsgPrepare, 0, 0);
 }
 
 // Larger than the client area, so that no edge shows while the frame catches up with a new size.
@@ -845,12 +896,17 @@ SetupWindow::AboutLayout SetupWindow::LayoutAbout() const {
   const int button_width = static_cast<int>(Px(config::kSetupButtonWidth));
   const int button_height = static_cast<int>(Px(config::kSetupButtonHeight));
   int top = static_cast<int>(layout.baselines[1] + Px(config::kSetupButtonGap));
+  const int left = (layout.width - button_width) / 2;
   for (int i = 0; i < button_count(); ++i) {
-    const int left = (layout.width - button_width) / 2;
     layout.rects[i] = RECT{left, top, left + button_width, top + button_height};
     top += button_height + static_cast<int>(Px(config::kSetupButtonSpacing));
   }
-  layout.height = static_cast<int>(layout.rects[button_count() - 1].bottom + Px(config::kSetupBottom));
+  LONG bottom = layout.rects[button_count() - 1].bottom;
+  if (offering_) {
+    layout.offer = RECT{left, top, left + button_width, top + button_height};
+    bottom = layout.offer.bottom;
+  }
+  layout.height = static_cast<int>(bottom + Px(config::kSetupBottom));
   return layout;
 }
 
@@ -860,7 +916,7 @@ void SetupWindow::BuildAbout() {
   client_height_ = layout.height;
   BuildAboutBody(layout);
 
-  if (mode_ == SetupWindowMode::kAbout) {
+  if (panel_ != nullptr) {
     panel_root_ = compositor_.CreateVisual();
     scene_->AddVisual(panel_root_.Get(), FALSE, nullptr);
   }
@@ -911,6 +967,178 @@ void SetupWindow::BuildAboutBody(const AboutLayout& layout) {
     ShowText(lines_[i], LineText(lines_[i], line_text_[i]), false);
   }
   for (int i = 0; i < button_count(); ++i) BuildButton(i, layout.rects[i], about_.Get(), static_cast<int>(Px(config::kSetupButtonFontSize)));
+  if (offering_) BuildOffer(layout);
+}
+
+// The row under Done: its words at Done's left edge, its switch, drawn as Settings draws one, at Done's right.
+void SetupWindow::BuildOffer(const AboutLayout& layout) {
+  const config::SettingsPalette& colors = frame();
+  const RECT& rect = layout.offer;
+  const float row_width = static_cast<float>(rect.right - rect.left);
+  const float row_height = static_cast<float>(rect.bottom - rect.top);
+  const float width = Px(config::kSwitchWidth);
+  const float height = Px(config::kSwitchHeight);
+  const float knob = Px(config::kSwitchKnob);
+  const float inset = std::round((height - knob) * 0.5f);
+  const float radius = Px(config::kSwitchRadius);
+  const float left = row_width - width;
+  const float top = std::round((row_height - height) * 0.5f);
+
+  offer_ = Offer{};
+  offer_.rect = rect;
+  offer_.root = compositor_.CreateVisual();
+  offer_.root->SetOffsetX(static_cast<float>(rect.left));
+  offer_.root_effect = compositor_.CreateEffectGroup();
+  offer_.root->SetEffect(offer_.root_effect.Get());
+  about_->AddVisual(offer_.root.Get(), FALSE, nullptr);
+  offer_.shown.Bind(offer_.root_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  offer_.rise.Bind(offer_.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY), static_cast<float>(rect.top));
+
+  const TextLine label = RenderText(config::kSetupOpenPanel, static_cast<int>(Px(config::kSetupLineSize)), palette().title, TextFace(palette().title));
+  ComPtr<IDCompositionVisual> words = compositor_.CreateVisual();
+  words->SetContent(compositor_.CreateSurface(label.image, false).Get());
+  words->SetOffsetX(std::round(-label.origin));
+  words->SetOffsetY(std::round(row_height * 0.5f - (label.baseline - label.cap_height * 0.5f)));
+  offer_.root->AddVisual(words.Get(), FALSE, nullptr);
+  const float label_top = std::round(rect.top + (row_height - label.cap_height) * 0.5f);
+  offer_.label = RECT{rect.left, std::lround(label_top - label.cap_height * 0.3f), rect.left + std::lround(label.advance),
+                      std::lround(label_top + label.cap_height * 1.3f)};
+
+  // The track and its lit face, and in its clip the knob, which stretches while pressed and slides across.
+  ComPtr<IDCompositionVisual> track = compositor_.CreateVisual();
+  ComPtr<IDCompositionRectangleClip> track_clip = compositor_.CreateClip();
+  track_clip->SetLeft(0.0f);
+  track_clip->SetTop(0.0f);
+  track_clip->SetRight(width);
+  track_clip->SetBottom(height);
+  SetClipRadii(track_clip.Get(), radius, nullptr);
+  track->SetClip(track_clip.Get());
+  track->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  track->SetOffsetX(left);
+  track->SetOffsetY(top);
+  offer_.root->AddVisual(track.Get(), FALSE, nullptr);
+  track->AddVisual(compositor_.CreateSolidVisual(Argb(colors.off), width, height).Get(), FALSE, nullptr);
+  ComPtr<IDCompositionVisual> lit = compositor_.CreateSolidVisual(Argb(colors.on), width, height);
+  offer_.lit_effect[0] = compositor_.CreateEffectGroup();
+  lit->SetEffect(offer_.lit_effect[0].Get());
+  track->AddVisual(lit.Get(), FALSE, nullptr);
+  ComPtr<IDCompositionVisual> knob_visual = compositor_.CreateVisual();
+  offer_.knob_clip = compositor_.CreateClip();
+  offer_.knob_clip->SetTop(inset);
+  offer_.knob_clip->SetBottom(inset + knob);
+  SetClipRadii(offer_.knob_clip.Get(), std::max(radius - inset, 1.0f), nullptr);
+  knob_visual->SetClip(offer_.knob_clip.Get());
+  knob_visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  knob_visual->AddVisual(compositor_.CreateSolidVisual(Argb(colors.off_knob), width, height).Get(), FALSE, nullptr);
+  ComPtr<IDCompositionVisual> knob_lit = compositor_.CreateSolidVisual(Argb(colors.on_knob), width, height);
+  offer_.lit_effect[1] = compositor_.CreateEffectGroup();
+  knob_lit->SetEffect(offer_.lit_effect[1].Get());
+  knob_visual->AddVisual(knob_lit.Get(), FALSE, nullptr);
+  track->AddVisual(knob_visual.Get(), FALSE, nullptr);
+  offer_.rest_left[0] = inset;
+  offer_.rest_right[0] = inset + knob;
+  offer_.rest_left[1] = width - inset - knob;
+  offer_.rest_right[1] = width - inset;
+  offer_.stretch = Px(config::kSwitchStretch);
+  offer_.lit.Bind(offer_.lit_effect[0].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  offer_.lit.Bind(offer_.lit_effect[1].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  offer_.left.Bind(offer_.knob_clip.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetLeft));
+  offer_.right.Bind(offer_.knob_clip.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight));
+  const int state = open_settings_ ? 1 : 0;
+  offer_.lit.Snap(open_settings_ ? 1.0f : 0.0f);
+  offer_.left.Snap(offer_.rest_left[state]);
+  offer_.right.Snap(offer_.rest_right[state]);
+
+  // The ring the keyboard puts around the switch, as around a button.
+  const float gap = Px(config::kSetupFocusGap);
+  const float stroke = std::max(Px(config::kSetupFocusStroke), 1.0f);
+  ComPtr<IDCompositionVisual> ring = compositor_.CreateVisual();
+  ring->SetContent(compositor_.CreateSurface(RenderRoundedOutline(static_cast<int>(width + (gap + stroke) * 2.0f), static_cast<int>(height + (gap + stroke) * 2.0f),
+                                                                  radius + gap + stroke, stroke, palette().focus),
+                                             false)
+                       .Get());
+  ring->SetOffsetX(left - gap - stroke);
+  ring->SetOffsetY(top - gap - stroke);
+  offer_.ring_effect = compositor_.CreateEffectGroup();
+  ring->SetEffect(offer_.ring_effect.Get());
+  offer_.root->AddVisual(ring.Get(), FALSE, nullptr);
+  offer_.ring.Bind(offer_.ring_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  offer_.ring.Snap(focus_shown_ && focus_ == button_count() ? 1.0f : 0.0f);
+  offer_.shown.Snap(1.0f);
+  offer_.rise.Snap(0.0f);
+}
+
+bool SetupWindow::OverOffer(POINT point) const {
+  return offering_ && view_ == View::kAbout && !moving_ && PtInRect(&offer_.rect, point) != FALSE;
+}
+
+// Held, the knob stretches toward the other end; let go, it rests at the end its state has, lit when on.
+void SetupWindow::SlideOffer(bool down) {
+  const TimeBase now = compositor_.Now();
+  const int state = open_settings_ ? 1 : 0;
+  float left = offer_.rest_left[state];
+  float right = offer_.rest_right[state];
+  if (down && open_settings_) left -= offer_.stretch;
+  if (down && !open_settings_) right += offer_.stretch;
+  const bool rightward = right > offer_.right.target() || left > offer_.left.target();
+  offer_.left.To(device(), now, left, rightward ? config::kSwitchTrailing : config::kSwitchLeading);
+  offer_.right.To(device(), now, right, rightward ? config::kSwitchLeading : config::kSwitchTrailing);
+  offer_.lit.To(device(), now, open_settings_ ? 1.0f : 0.0f, config::kSwitchColor);
+  compositor_.Commit();
+}
+
+// Installed, the window grows by the row under Done, which rises in as it does, its top kept where it is unless the
+// work area ends first. Settings is laid out ahead, for Done to open it at once.
+void SetupWindow::GrowForOffer() {
+  offering_ = true;
+  open_settings_ = true;
+  panel_ = std::make_unique<SettingsPanel>(compositor_, static_cast<SettingsPanel::Host&>(*this));
+  panel_root_ = compositor_.CreateVisual();
+  scene_->AddVisual(panel_root_.Get(), TRUE, about_.Get());
+  const AboutLayout layout = LayoutAbout();
+  BuildOffer(layout);
+  about_scale_->SetCenterY(layout.height * 0.5f);
+  client_height_ = layout.height;
+  about_height_ = layout.height;
+
+  GetWindowRect(window_, &from_);
+  MONITORINFO monitor{sizeof(monitor)};
+  GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor);
+  const RECT& work = monitor.rcWork;
+  const int top = std::clamp<int>(from_.top, work.top, std::max<int>(work.top, work.bottom - layout.height));
+  to_ = RECT{from_.left, top, from_.right, top + layout.height};
+  move_ = Move::kGrow;
+  moving_ = MotionWanted();
+  cloaked_ = false;
+  if (moving_ && BeginStage()) {
+    offer_.shown.Snap(0.0f);
+    offer_.rise.Snap(Px(config::kSettingsRise));
+    compositor_.Commit();
+    SetTimer(window_, kStageTimer, kFrameWaitMs, nullptr);
+    return;
+  }
+  moving_ = false;
+  FillBackground();
+  compositor_.Commit();
+  SetWindowPos(window_, nullptr, to_.left, to_.top, to_.right - to_.left, to_.bottom - to_.top, SWP_NOZORDER | SWP_NOACTIVATE);
+  PostMessageW(window_, kMsgPrepare, 0, 0);
+}
+
+// Done, with the row's switch on: the window becomes the About window that Screenshot Toolkit now opens as, and opens
+// into Settings from where it is, so that going back finds the About window.
+void SetupWindow::BecomeAbout() {
+  mode_ = SetupWindowMode::kAbout;
+  phase_ = Phase::kIdle;
+  offering_ = false;
+  focus_ = 0;
+  running_ = IsApplicationRunning();
+  buttons_[0] = {config::kSetupCheckUpdates, Look::kPrimary};
+  SetTimer(window_, kStatusTimer, kStatusPollMs, nullptr);
+  OpenSettings();
+  SetLine(0, VersionText(), false);
+  SetLine(1, running_ ? config::kSetupRunning : config::kSetupStopped, false);
+  panel_->TextChanged();
+  UpdateClose();
 }
 
 // Settings at the window's size: the heading in the corner, the panel, and the window's own rows in it.
@@ -918,7 +1146,7 @@ void SetupWindow::BuildSettings() {
   DropAbout();
   panel_root_ = compositor_.CreateVisual();
   scene_->AddVisual(panel_root_.Get(), FALSE, nullptr);
-  panel_->Build(panel_root_.Get(), SIZE{client_width_, client_height_}, scale_, light_, true);
+  panel_->Build(panel_root_.Get(), SIZE{client_width_, client_height_}, scale_, light_, true, false);
   panel_ready_ = true;
   heading_ = MakeHeading();
   BuildHeadingVeil();
@@ -928,24 +1156,58 @@ void SetupWindow::BuildSettings() {
   PlaceRows();
 }
 
-// The update line and Check for Updates, and the running line and Quit or Quick Restart, both on General as row titles.
+// The update line and Check for Updates, and the running line and Quit or Quick Restart, both on General as rows'
+// titles and buttons. Each is drawn in a holder of its own, at its holder's corner, which MoveRows puts where the page
+// has it whenever the page is laid out.
 void SetupWindow::PlaceRows() {
   using Place = SettingsPanel::Place;
-  const Place line_places[2] = {Place::kUpdateLine, Place::kStatusLine};
   const Place button_places[2] = {Place::kUpdateButton, Place::kStatusButton};
   const int pixels = static_cast<int>(Px(config::kRowFontSize));
   const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
   for (int i = 0; i < 2; ++i) {
-    const RECT row = panel_->PlaceRect(line_places[i]);
+    RowHolders& row = rows_[i];
+    if (row.parent != nullptr) {
+      row.parent->RemoveVisual(row.line.Get());
+      row.parent->RemoveVisual(row.button.Get());
+    }
+    row = RowHolders{};
+    row.line = compositor_.CreateVisual();
+    row.button = compositor_.CreateVisual();
     lines_[i] = Slot{};
-    lines_[i].x = row.left + Px(config::kRowInset);
-    lines_[i].y = (row.top + row.bottom) * 0.5f;
     lines_[i].left = true;
     lines_[i].pixels = pixels;
     lines_[i].color = palette().title;
-    BuildSlot(lines_[i], panel_->PlaceParent(line_places[i]));
+    BuildSlot(lines_[i], row.line.Get());
     ShowText(lines_[i], LineText(lines_[i], line_text_[i]), false);
-    BuildButton(i, panel_->PlaceRect(button_places[i]), panel_->PlaceParent(button_places[i]), label_pixels);
+    const RECT place = panel_->PlaceRect(button_places[i]);
+    BuildButton(i, RECT{0, 0, place.right - place.left, place.bottom - place.top}, row.button.Get(), label_pixels);
+  }
+  MoveRows();
+}
+
+// Out of the page as it was and into the page as it is now laid out. While sizing lays out only the page shown, and that
+// isn't General, the rows wait outside it.
+void SetupWindow::MoveRows() {
+  using Place = SettingsPanel::Place;
+  const Place line_places[2] = {Place::kUpdateLine, Place::kStatusLine};
+  const Place button_places[2] = {Place::kUpdateButton, Place::kStatusButton};
+  for (int i = 0; i < 2; ++i) {
+    RowHolders& row = rows_[i];
+    if (row.parent != nullptr) {
+      row.parent->RemoveVisual(row.line.Get());
+      row.parent->RemoveVisual(row.button.Get());
+    }
+    row.parent = panel_->PlaceParent(line_places[i]);
+    if (row.parent == nullptr) continue;
+    const RECT line = panel_->PlaceRect(line_places[i]);
+    row.line->SetOffsetX(line.left + Px(config::kRowInset));
+    row.line->SetOffsetY(std::round((line.top + line.bottom) * 0.5f));
+    const RECT button = panel_->PlaceRect(button_places[i]);
+    row.button->SetOffsetX(static_cast<float>(button.left));
+    row.button->SetOffsetY(static_cast<float>(button.top));
+    buttons_visual_[i].rect = button;
+    row.parent->AddVisual(row.line.Get(), FALSE, nullptr);
+    row.parent->AddVisual(row.button.Get(), FALSE, nullptr);
   }
 }
 
@@ -1110,26 +1372,28 @@ void SetupWindow::SetResizable(bool resizable) {
   SetWindowPos(window_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-// While Settings is being sized, the frame and background follow at once, and the page is laid out again once the size
-// holds for a moment, or the sizing is over.
+// Settings follows its frame as it is sized: the background, the close button, and the page laid out again at each new
+// size, in the commit that goes with it.
 void SetupWindow::OnResized(int width, int height) {
   if (width <= 0 || height <= 0 || (width == client_width_ && height == client_height_)) return;
   client_width_ = width;
   client_height_ = height;
   FillBackground();
   close_.x.Snap(client_width_ - Px(config::kCloseWidth));
-  compositor_.Commit();
-  SetTimer(window_, kResizeTimer, kResizeWaitMs, nullptr);
+  Relayout(sizing_);
 }
 
-void SetupWindow::Relayout() {
-  KillTimer(window_, kResizeTimer);
+// Live, while an edge is dragged, only the page shown; once let go, all of it.
+void SetupWindow::Relayout(bool live) {
   if (view_ != View::kSettings || moving_) return;
   if (panel_held_) {
     panel_held_ = false;
     panel_->OnCancel();
   }
-  Rebuild(false);
+  panel_->Build(panel_root_.Get(), SIZE{client_width_, client_height_}, scale_, light_, true, live);
+  MoveRows();
+  laid_out_live_ = live;
+  compositor_.Commit();
 }
 
 // What a screen reader finds: the heading and the panel's text in Settings, the title and lines in the About window.
@@ -1156,6 +1420,7 @@ std::vector<ReadableText> SetupWindow::Readable() const {
                                       std::lround(slot.y + slot.pixels * 0.3f)},
                                  0, false});
   }
+  if (offering_) lines.push_back(ReadableText{config::kSetupOpenPanel, offer_.label, 0, false});
   return lines;
 }
 
@@ -1164,7 +1429,7 @@ std::wstring SetupWindow::PlaceText(SettingsPanel::Place place) const {
 }
 
 IDCompositionVisual* SetupWindow::PlaceInk(SettingsPanel::Place place) const {
-  return lines_[place == SettingsPanel::Place::kUpdateLine ? 0 : 1].visual[0].Get();
+  return rows_[place == SettingsPanel::Place::kUpdateLine ? 0 : 1].line.Get();
 }
 
 bool SetupWindow::OverClose(POINT point) const {
@@ -1388,10 +1653,17 @@ void SetupWindow::ShowFocus(bool shown) {
   for (int i = 0; i < button_count(); ++i) {
     buttons_visual_[i].ring_alpha.To(device(), now, shown && i == focus_ && Reachable(i) ? 1.0f : 0.0f, config::kSetupHover);
   }
+  if (offering_) offer_.ring.To(device(), now, shown && focus_ == button_count() && Reachable(focus_) ? 1.0f : 0.0f, config::kSetupHover);
   compositor_.Commit();
 }
 
 void SetupWindow::Activate(int index) {
+  if (offering_ && index == button_count()) {
+    if (moving_) return;
+    open_settings_ = !open_settings_;
+    SlideOffer(false);
+    return;
+  }
   if (index < 0 || index >= button_count() || !Enabled(index)) return;
   if (mode_ == SetupWindowMode::kAbout) {
     if (index == 0) {
@@ -1402,7 +1674,11 @@ void SetupWindow::Activate(int index) {
       RunAboutAction(!running_);
     }
   } else if (phase_ == Phase::kDone) {
-    DestroyWindow(window_);
+    if (offering_ && open_settings_) {
+      BecomeAbout();
+    } else {
+      DestroyWindow(window_);
+    }
   } else {
     StartSetup();
   }
@@ -1528,6 +1804,7 @@ void SetupWindow::OnFinishTimer() {
     UnfoldFromBar(buttons_[0].text, buttons_[0].look);
   }
   UpdateClose();
+  if (succeeded_ && !uninstalling) GrowForOffer();
 }
 
 void SetupWindow::ShowFailure(int code) {
@@ -1653,12 +1930,12 @@ void SetupWindow::OnRedrawTimer() {
 
 // Settings is laid out, and the stage's shadow drawn, while the About window is read, so that the click finds them ready.
 void SetupWindow::Prepare() {
-  if (mode_ != SetupWindowMode::kAbout || view_ != View::kAbout || moving_ || panel_root_ == nullptr) return;
+  if (panel_ == nullptr || view_ != View::kAbout || moving_ || panel_root_ == nullptr) return;
   PrepareShadow();
   const RECT to = SettingsRect();
   const SIZE size{to.right - to.left, to.bottom - to.top};
   if (panel_ready_ && panel_->BuiltFor(size, scale_, light_)) return;
-  panel_->Build(panel_root_.Get(), size, scale_, light_, false);
+  panel_->Build(panel_root_.Get(), size, scale_, light_, false, false);
   panel_ready_ = true;
   compositor_.Commit();
 }
@@ -1699,7 +1976,7 @@ void SetupWindow::OpenSettings() {
     ShowSettingsNow();
     return;
   }
-  if (!panel_ready_ || !panel_->BuiltFor(size, scale_, light_)) panel_->Build(panel_root_.Get(), size, scale_, light_, false);
+  if (!panel_ready_ || !panel_->BuiltFor(size, scale_, light_)) panel_->Build(panel_root_.Get(), size, scale_, light_, false, false);
   panel_ready_ = true;
   heading_ = MakeHeading();
   BuildHeadingVeil();
@@ -1722,6 +1999,7 @@ void SetupWindow::OpenSettings() {
     version_.alpha.Snap(0.0f);
   }
   PlaceRows();
+  move_ = Move::kOpen;
   moving_ = true;
   cloaked_ = false;
   if (!BeginStage()) {
@@ -1747,7 +2025,6 @@ void SetupWindow::ShowSettingsNow() {
 // as the window shrinks around them.
 void SetupWindow::CloseSettings() {
   if (mode_ != SetupWindowMode::kAbout || view_ != View::kSettings || moving_) return;
-  KillTimer(window_, kResizeTimer);
   panel_->StopRecording();
   if (panel_held_) {
     panel_held_ = false;
@@ -1824,6 +2101,7 @@ void SetupWindow::CloseSettings() {
     about_spots_[2] = POINT{std::lround(lines_[0].x - line.advance * 0.5f - line.origin), std::lround(lines_[0].y - line.baseline)};
     for (AnimFloat& alpha : lines_[0].alpha) alpha.Snap(0.0f);
   }
+  move_ = Move::kClose;
   moving_ = true;
   cloaked_ = false;
   if (!BeginStage()) {
@@ -1875,7 +2153,8 @@ bool SetupWindow::BeginStage() {
 
 // The scene moves from the window onto the stage, exactly where it was, and everything sets off: the window's outline
 // grows to its new place and size, the heading settles into the corner, the About lines give way, and the sections and
-// page rise in. Going back, the outline shrinks and each of these goes the other way.
+// page rise in. Going back, the outline shrinks and each of these goes the other way. After installing, the outline
+// only grows taller, and the row under Done rises in.
 void SetupWindow::StartMove() {
   KillTimer(window_, kStageTimer);
   const bool rounded = IsWindows11();
@@ -1990,7 +2269,10 @@ void SetupWindow::StartMove() {
   card_w_.To(device(), now, to_width, open);
   card_h_.To(device(), now, to_height, open);
 
-  if (view_ == View::kSettings) {
+  if (move_ == Move::kGrow) {
+    offer_.shown.To(device(), now, 1.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+    offer_.rise.To(device(), now, 0.0f, config::kSettingsArrive, config::kSettingsArriveDelay);
+  } else if (move_ == Move::kOpen) {
     logo_.x.To(device(), now, static_cast<float>(heading_.logo_at.x), open);
     logo_.y.To(device(), now, static_cast<float>(heading_.logo_at.y), open);
     logo_.size.To(device(), now, heading_.logo.width() / std::max(logo_.advance, 1.0f), open);
@@ -2078,7 +2360,7 @@ void SetupWindow::Land() {
 // shows it.
 void SetupWindow::Swap() {
   KillTimer(window_, kSwapTimer);
-  if (view_ == View::kAbout) {
+  if (move_ == Move::kClose) {
     stage_root_->RemoveAllVisuals();
     moving_ = false;
     Rebuild(false);
@@ -2087,6 +2369,14 @@ void SetupWindow::Swap() {
   }
   card_inner_->RemoveVisual(scene_.Get());
   layer_->AddVisual(scene_.Get(), FALSE, nullptr);
+  if (move_ == Move::kGrow) {
+    stage_root_->RemoveAllVisuals();
+    moving_ = false;
+    compositor_.Commit();
+    SetTimer(window_, kClearTimer, kClearWaitMs, nullptr);
+    PostMessageW(window_, kMsgPrepare, 0, 0);
+    return;
+  }
   stage_root_->RemoveAllVisuals();
   SetPiece(logo_, heading_.logo);
   SetPiece(title_, heading_.title.image);
@@ -2142,7 +2432,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     case WM_NCHITTEST: {
       // Settings is sized by its edges, and its band carries the window but where the heading, the arrow back, or the
-      // page's title take the pointer. In the About window all but its buttons carry it.
+      // page's title take the pointer. In the About window all but its buttons, and the row under Done, carry it.
       POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
       ScreenToClient(window_, &point);
       if (moving_) return HTCLIENT;
@@ -2153,7 +2443,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (point.y >= Px(config::kHeaderBand) || ChromeAt(point) != Chrome::kNone || panel_->Selecting() || panel_->OverText(point)) return HTCLIENT;
         return HTCAPTION;
       }
-      return HitTest(point) >= 0 ? HTCLIENT : HTCAPTION;
+      return HitTest(point) >= 0 || OverOffer(point) ? HTCLIENT : HTCAPTION;
     }
     case WM_NCACTIVATE:
       return DefWindowProcW(window_, message, wparam, -1);
@@ -2188,8 +2478,12 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_SIZE:
       if (view_ == View::kSettings && !moving_ && wparam != SIZE_MINIMIZED) OnResized(LOWORD(lparam), HIWORD(lparam));
       return 0;
+    case WM_ENTERSIZEMOVE:
+      sizing_ = true;
+      return 0;
     case WM_EXITSIZEMOVE:
-      if (KillTimer(window_, kResizeTimer)) Relayout();
+      sizing_ = false;
+      if (laid_out_live_) Relayout(false);
       return 0;
     case WM_MOUSEMOVE: {
       if (!tracking_) {
@@ -2210,6 +2504,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         panel_->OnMove(point);
         return 0;
       }
+      if (offer_pressed_) return 0;
       if (pressed_ >= 0) {
         SetHover(HitTest(point) == pressed_ ? pressed_ : -1);
         return 0;
@@ -2245,6 +2540,14 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         chrome_hover_ = chrome;
         SetCapture(window_);
         UpdateChrome();
+        return 0;
+      }
+      if (OverOffer(point)) {
+        offer_pressed_ = true;
+        focus_ = button_count();
+        SetCapture(window_);
+        ShowFocus(false);
+        SlideOffer(true);
         return 0;
       }
       const int index = HitTest(point);
@@ -2294,6 +2597,13 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         panel_->OnUp(point);
         return 0;
       }
+      if (offer_pressed_) {
+        offer_pressed_ = false;
+        ReleaseCapture();
+        if (OverOffer(point)) open_settings_ = !open_settings_;
+        SlideOffer(false);
+        return 0;
+      }
       if (pressed_ < 0) return 0;
       const int index = pressed_;
       pressed_ = -1;
@@ -2323,6 +2633,10 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       if (panel_held_) {
         panel_held_ = false;
         panel_->OnCancel();
+      }
+      if (offer_pressed_) {
+        offer_pressed_ = false;
+        SlideOffer(false);
       }
       if (pressed_ >= 0) {
         ButtonVisuals& b = buttons_visual_[pressed_];
@@ -2400,7 +2714,6 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         case kSwapTimer: Swap(); break;
         case kClearTimer: ClearStage(); break;
         case kRedrawTimer: OnRedrawTimer(); break;
-        case kResizeTimer: Relayout(); break;
         case kFadeTimer:
           KillTimer(window_, kFadeTimer);
           if (fading_ != nullptr) {
@@ -2445,7 +2758,7 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_DESTROY:
       for (UINT_PTR timer : {kStatusTimer, kFinishTimer, kPaceTimer, kStageTimer, kLandTimer, kSwapTimer, kClearTimer, kFadeTimer,
-                             kRedrawTimer, kResizeTimer}) {
+                             kRedrawTimer}) {
         KillTimer(window_, timer);
       }
       if (access_ != nullptr) access_->Disconnect();

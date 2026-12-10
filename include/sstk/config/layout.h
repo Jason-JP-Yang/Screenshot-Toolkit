@@ -231,6 +231,7 @@ inline constexpr wchar_t kSetupInstalling[] = L"Installing";
 inline constexpr wchar_t kSetupUninstalling[] = L"Uninstalling";
 inline constexpr wchar_t kSetupInstalled[] = L"Installed";  // The version installed follows.
 inline constexpr wchar_t kSetupInstalledHint[] = L"Press PrintScreen to take a screenshot";
+inline constexpr wchar_t kSetupOpenPanel[] = L"Open the Panel";  // A switch under Done, which on opens Settings.
 inline constexpr wchar_t kSetupUninstalled[] = L"Uninstalled";
 inline constexpr wchar_t kSetupUninstalledHint[] = L"Sorry to see you go. Hope to see you again.";
 inline constexpr wchar_t kSetupInstallFailed[] = L"Not installed";

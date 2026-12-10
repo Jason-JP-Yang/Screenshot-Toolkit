@@ -73,6 +73,13 @@ std::wstring Grouped(double value) {
 
 const wchar_t* Flag(bool on) { return on ? L"1" : L"0"; }
 
+// What a picture is drawn from, as the key it is kept under once drawn.
+std::wstring Key(const wchar_t* what, std::initializer_list<long long> values) {
+  std::wstring key = what;
+  for (long long value : values) key += L' ' + std::to_wstring(value);
+  return key;
+}
+
 template <size_t N>
 std::vector<std::wstring> Spelled(const wchar_t* const (&words)[N]) {
   return std::vector<std::wstring>(std::begin(words), std::end(words));
@@ -221,8 +228,40 @@ SettingsPanel::~SettingsPanel() { Unhook(); }
 
 float SettingsPanel::Px(float dip) const { return std::round(dip * scale_); }
 
-TextLine SettingsPanel::Text(const std::wstring& text, float dip, uint32_t color, bool label) const {
-  return RenderText(text.c_str(), static_cast<int>(Px(dip)), color, label ? LabelFace(color) : TextFace(color));
+const SettingsPanel::Drawn& SettingsPanel::Text(const std::wstring& text, float dip, uint32_t color, bool label) const {
+  const int pixels = static_cast<int>(Px(dip));
+  std::wstring key = text;
+  key += L'\x1f';
+  key += std::to_wstring(pixels) + L' ' + std::to_wstring(color) + (label ? L" label" : L" text");
+  auto [entry, fresh] = drawn_.try_emplace(std::move(key));
+  Drawn& drawn = entry->second;
+  drawn.used = true;
+  if (fresh) {
+    const TextStyle style = label ? LabelFace(color) : TextFace(color);
+    const TextLine line = RenderText(text.c_str(), pixels, color, style);
+    if (line.image) drawn.surface = compositor_.CreateSurface(line.image, false);
+    drawn.width = line.image.width();
+    drawn.height = line.image.height();
+    drawn.baseline = line.baseline;
+    drawn.cap_height = line.cap_height;
+    drawn.origin = line.origin;
+    drawn.advance = line.advance;
+    drawn.carets = MeasureCarets(text.c_str(), pixels, style);
+  }
+  return drawn;
+}
+
+const SettingsPanel::Drawn& SettingsPanel::Picture(const std::wstring& key, const std::function<Image()>& draw) const {
+  auto [entry, fresh] = drawn_.try_emplace(L'\x1e' + key);
+  Drawn& drawn = entry->second;
+  drawn.used = true;
+  if (fresh) {
+    const Image image = draw();
+    if (image) drawn.surface = compositor_.CreateSurface(image, false);
+    drawn.width = image.width();
+    drawn.height = image.height();
+  }
+  return drawn;
 }
 
 SettingsPanel::Run SettingsPanel::MakeRun(const std::wstring& text, float dip, uint32_t color, bool label, IDCompositionVisual* parent,
@@ -234,7 +273,7 @@ SettingsPanel::Run SettingsPanel::MakeRun(const std::wstring& text, float dip, u
   run.left = std::round(left);
   run.top = std::round(center - line * 0.5f);
   run.bottom = run.top + std::round(line);
-  run.carets = MeasureCarets(text.c_str(), static_cast<int>(Px(dip)), label ? LabelFace(color) : TextFace(color));
+  run.carets = Text(text, dip, color, label).carets;
   return run;
 }
 
@@ -254,9 +293,18 @@ ComPtr<IDCompositionVisual> SettingsPanel::AddImage(IDCompositionVisual* parent,
   return visual;
 }
 
+ComPtr<IDCompositionVisual> SettingsPanel::AddDrawn(IDCompositionVisual* parent, const Drawn& drawn, float left, float top) {
+  ComPtr<IDCompositionVisual> visual = compositor_.CreateVisual();
+  visual->SetContent(drawn.surface.Get());
+  visual->SetOffsetX(std::round(left));
+  visual->SetOffsetY(std::round(top));
+  parent->AddVisual(visual.Get(), FALSE, nullptr);
+  return visual;
+}
+
 // Set by its pen's start, with its capitals centered on `center`.
-ComPtr<IDCompositionVisual> SettingsPanel::AddLine(IDCompositionVisual* parent, const TextLine& line, float left, float center) {
-  return AddImage(parent, line.image, left - line.origin, center - (line.baseline - line.cap_height * 0.5f));
+ComPtr<IDCompositionVisual> SettingsPanel::AddLine(IDCompositionVisual* parent, const Drawn& line, float left, float center) {
+  return AddDrawn(parent, line, left - line.origin, center - (line.baseline - line.cap_height * 0.5f));
 }
 
 // A color under a rounded clip, as a visual that what is added to it shares the clip with.
@@ -280,7 +328,7 @@ ComPtr<IDCompositionVisual> SettingsPanel::AddRounded(IDCompositionVisual* paren
 
 // Broken between words to fit `width`, in the face and size of a row's description.
 std::vector<std::wstring> SettingsPanel::Wrap(const std::wstring& text, float width) const {
-  const TextMeasurer measure(static_cast<int>(Px(config::kRowTextSize)), TextFace(Body(light_).text));
+  const TextMeasurer& measure = *measure_;
   std::vector<std::wstring> lines;
   std::wstring line;
   size_t start = 0;
@@ -314,10 +362,9 @@ float SettingsPanel::ColumnRight() const {
 }
 
 float SettingsPanel::ChoiceWidth(const std::vector<std::wstring>& labels) const {
-  const int pixels = static_cast<int>(Px(config::kControlFontSize));
-  const TextStyle face = LabelFace(Body(light_).title);
+  const uint32_t ink = Body(light_).title;
   float total = Px(config::kChoicePadding) * 2.0f;
-  for (const std::wstring& label : labels) total += std::round(MeasureText(label.c_str(), pixels, face) + Px(config::kChoiceInset) * 2.0f);
+  for (const std::wstring& label : labels) total += std::round(Text(label, config::kControlFontSize, ink, true).advance + Px(config::kChoiceInset) * 2.0f);
   return total;
 }
 
@@ -325,7 +372,7 @@ bool SettingsPanel::BuiltFor(SIZE size, float scale, bool light) const {
   return built_ && size.cx == size_.cx && size.cy == size_.cy && scale == scale_ && light == light_;
 }
 
-void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, bool light, bool shown) {
+void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, bool light, bool shown, bool live) {
   recording_ = -1;
   taken_ = false;
   Unhook();
@@ -334,8 +381,12 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   scale_ = scale;
   light_ = light;
   built_ = true;
-  ReloadSettings();
-  settings_ = CurrentSettings();
+  if (!live) {
+    ReloadSettings();
+    settings_ = CurrentSettings();
+    for (auto& entry : drawn_) entry.second.used = false;
+    measure_ = std::make_unique<TextMeasurer>(static_cast<int>(Px(config::kRowTextSize)), TextFace(Body(light_).text));
+  }
   hover_ = -1;
   pressed_ = -1;
   selecting_ = false;
@@ -360,18 +411,20 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   page_count_ = ARRAYSIZE(kSections);
   page_ = std::clamp(page_, 0, page_count_ - 1);
   scrolls_.resize(static_cast<size_t>(page_count_), 0.0f);
-  column_right_ = ColumnRight();
-  divider_ = std::round(column_right_ + Px(config::kPageGap) * 0.5f);
+  if (!live) {
+    column_right_ = ColumnRight();
+    divider_ = std::round(column_right_ + Px(config::kPageGap) * 0.5f);
 
-  // Every button, the window's own too, is as wide as the longest label needs.
-  const wchar_t* const labels[] = {config::kButtonOpen,       config::kButtonChange, config::kButtonDefault, config::kButtonReset,
-                                   config::kButtonConfirm,    config::kButtonRestore, config::kSetupCheckUpdates, config::kSetupQuit,
-                                   config::kSetupRestart};
-  const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
-  const TextStyle label_face = LabelFace(Body(light).title);
-  float widest = 0.0f;
-  for (const wchar_t* label : labels) widest = std::max(widest, MeasureText(label, label_pixels, label_face));
-  button_width_ = std::max(Px(config::kButtonWidth), std::ceil(widest + Px(config::kButtonInset) * 2.0f));
+    // Every button, the window's own too, is as wide as the longest label needs.
+    const wchar_t* const labels[] = {config::kButtonOpen,       config::kButtonChange,  config::kButtonDefault,     config::kButtonReset,
+                                     config::kButtonConfirm,    config::kButtonRestore, config::kSetupCheckUpdates, config::kSetupQuit,
+                                     config::kSetupRestart};
+    const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
+    const TextStyle label_face = LabelFace(Body(light).title);
+    float widest = 0.0f;
+    for (const wchar_t* label : labels) widest = std::max(widest, MeasureText(label, label_pixels, label_face));
+    button_width_ = std::max(Px(config::kButtonWidth), std::ceil(widest + Px(config::kButtonInset) * 2.0f));
+  }
 
   // Laid out again in the same place, the old layout goes; under a new parent it stays with the old one, which may
   // still be fading out.
@@ -392,7 +445,8 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   divider_alpha_ = AnimFloat{};
   divider_alpha_.Bind(divider_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
 
-  BuildPages(root_.Get());
+  BuildPages(root_.Get(), live);
+  if (!live) std::erase_if(drawn_, [](const auto& entry) { return !entry.second.used; });
 
   const float rise = Px(config::kSettingsRise);
   for (Section& section : sections_) {
@@ -474,8 +528,10 @@ void SettingsPanel::BuildSections(IDCompositionVisual* parent) {
     section.veil.Bind(section.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     section.veil.Snap(0.0f);
 
-    AddImage(section.root.Get(), RenderSettingsIcon(kSections[i].icon, static_cast<int>(icon_size), body.title), icon_left,
-             top + std::round((height - icon_size) * 0.5f));
+    const SettingsIcon icon = kSections[i].icon;
+    const Drawn& picture = Picture(Key(L"icon", {static_cast<long long>(icon), std::lround(icon_size), body.title}),
+                                   [&] { return RenderSettingsIcon(icon, static_cast<int>(icon_size), body.title); });
+    AddDrawn(section.root.Get(), picture, icon_left, top + std::round((height - icon_size) * 0.5f));
     AddLine(section.root.Get(), Text(kSections[i].name, config::kSectionFontSize, body.title, false), text_left, top + height * 0.5f);
     targets_.push_back(Target{section.rect, -1, Kind::kSection, i, 0});
     if (i == page_) {
@@ -554,7 +610,7 @@ float SettingsPanel::AddCard(int page, float top, std::vector<Row>& rows, bool d
   return bottom;
 }
 
-void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
+void SettingsPanel::BuildPages(IDCompositionVisual* parent, bool live) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
   const float least_left = column_right_ + Px(config::kPageGap);
@@ -679,6 +735,7 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
 
   pages_.resize(page_count_);
   for (int p = 0; p < page_count_; ++p) {
+    if (live && p != page_) continue;
     Page& page = pages_[p];
     page.root = compositor_.CreateVisual();
     page.effect = compositor_.CreateEffectGroup();
@@ -956,14 +1013,14 @@ void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, flo
   const float radius = Px(config::kControlRadius);
   const float inner_radius = std::max(radius - pad, 1.0f);
 
-  std::vector<TextLine> inks;
-  std::vector<TextLine> darks;
+  std::vector<const Drawn*> inks;
+  std::vector<const Drawn*> darks;
   std::vector<float> widths;
   float total = pad * 2.0f;
   for (const std::wstring& option : options.labels) {
-    inks.push_back(Text(option, config::kControlFontSize, body.title, true));
-    darks.push_back(Text(option, config::kControlFontSize, colors.pill_ink, true));
-    widths.push_back(std::round(inks.back().advance + inset * 2.0f));
+    inks.push_back(&Text(option, config::kControlFontSize, body.title, true));
+    darks.push_back(&Text(option, config::kControlFontSize, colors.pill_ink, true));
+    widths.push_back(std::round(inks.back()->advance + inset * 2.0f));
     total += widths.back();
   }
   const float left = std::round(right - total);
@@ -986,7 +1043,7 @@ void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, flo
     veil->SetEffect(choice.veil_effects.back().Get());
     choice.veils[i].Bind(choice.veil_effects.back().Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     choice.veils[i].Snap(0.0f);
-    AddLine(groove.Get(), inks[i], x + std::round((widths[i] - inks[i].advance) * 0.5f), height * 0.5f);
+    AddLine(groove.Get(), *inks[i], x + std::round((widths[i] - inks[i]->advance) * 0.5f), height * 0.5f);
     x += widths[i];
   }
 
@@ -1000,7 +1057,7 @@ void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, flo
   pill->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
   pill->AddVisual(compositor_.CreateSolidVisual(Argb(colors.pill), total, height).Get(), FALSE, nullptr);
   for (size_t i = 0; i < widths.size(); ++i) {
-    AddLine(pill.Get(), darks[i], choice.lefts[i] + std::round((widths[i] - darks[i].advance) * 0.5f), height * 0.5f);
+    AddLine(pill.Get(), *darks[i], choice.lefts[i] + std::round((widths[i] - darks[i]->advance) * 0.5f), height * 0.5f);
   }
   groove->AddVisual(pill.Get(), FALSE, nullptr);
   choice.pill_left.Bind(choice.pill_clip.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetLeft));
@@ -1023,7 +1080,7 @@ float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, co
   const float width = button_width_;
   const float left = std::round(right - width);
   const float top = std::round(middle - height * 0.5f);
-  const TextLine text = Text(label, config::kControlFontSize, danger ? look.ink : body.title, true);
+  const Drawn& text = Text(label, config::kControlFontSize, danger ? look.ink : body.title, true);
 
   Button button;
   button.action = action;
@@ -1049,7 +1106,7 @@ float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, co
     button.confirm_effect = compositor_.CreateEffectGroup();
     asking->SetEffect(button.confirm_effect.Get());
     asking->AddVisual(compositor_.CreateSolidVisual(Argb(danger ? colors.confirm : body.danger.face), width, height).Get(), FALSE, nullptr);
-    const TextLine words = Text(confirm, config::kControlFontSize, body.danger.ink, true);
+    const Drawn& words = Text(confirm, config::kControlFontSize, body.danger.ink, true);
     AddLine(asking.Get(), words, std::round((width - words.advance) * 0.5f), height * 0.5f);
     face->AddVisual(asking.Get(), FALSE, nullptr);
     button.confirm.Bind(button.confirm_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
@@ -1129,9 +1186,10 @@ void SettingsPanel::AddHotkey(int page, int which, float right, float middle) {
     groove->AddVisual(veil.Get(), FALSE, nullptr);
     field.veil.Bind(field.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     field.veil.Snap(0.0f);
-    ComPtr<IDCompositionVisual> ring = AddImage(
-        field.root.Get(), RenderRoundedOutline(static_cast<int>(width), static_cast<int>(height), radius, Px(config::kSetupFocusStroke), colors.on),
-        0.0f, 0.0f);
+    const float stroke = Px(config::kSetupFocusStroke);
+    const Drawn& outline = Picture(Key(L"ring", {std::lround(width), std::lround(height), std::lround(radius), std::lround(stroke), colors.on}),
+                                   [&] { return RenderRoundedOutline(static_cast<int>(width), static_cast<int>(height), radius, stroke, colors.on); });
+    ComPtr<IDCompositionVisual> ring = AddDrawn(field.root.Get(), outline, 0.0f, 0.0f);
     field.ring_effect = compositor_.CreateEffectGroup();
     ring->SetEffect(field.ring_effect.Get());
     field.ring.Bind(field.ring_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
@@ -1199,7 +1257,8 @@ float SettingsPanel::AddTools(int page, float top) {
   tool_holder_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
   content->AddVisual(tool_holder_.Get(), FALSE, nullptr);
 
-  const Image grip_image = RenderSettingsIcon(SettingsIcon::kGrip, static_cast<int>(grip), body.text);
+  const Drawn& grip_image = Picture(Key(L"icon", {static_cast<long long>(SettingsIcon::kGrip), std::lround(grip), body.text}),
+                                    [&] { return RenderSettingsIcon(SettingsIcon::kGrip, static_cast<int>(grip), body.text); });
   tools_.clear();
   tools_.resize(config::kMarkupTools);
   for (int k = 0; k < count; ++k) {
@@ -1232,7 +1291,7 @@ float SettingsPanel::AddTools(int page, float top) {
     row.line.Bind(row.line_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
     row.line.Snap(k + 1 < count ? 1.0f : 0.0f);
 
-    AddImage(visual, grip_image, inner_left, std::round((tool_row_ - grip) * 0.5f));
+    AddDrawn(visual, grip_image, inner_left, std::round((tool_row_ - grip) * 0.5f));
     row.runs.clear();
     AddText(row.runs, visual, config::kToolNames[tool], config::kRowFontSize, body.title, false, text_left, pad + title_line * 0.5f, title_line, 0);
     for (size_t i = 0; i < texts[tool].size(); ++i) {
@@ -1283,7 +1342,7 @@ void SettingsPanel::ShowNote(Note& note, bool animate) {
   for (size_t i = 0; i < lines.size(); ++i) {
     if (lines[i].empty()) continue;
     const float center = note.center + step * static_cast<float>(i);
-    AddLine(visual, RenderText(lines[i].c_str(), pixels, color, style), note.left, center);
+    AddLine(visual, Text(lines[i], config::kRowTextSize, color, false), note.left, center);
     note.runs.push_back(MakeRun(lines[i], config::kRowTextSize, color, false, content, note.fader.visual[0].Get(), note.left, center, step));
     note.runs.back().joins = i > 0;
     if (note.path && lines[i] != text) note.runs.back().whole = text;
@@ -1313,31 +1372,35 @@ void SettingsPanel::ShowHotkey(HotkeyField& field, bool animate) {
   const float height = static_cast<float>(field.rect.bottom - field.rect.top);
   const bool waiting = recording_ >= 0 && &hotkeys_[recording_] == &field;
   std::wstring shown;
-  Image image;
+  const Drawn* drawn = nullptr;
   float x = 0.0f;
   float y = 0.0f;
   if (waiting) {
     const wchar_t* text = taken_ ? config::kHotkeyTaken : config::kHotkeyPrompt;
     shown = std::wstring(L"\n") + text;
-    TextLine line = Text(text, config::kControlFontSize, taken_ ? colors.danger : body.text, false);
+    const Drawn& line = Text(text, config::kControlFontSize, taken_ ? colors.danger : body.text, false);
     x = (width - line.advance) * 0.5f - line.origin;
     y = height * 0.5f - (line.baseline - line.cap_height * 0.5f);
-    image = std::move(line.image);
+    drawn = &line;
   } else {
     const config::Chord chord = field.which == kPrintScreenField ? config::kPrintScreenChord
                                 : field.which == kWinShiftSField ? config::kWinShiftSChord
                                                                  : settings_.hotkeys[static_cast<size_t>(field.which)];
     shown = ChordText(chord);
-    image = RenderKeycaps(ChordKeyNames(chord), static_cast<int>(Px(config::kHotkeyCap)), scale_, field.which < 0 ? body.text : body.title,
-                          Px(config::kHotkeyCapGap));
-    x = field.which < 0 ? width - image.width() : (width - image.width()) * 0.5f;
-    y = (height - image.height()) * 0.5f;
+    const int cap = static_cast<int>(Px(config::kHotkeyCap));
+    const uint32_t ink = field.which < 0 ? body.text : body.title;
+    const float gap = Px(config::kHotkeyCapGap);
+    const Drawn& keys = Picture(L"keys " + shown + Key(L"", {cap, std::lround(scale_ * 100.0f), ink, std::lround(gap)}),
+                               [&] { return RenderKeycaps(ChordKeyNames(chord), cap, scale_, ink, gap); });
+    x = field.which < 0 ? width - keys.width : (width - keys.width) * 0.5f;
+    y = (height - keys.height) * 0.5f;
+    drawn = &keys;
   }
   if (animate && shown == field.shown) return;
   field.shown = shown;
   const int next = animate ? 1 - field.face.active : field.face.active;
   IDCompositionVisual* visual = field.face.visual[next].Get();
-  visual->SetContent(image ? compositor_.CreateSurface(image, false).Get() : nullptr);
+  visual->SetContent(drawn->surface.Get());
   visual->SetOffsetX(std::round(x));
   visual->SetOffsetY(std::round(y));
   if (animate) {

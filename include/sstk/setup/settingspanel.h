@@ -13,7 +13,9 @@
 #include "sstk/setup/access.h"
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -49,8 +51,10 @@ class SettingsPanel {
   SettingsPanel& operator=(const SettingsPanel&) = delete;
 
   // Lays everything out afresh for a client area of `size` pixels, under `parent`, from the settings as they are now.
-  // The page shown, and how far each page is scrolled, stay. Hidden, it waits for Arrive.
-  void Build(IDCompositionVisual* parent, SIZE size, float scale, bool light, bool shown);
+  // The page shown, and how far each page is scrolled, stay. Hidden, it waits for Arrive. Live, as the window's edge is
+  // dragged, only the page shown is laid out, from text and pictures drawn before, and a Build that is not live then
+  // lays out the rest and lets go of what is no longer shown.
+  void Build(IDCompositionVisual* parent, SIZE size, float scale, bool light, bool shown, bool live);
   bool BuiltFor(SIZE size, float scale, bool light) const;
   // The sections and page rise in, one after another.
   void Arrive(const TimeBase& now);
@@ -86,6 +90,19 @@ class SettingsPanel {
  private:
   enum class Action { kOpenGallery, kChangeGallery, kDefaultGallery, kOpenModel, kChangeModel, kDefaultModel, kReset, kRestoreHotkeys };
   enum class Kind { kSection, kSwitch, kChoice, kButton, kHotkey, kTool };
+
+  // A line of text or a picture as uploaded, with a line's metrics as its TextLine had them and where its carets fall.
+  struct Drawn {
+    ComPtr<IDCompositionSurface> surface;
+    int width = 0;
+    int height = 0;
+    float baseline = 0.0f;
+    float cap_height = 0.0f;
+    float origin = 0.0f;
+    float advance = 0.0f;
+    std::vector<float> carets;
+    bool used = false;  // By the Build under way, or since the last.
+  };
 
   struct Fader {
     ComPtr<IDCompositionVisual> visual[2];
@@ -262,9 +279,12 @@ class SettingsPanel {
   static constexpr int kWinShiftSField = -2;
 
   float Px(float dip) const;
-  TextLine Text(const std::wstring& text, float dip, uint32_t color, bool label) const;
+  // Drawn once and kept until a Build no longer uses it.
+  const Drawn& Text(const std::wstring& text, float dip, uint32_t color, bool label) const;
+  const Drawn& Picture(const std::wstring& key, const std::function<Image()>& draw) const;
   ComPtr<IDCompositionVisual> AddImage(IDCompositionVisual* parent, const Image& image, float left, float top);
-  ComPtr<IDCompositionVisual> AddLine(IDCompositionVisual* parent, const TextLine& line, float left, float center);
+  ComPtr<IDCompositionVisual> AddDrawn(IDCompositionVisual* parent, const Drawn& drawn, float left, float top);
+  ComPtr<IDCompositionVisual> AddLine(IDCompositionVisual* parent, const Drawn& line, float left, float center);
   // A run for text set as AddLine sets it, its line `line` tall.
   Run MakeRun(const std::wstring& text, float dip, uint32_t color, bool label, IDCompositionVisual* parent, IDCompositionVisual* ink,
               float left, float center, float line) const;
@@ -278,7 +298,7 @@ class SettingsPanel {
   float ChoiceWidth(const std::vector<std::wstring>& labels) const;
 
   void BuildSections(IDCompositionVisual* parent);
-  void BuildPages(IDCompositionVisual* parent);
+  void BuildPages(IDCompositionVisual* parent, bool live);
   // A card for rows of these heights, parted by hairlines unless they part themselves. Returns its bottom.
   float AddGroup(IDCompositionVisual* parent, float top, const std::vector<float>& heights, bool parted, bool danger);
   // Lays out a card of rows from `top` in page `page`. Returns its bottom.
@@ -344,6 +364,8 @@ class SettingsPanel {
   float page_right_ = 0.0f;
   float button_width_ = 0.0f;
   std::vector<float> scrolls_;
+  mutable std::unordered_map<std::wstring, Drawn> drawn_;
+  std::unique_ptr<TextMeasurer> measure_;  // In a row's description's face, for Wrap.
 
   ComPtr<IDCompositionVisual> parent_;
   ComPtr<IDCompositionVisual> root_;
