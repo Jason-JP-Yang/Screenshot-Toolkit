@@ -478,12 +478,11 @@ class SetupWindow final : private SettingsPanel::Host {
   ComPtr<IDCompositionVisual> stage_root_;
   ComPtr<IDCompositionVisual> card_;
   ComPtr<IDCompositionVisual> card_inner_;
-  ComPtr<IDCompositionEffectGroup> card_shadow_effect_;
+  ComPtr<IDCompositionVisual> card_shadow_;  // Hung under the card only while the window is hidden.
   AnimFloat card_x_;
   AnimFloat card_y_;
   AnimFloat card_w_;
   AnimFloat card_h_;
-  AnimFloat card_shadow_;
   Image stage_shadow_;
   float stage_shadow_scale_ = 0.0f;
   int stage_pad_ = 0;
@@ -2176,22 +2175,17 @@ void SetupWindow::StartMove() {
   card_y_ = AnimFloat{};
   card_w_ = AnimFloat{};
   card_h_ = AnimFloat{};
-  card_shadow_ = AnimFloat{};
   card_x_.Bind(card_.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX));
   card_y_.Bind(card_.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY));
 
-  ComPtr<IDCompositionVisual> shadow = compositor_.CreateVisual();
-  card_shadow_effect_ = compositor_.CreateEffectGroup();
-  shadow->SetEffect(card_shadow_effect_.Get());
-  card_->AddVisual(shadow.Get(), FALSE, nullptr);
-  card_shadow_.Bind(card_shadow_effect_.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  card_shadow_ = compositor_.CreateVisual();
   auto slice = [&](int left, int top, int width, int height, float x, float y) {
     ComPtr<IDCompositionVisual> visual = compositor_.CreateVisual();
     visual->SetContent(compositor_.CreateSurface(CopyRect(stage_shadow_, left, top, width, height), false).Get());
     visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
     visual->SetOffsetX(x);
     visual->SetOffsetY(y);
-    shadow->AddVisual(visual.Get(), FALSE, nullptr);
+    card_shadow_->AddVisual(visual.Get(), FALSE, nullptr);
     return visual;
   };
   auto stretch = [&](IDCompositionVisual* visual) {
@@ -2250,17 +2244,17 @@ void SetupWindow::StartMove() {
   card_y_.Snap(static_cast<float>(from_.top - stage_bounds_.top));
   card_w_.Snap(from_width);
   card_h_.Snap(from_height);
-  card_shadow_.Snap(0.0f);
 
   // The stage takes the scene at rest, over the window and still without a shadow, and once a frame has shown it, the
-  // window steps aside as the stage's shadow comes in and everything sets off. Sent together at the start of a frame,
-  // the shadow Windows draws and the stage's are never both shown, nor neither.
+  // window steps aside as the stage's shadow is hung under the card and everything sets off. Sent together at the start
+  // of a frame, the shadow Windows draws and the stage's are never both shown, nor neither. The shadow comes and goes as
+  // a visual added and taken away: as an opacity turned from 0 back to 1, it never showed.
   layer_->RemoveVisual(scene_.Get());
   card_inner_->AddVisual(scene_.Get(), FALSE, nullptr);
   compositor_.Commit();
   device()->WaitForCommitCompletion();
   DwmFlush();
-  card_shadow_.Snap(1.0f);
+  card_->AddVisual(card_shadow_.Get(), FALSE, outline.Get());
 
   const TimeBase now = compositor_.Now();
   const SpringSpec& open = config::kSettingsOpen;
@@ -2350,7 +2344,7 @@ void SetupWindow::Land() {
   KillTimer(window_, kLandTimer);
   DwmFlush();
   Cloak(false);
-  card_shadow_.Snap(0.0f);
+  card_->RemoveVisual(card_shadow_.Get());
   compositor_.Commit();
   SetTimer(window_, kSwapTimer, kFrameWaitMs, nullptr);
 }
@@ -2404,8 +2398,7 @@ void SetupWindow::ClearStage() {
   card_y_ = AnimFloat{};
   card_w_ = AnimFloat{};
   card_h_ = AnimFloat{};
-  card_shadow_ = AnimFloat{};
-  card_shadow_effect_.Reset();
+  card_shadow_.Reset();
   card_inner_.Reset();
   card_.Reset();
   stage_root_.Reset();
