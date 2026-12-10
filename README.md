@@ -447,7 +447,7 @@ The default behavior is defined in five headers under `include/sstk/config/`. Ch
 | `hooks.h` | The keys and mouse buttons for capturing, switching regions, starting and finishing a scrolling screenshot, and cancelling a drag |
 | `layout.h` | Sizes, spacing, label text, and fonts, including those of the setup window |
 
-The visual style is deliberately quiet: warm graphite and off-white, so the screenshot is the only colorful thing on screen. Color appears only when a drag needs to tell you something, blue when a drop will land and red when it will delete. Colors are flat, shadows are neutral, and there are no gradients or glows. Please keep new interface work within that style.
+The visual style is deliberately quiet: warm graphite and off-white, so the screenshot is the most colorful thing on screen. The one brand color is cobalt, `#2342FF`, lightened to `#3D5AFF` on dark faces, and it appears in only a few places: the action that finishes a window (Quick Install, Check for Updates, and the editor's Done), and the badge that says a drop will land. Red says a drop will delete. The icon and every selection, including the region bar's, stay graphite and off-white. Colors are flat, shadows are neutral, and there are no gradients or glows. Please keep new interface work within that style.
 
 ## Checking changes
 

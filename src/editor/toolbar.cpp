@@ -1,5 +1,6 @@
 #include "sstk/editor/toolbar.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/config/animation.h"
 #include "sstk/config/layout.h"
 #include "sstk/editor/art.h"
@@ -87,12 +88,22 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   const LONG swatch_gap = Px(config::kSwatchGap, scale);
   const LONG section = Px(config::kToolbarSection, scale);
   const LONG fold = Px(config::kToolbarFold, scale);
-  // The AI eraser stands only where this program carries its model.
+  // The tools Settings shows, in its order. The AI eraser stands only where this program carries its model. The tool in
+  // hand and the last ink are moved onto shown ones, of which Settings always leaves an ink.
+  static_assert(kToolCount == config::kMarkupTools && kInkTools == config::kMarkupInkTools);
+  const Settings settings = CurrentSettings();
   std::vector<Tool> tools_here;
-  for (int i = 0; i < kToolCount; ++i) {
-    const Tool tool = static_cast<Tool>(i);
-    if (tool != Tool::kAiEraser || EraseAvailable()) tools_here.push_back(tool);
+  for (int index : settings.tool_order) {
+    const Tool tool = static_cast<Tool>(index);
+    if (settings.tools_shown[static_cast<size_t>(index)] && (tool != Tool::kAiEraser || EraseAvailable())) tools_here.push_back(tool);
   }
+  auto here = [&](Tool tool) { return std::find(tools_here.begin(), tools_here.end(), tool) != tools_here.end(); };
+  ToolBox& box = Tools();
+  if (!here(box.last_ink)) {
+    const auto ink = std::find_if(tools_here.begin(), tools_here.end(), [](Tool tool) { return IsInk(tool); });
+    box.last_ink = ink != tools_here.end() ? *ink : Tool::kPen;
+  }
+  if (!here(box.tool)) box.tool = box.last_ink;
   const LONG tool_count = static_cast<LONG>(tools_here.size());
   height_ = static_cast<float>(Px(config::kToolbarHeight, scale));
   width_ = static_cast<float>(pad + cell * tool_count + section + swatch * 3 + swatch_gap * 2 + section + fold + pad);

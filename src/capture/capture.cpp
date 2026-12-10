@@ -1,5 +1,6 @@
 #include "sstk/capture/capture.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/config/core.h"
 
 #include <shellscalingapi.h>
@@ -31,6 +32,7 @@ class WindowGrabber {
     std::shared_ptr<const Image> screen;
     RECT bounds{};
     HMONITOR monitor = nullptr;
+    bool pointer = false;
   };
 
   explicit WindowGrabber(HWND controller) : controller_(controller), thread_([this] { Main(); }) {}
@@ -81,7 +83,7 @@ class WindowGrabber {
         const double started = NowSeconds();
         auto result = std::make_unique<WindowShots>();
         result->capture = job.capture;
-        result->shots = GrabWindows(job.windows, *job.screen, job.bounds, MonitorScale(job.monitor), device);
+        result->shots = GrabWindows(job.windows, *job.screen, job.bounds, MonitorScale(job.monitor), job.pointer, device);
         used = true;
         job.screen.reset();
         Trace("capture: %zu of %zu windows read by themselves in %.1f ms", result->shots.size(), job.windows.size(), (NowSeconds() - started) * 1000.0);
@@ -111,6 +113,11 @@ void RunCaptureLoop(HWND controller, HANDLE trigger_event, HANDLE edit_event, HA
   for (;;) {
     const DWORD woken = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
     if (woken != WAIT_OBJECT_0 && woken != WAIT_OBJECT_0 + 1) return;
+    // A delay waits here, the screen left as it is, and gives way to quitting.
+    const Settings settings = CurrentSettings();
+    if (settings.capture_delay > 0.0 && WaitForSingleObject(quit_event, static_cast<DWORD>(settings.capture_delay * 1000.0)) == WAIT_OBJECT_0) {
+      return;
+    }
 
     auto result = std::make_unique<CaptureResult>();
     result->id = next_id++;
@@ -126,14 +133,14 @@ void RunCaptureLoop(HWND controller, HANDLE trigger_event, HANDLE edit_event, HA
     // Test tooling makes the overlay capturable, so there the flash has to wait for the read.
     if (!OverlayVisibleToCapture()) PostMessageW(controller, kMsgFlash, reinterpret_cast<WPARAM>(monitor), 0);
 
-    result->screen = AnalyzeScreen(monitor);
+    result->screen = AnalyzeScreen(monitor, settings.offer_no_taskbar);
     const double analyzed = NowSeconds();
-    result->frame = CaptureScreen(result->screen.bounds);
+    result->frame = CaptureScreen(result->screen.bounds, settings.capture_pointer);
     Trace("capture: analyze %.2f ms, blit %.2f ms, regions %zu", (analyzed - result->trigger_time) * 1000.0,
           (NowSeconds() - analyzed) * 1000.0, result->screen.regions.size());
 
     if (OverlayVisibleToCapture()) PostMessageW(controller, kMsgFlash, reinterpret_cast<WPARAM>(monitor), 0);
-    WindowGrabber::Job job{result->id, result->screen.windows, result->frame, result->screen.bounds, monitor};
+    WindowGrabber::Job job{result->id, result->screen.windows, result->frame, result->screen.bounds, monitor, settings.capture_pointer};
     if (!PostMessageW(controller, kMsgCaptured, 0, reinterpret_cast<LPARAM>(result.get()))) continue;
     result.release();
     if (job.screen && !job.windows.empty()) grabber.Request(std::move(job));

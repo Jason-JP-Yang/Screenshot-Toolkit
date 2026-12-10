@@ -12,6 +12,7 @@
 //   --erase [cpu]   The editor's AI erase, one picture over standard handles. See erase/worker.h.
 #include "sstk/base/platform.h"
 #include "sstk/base/product.h"
+#include "sstk/base/settings.h"
 #include "sstk/capture/capture.h"
 #include "sstk/capture/hook.h"
 #include "sstk/config/core.h"
@@ -205,6 +206,14 @@ void OfferUpdate(App& app) {
   if (AskServiceToApplyUpdate()) KillTimer(app.controller, kUpdateTimer);
 }
 
+// What the settings change at once. The rest is read each time it is used.
+void ApplySettings(App& app) {
+  const Settings settings = CurrentSettings();
+  SetCaptureActions(settings.print_screen, settings.win_shift_s);
+  SetHotkeys(settings.hotkeys);
+  if (app.overlay) app.overlay->OnSettingsChanged();
+}
+
 LRESULT CALLBACK ControllerProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   App* app = g_app;
   if (app == nullptr || app->overlay == nullptr) return DefWindowProcW(window, message, wparam, lparam);
@@ -346,27 +355,36 @@ int Serve(App& app) {
   HANDLE quit = CreateEventW(nullptr, TRUE, FALSE, kQuitEventName);
   // A copy taken over was asked to quit through this name. Whatever that left set is not meant for this one.
   if (quit != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) ResetEvent(quit);
-  if (trigger == nullptr || edit == nullptr || quit == nullptr) {
+  HANDLE settings = CreateEventW(nullptr, FALSE, FALSE, kSettingsEventName);
+  if (trigger == nullptr || edit == nullptr || quit == nullptr || settings == nullptr) {
     if (trigger != nullptr) CloseHandle(trigger);
     if (edit != nullptr) CloseHandle(edit);
     if (quit != nullptr) CloseHandle(quit);
+    if (settings != nullptr) CloseHandle(settings);
     return 1;
   }
   ScheduleTrim(app);
   UpdateWatch updates;
   const bool watching = updates.Open();
   WatchUpdate(app);
+  ReloadSettings();
+  ApplySettings(app);
 
   std::thread hook_thread([&app, quit] { RunKeyboardHook(app.controller, quit); });
   std::thread capture_thread([&app, trigger, edit, quit] { RunCaptureLoop(app.controller, trigger, edit, quit); });
   Trace("application ready");
 
-  const HANDLE waits[2] = {quit, updates.event()};
+  const HANDLE waits[3] = {quit, settings, updates.event()};
   bool running = true;
   while (running) {
-    const DWORD wait = MsgWaitForMultipleObjectsEx(watching ? 2 : 1, waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    const DWORD wait = MsgWaitForMultipleObjectsEx(watching ? 3 : 2, waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     if (wait == WAIT_OBJECT_0) break;
-    if (watching && wait == WAIT_OBJECT_0 + 1) {
+    if (wait == WAIT_OBJECT_0 + 1) {
+      ReloadSettings();
+      ApplySettings(app);
+      Trace("settings read again");
+    }
+    if (watching && wait == WAIT_OBJECT_0 + 2) {
       updates.Arm();
       WatchUpdate(app);
     }
@@ -385,6 +403,7 @@ int Serve(App& app) {
   SetEvent(quit);
   hook_thread.join();
   capture_thread.join();
+  CloseHandle(settings);
   CloseHandle(quit);
   CloseHandle(edit);
   CloseHandle(trigger);

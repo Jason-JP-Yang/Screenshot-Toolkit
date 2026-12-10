@@ -1,17 +1,22 @@
 // Default build settings: every color and shadow. Colors are 0xRRGGBB, and opacities run from 0 to 1.
 //
-// Visual language, "Graphite Glass": a monochrome palette of warm graphite and porcelain, so the
-// screenshot itself is the only color on screen. Hue appears only where a drag asks a question: blue
-// says a drop will land, red says it will delete. Flat colors only.
+// Visual language, "Graphite Glass": warm graphite and porcelain, so the screenshot itself is the most colorful thing
+// on screen. One brand hue, cobalt, marks the program in a few places only: the one action that finishes a window, and
+// the badge that says a drop will land. Red says a drop will delete. The icon, and selections, stay graphite and
+// porcelain. Flat colors only.
 #pragma once
 
 #include <cstdint>
 
 namespace sstk::config {
 
-// Capture flash.
+// The brand's cobalt, and a lighter one that keeps its weight on dark faces.
+inline constexpr uint32_t kCobalt = 0x2342FF;
+inline constexpr uint32_t kCobaltOnDark = 0x3D5AFF;
+
+// Capture flash, at its peak for each strength in core.h: off, soft, normal, and bright.
 inline constexpr uint32_t kFlashColor = 0xFFFFFF;
-inline constexpr float kFlashPeak = 0.26f;
+inline constexpr float kFlashPeaks[] = {0.0f, 0.14f, 0.26f, 0.42f};
 
 // Thumbnails.
 inline constexpr uint32_t kCardBorderColor = 0xFFFFFF;
@@ -61,7 +66,7 @@ inline constexpr CapsuleStyle kCapsuleOnScreen{kGlassTint, kCapsuleHairlineColor
                                                kPorcelain, kGlyphOnPorcelain, kHoverVeilColor, kHoverVeilAlpha, true};
 
 // Dragging.
-inline constexpr uint32_t kDropBlue = 0x0A84FF;
+inline constexpr uint32_t kDropBlue = kCobalt;
 
 // Rubbish bin.
 inline constexpr uint32_t kBinRed = 0x8E1519;
@@ -96,19 +101,70 @@ struct SetupPalette {
 
 inline constexpr SetupPalette kSetupDark{
     0x16171A, 0xF3F2EF, 0x8E8F94,
-    {0xF3F2EF, 0x16171A, 0x000000, 0.08f},
+    {kCobaltOnDark, 0xFFFFFF, 0xFFFFFF, 0.10f},
     {0x2A2B30, 0xF3F2EF, 0xFFFFFF, 0.06f},
     {0x8E1519, 0xFFFFFF, 0xFFFFFF, 0.07f},
-    0x2A2B30, 0xF3F2EF, 0x8E8F94,
+    0x2A2B30, kCobaltOnDark, 0x8E8F94,
 };
 
 inline constexpr SetupPalette kSetupLight{
     0xF3F2EF, 0x16171A, 0x6B6C70,
-    {0x16171A, 0xF3F2EF, 0xFFFFFF, 0.12f},
+    {kCobalt, 0xFFFFFF, 0xFFFFFF, 0.12f},
     {0xE3E2DE, 0x16171A, 0x000000, 0.05f},
     {0x8E1519, 0xFFFFFF, 0xFFFFFF, 0.07f},
-    0xE0DFDB, 0x16171A, 0x6B6C70,
+    0xE0DFDB, kCobalt, 0x6B6C70,
 };
+
+// Settings, in each theme. Its rows sit on cards of the surface color, parted by hairlines. A control that is on, and
+// the chosen choice, take the page's ink as the selector's chosen option does; cobalt stays on Check for Updates.
+struct SettingsPalette {
+  uint32_t surface;
+  uint32_t hairline;
+  float hairline_alpha;
+  uint32_t chosen;    // Behind the chosen section.
+  uint32_t hover;     // A veil over a section under the pointer.
+  float hover_alpha;
+  uint32_t off;       // A switch's track when off,
+  uint32_t off_knob;  // and its knob.
+  uint32_t on;
+  uint32_t on_knob;
+  uint32_t groove;    // The track of a choice, and the face of a button.
+  uint32_t pill;      // The chosen option of a choice.
+  uint32_t pill_ink;
+  uint32_t border;    // Around the window on Windows 11, and around it while it moves into Settings.
+  uint32_t danger;    // The danger zone's subheading and the edge of its card, which the Reset button's deep red face
+  float danger_alpha;   // matches, going brighter once it asks for a second press.
+  uint32_t confirm;
+  float thumb_alpha;  // The scroll bar's thumb, in the hairline's color.
+  float lift_alpha;   // A markup tool's row while it is carried, in the hover color.
+  float mark_alpha;   // Under selected text, in the text's ink.
+};
+
+inline constexpr SettingsPalette kSettingsDark{
+    0x1E1F23, 0xFFFFFF, 0.07f,
+    0x2A2B30, 0xFFFFFF, 0.04f,
+    0x3A3B41, 0xA9AAAF, 0xF3F2EF, 0x16171A,
+    0x2A2B30, 0xF3F2EF, 0x16171A,
+    0x35363C,
+    0xD8474C, 0.55f, 0xB3242A,
+    0.22f, 0.10f, 0.22f,
+};
+
+inline constexpr SettingsPalette kSettingsLight{
+    0xFFFFFF, 0x000000, 0.07f,
+    0xE3E2DE, 0x000000, 0.035f,
+    0xD3D2CD, 0xFFFFFF, 0x16171A, 0xF3F2EF,
+    0xE8E7E3, 0x16171A, 0xF3F2EF,
+    0xD3D2CD,
+    0x8E1519, 0.45f, 0xB3242A,
+    0.25f, 0.08f, 0.14f,
+};
+
+// The close button under the pointer, as Windows draws its own.
+inline constexpr uint32_t kCloseHover = 0xC42B1C;
+inline constexpr uint32_t kCloseHoverInk = 0xFFFFFF;
+inline constexpr float kClosePressAlpha = 0.86f;
+inline constexpr float kCloseDisabledAlpha = 0.35f;  // Of the cross while the window may not close.
 
 // The editing panel, in each Windows app theme.
 struct EditorPalette {
@@ -140,7 +196,7 @@ struct EditorPalette {
 inline constexpr EditorPalette kEditorDark{
     0x0E0F11, 0.66f,
     0x232428, 0xF3F2EF, 0.30f, 0xFFFFFF, 0.08f,
-    0xF3F2EF, 0x16171A,
+    kCobaltOnDark, 0xFFFFFF,
     0xF3F2EF, 0x000000, 0.40f,
     0x1D1E22, 0xFFFFFF, 0.10f,
     0x34353B, 0x1B1C1F, 0x4A4B52,
@@ -152,7 +208,7 @@ inline constexpr EditorPalette kEditorDark{
 inline constexpr EditorPalette kEditorLight{
     0xF3F2EF, 0.50f,
     0xE4E3DF, 0x16171A, 0.30f, 0x000000, 0.06f,
-    0x16171A, 0xF3F2EF,
+    kCobalt, 0xFFFFFF,
     0x16171A, 0xFFFFFF, 0.60f,
     0xFFFFFF, 0x000000, 0.06f,
     0xFFFFFF, 0xCFCEC9, 0xBDBCB7,
@@ -187,6 +243,7 @@ struct ShadowSpec {
   float sigma;
   float alpha;
   float offset;
+  float spread = 0.0f;
 };
 
 // A resting thumbnail: a wide ambient layer and a tight contact layer. They never fall on the taskbar.
@@ -201,6 +258,13 @@ inline constexpr ShadowSpec kCapsuleShadow{9.0f, 0.34f, 4.0f};
 // A thumbnail in the air.
 inline constexpr ShadowSpec kDragShadowWide{15.0f, 0.34f, 11.0f};
 inline constexpr ShadowSpec kDragShadowTight{3.5f, 0.16f, 2.5f};
+
+// The setup window's shadow while it moves into Settings and back, standing in for the one Windows 11 gives it when it
+// is the active window, so that the hand-over at either end can't be seen. Measured on screen against white at 175%
+// and rebuilt from three layers to within two levels in 255 along the edges and corners. Windows draws it darker for a
+// window in the dark theme: the same shape, more opaque.
+inline constexpr ShadowSpec kStageShadowLight[] = {{9.85f, 0.079f, -21.5f, -15.6f}, {20.2f, 0.205f, 38.7f, -4.0f}, {17.0f, 0.227f, 8.7f, -4.6f}};
+inline constexpr ShadowSpec kStageShadowDark[] = {{9.85f, 0.195f, -21.5f, -15.6f}, {20.2f, 0.402f, 38.7f, -4.0f}, {17.0f, 0.590f, 8.7f, -4.6f}};
 
 // The toolbar's grip, in the controls' ink at these alphas: resting, under the pointer, and held.
 inline constexpr float kToolbarGripAlpha = 0.26f;

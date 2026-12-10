@@ -1,8 +1,9 @@
-// The one window Screenshot Toolkit has: the icon, the name, two lines of status, and wide buttons. It follows the
-// Windows app theme, and its buttons fold into a progress bar while setup works.
+// The one window Screenshot Toolkit has: the icon, the name, two lines of status, and wide buttons, in a frame it draws
+// itself. It follows the theme chosen in Settings, and its buttons fold into a progress bar while setup works.
 //   kInstall    Quick Install. Shown when a copy other than the installed one is opened.
 //   kUninstall  Uninstall. Opened from Settings > Apps.
-//   kAbout      Quick Restart and Complete Quit. Shown when the installed copy is opened, as from Start.
+//   kAbout      Check for Updates and Settings. Shown when the installed copy is opened, as from Start. Settings grows
+//               the window into the Settings page, where Quit and Quick Restart are found under General.
 #pragma once
 
 namespace sstk {

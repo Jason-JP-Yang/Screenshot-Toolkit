@@ -1,5 +1,6 @@
 #include "sstk/overlay/capsule.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/config/animation.h"
 #include "sstk/config/colors.h"
 #include "sstk/config/core.h"
@@ -75,12 +76,13 @@ TextLine Compose(const std::vector<Part>& parts, float baseline, float cap_heigh
   return line;
 }
 
-// The scroll chord's two keycaps, "Win" and "Enter".
+// The scroll chord's keycaps, as Settings has it, by default "Win" and "Enter".
 std::vector<Image> ChordKeys(uint32_t color, float scale) {
   const int key_height = static_cast<int>(std::lround(config::kKeycapHeight * scale));
   std::vector<Image> keys;
-  keys.push_back(RenderKeycap(Keycap::kWindows, key_height, scale, color));
-  keys.push_back(RenderKeycap(Keycap::kEnter, key_height, scale, color));
+  for (const std::wstring& name : ChordKeyNames(CurrentSettings().hotkey(config::Hotkey::kScroll))) {
+    keys.push_back(RenderKeycap(name, key_height, scale, color));
+  }
   return keys;
 }
 
@@ -88,8 +90,9 @@ std::vector<Image> ChordKeys(uint32_t color, float scale) {
 TextLine ChordLine(const wchar_t* after, uint32_t color, float scale) {
   const std::vector<Image> keys = ChordKeys(color, scale);
   const TextLine tail = RenderText(after, static_cast<int>(std::lround(config::kCapsuleFontSize * scale)), color);
-  const std::vector<Part> parts{Part{&keys[0], true, 0.0f}, Part{&keys[1], true, config::kKeycapGap * scale},
-                                Part{&tail.image, false, config::kKeycapTextGap * scale}};
+  std::vector<Part> parts;
+  for (const Image& key : keys) parts.push_back(Part{&key, true, parts.empty() ? 0.0f : config::kKeycapGap * scale});
+  parts.push_back(Part{&tail.image, false, config::kKeycapTextGap * scale});
   return Compose(parts, tail.baseline, tail.cap_height);
 }
 
@@ -97,8 +100,8 @@ TextLine ChordLine(const wchar_t* after, uint32_t color, float scale) {
 TextLine ShortcutLine(const wchar_t* name, uint32_t color, uint32_t paper, float scale) {
   const TextLine head = RenderText(name, static_cast<int>(std::lround(config::kCapsuleFontSize * scale)), color);
   const std::vector<Image> keys = ChordKeys(Toward(color, paper, 1.0f - config::kShortcutInk), scale);
-  const std::vector<Part> parts{Part{&head.image, false, 0.0f}, Part{&keys[0], true, config::kShortcutGap * scale},
-                                Part{&keys[1], true, config::kKeycapGap * scale}};
+  std::vector<Part> parts{Part{&head.image, false, 0.0f}};
+  for (const Image& key : keys) parts.push_back(Part{&key, true, parts.size() == 1 ? config::kShortcutGap * scale : config::kKeycapGap * scale});
   return Compose(parts, head.baseline, head.cap_height);
 }
 

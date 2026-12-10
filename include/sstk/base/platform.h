@@ -14,6 +14,7 @@ inline constexpr wchar_t kTriggerEventName[] = L"Local\\ScreenshotToolkit.Trigge
 inline constexpr wchar_t kEditTriggerEventName[] = L"Local\\ScreenshotToolkit.EditTrigger";
 inline constexpr wchar_t kQuitEventName[] = L"Local\\ScreenshotToolkit.Quit";
 inline constexpr wchar_t kAppMutexName[] = L"Local\\ScreenshotToolkit.App";
+inline constexpr wchar_t kSettingsEventName[] = L"Local\\ScreenshotToolkit.Settings";  // Settings changed: read them again.
 
 // Messages handled by the hidden controller window on the UI thread.
 enum Message : UINT {
@@ -52,8 +53,8 @@ inline constexpr LPARAM kEditorWheelHorizontal = 32;
 double NowSeconds();
 int64_t QpcFrequency();
 
-// True when screenshots show the overlay: chosen in the settings, or forced by SSTK_DEBUG_VISIBLE so that
-// test tooling can sample the overlay from the screen.
+// True when screenshots show the overlay: chosen in the settings as they now are, or forced by SSTK_DEBUG_VISIBLE so
+// that test tooling can sample the overlay from the screen.
 bool OverlayVisibleToCapture();
 
 // Appends a line to %TEMP%\ScreenshotToolkit.log when tracing. No-op otherwise.

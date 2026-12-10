@@ -6,7 +6,7 @@
   { "name": "outcomes", "kind": "still", "page": "sheet.html", "width": 672, "height": 88, "dpr": 2, "transparent": true, "out": "../scroll-outcomes.png" },
   { "name": "result", "kind": "still", "page": "result.html", "width": 354, "height": 1112, "dpr": 2, "transparent": true, "out": "../scroll-result.png" },
   { "name": "capture", "page": "stage.html", "query": "scene=capture", "width": 1280, "height": 800, "dpr": 2, "fps": 30, "duration": 9.0, "loopFade": 0.5,
-    "outFps": 25, "outWidth": 1280, "out": "../demo-capture.gif" },
+    "outFps": 25, "outWidth": 1280, "keep": "#2342ff", "out": "../demo-capture.gif" },
   { "name": "scrolling", "page": "stage.html", "query": "scene=scrolling", "width": 1280, "height": 800, "dpr": 2, "fps": 30, "duration": 10.4, "loopFade": 0.5,
     "clip": { "x": 0, "y": 0, "width": 700, "height": 800 }, "outFps": 20, "outWidth": 640, "out": "../demo-scrolling.gif" },
   { "name": "bin", "page": "stage.html", "query": "scene=bin", "width": 1280, "height": 800, "dpr": 2, "fps": 30, "duration": 8.6, "loopFade": 0.4,

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace sstk {
@@ -138,7 +139,23 @@ Image Image::Allocate(int width, int height) {
   return image;
 }
 
-std::shared_ptr<const Image> CaptureScreen(const RECT& bounds) {
+namespace {
+
+// The pointer as it shows on screen, over a copy of the screen whose top-left corner is at `origin`.
+void DrawPointer(HDC dc, POINT origin) {
+  CURSORINFO cursor{sizeof(cursor)};
+  if (!GetCursorInfo(&cursor) || (cursor.flags & CURSOR_SHOWING) == 0 || cursor.hCursor == nullptr) return;
+  ICONINFO icon{};
+  if (!GetIconInfo(cursor.hCursor, &icon)) return;
+  DrawIconEx(dc, cursor.ptScreenPos.x - static_cast<int>(icon.xHotspot) - origin.x, cursor.ptScreenPos.y - static_cast<int>(icon.yHotspot) - origin.y,
+             cursor.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
+  if (icon.hbmMask != nullptr) DeleteObject(icon.hbmMask);
+  if (icon.hbmColor != nullptr) DeleteObject(icon.hbmColor);
+}
+
+}  // namespace
+
+std::shared_ptr<const Image> CaptureScreen(const RECT& bounds, bool pointer) {
   const int width = bounds.right - bounds.left;
   const int height = bounds.bottom - bounds.top;
 
@@ -158,6 +175,7 @@ std::shared_ptr<const Image> CaptureScreen(const RECT& bounds) {
   if (dib != nullptr) {
     HGDIOBJ previous = SelectObject(memory_dc, dib);
     BOOL copied = BitBlt(memory_dc, 0, 0, width, height, screen, bounds.left, bounds.top, SRCCOPY | CAPTUREBLT);
+    if (copied && pointer) DrawPointer(memory_dc, POINT{bounds.left, bounds.top});
     SelectObject(memory_dc, previous);
     if (copied) {
       image = std::make_shared<Image>();
@@ -416,7 +434,8 @@ Image RenderShadow(int box_width, int box_height, float radius, float pad, const
       float transparency = 1.0f;
       for (int i = 0; i < layer_count; ++i) {
         const float cy = height * 0.5f + layers[i].offset_y;
-        const float distance = RoundedBoxDistance(x + 0.5f, y + 0.5f, cx, cy, half_w, half_h, radius);
+        const float grow = layers[i].spread;
+        const float distance = RoundedBoxDistance(x + 0.5f, y + 0.5f, cx, cy, half_w + grow, half_h + grow, std::max(radius + grow, 0.0f));
         const float density = 0.5f * static_cast<float>(std::erfc(distance / (layers[i].sigma * 1.41421356f)));
         transparency *= 1.0f - layers[i].alpha * density;
       }
@@ -504,29 +523,83 @@ Image RenderGlyph(const GlyphSpec& glyph, int width, int height, float scale, ui
   });
 }
 
-Image RenderKeycap(Keycap key, int height, float scale, uint32_t color) {
-  const int width = static_cast<int>(std::round(height * 17.0f / 15.0f));
-  const float cx = width * 0.5f;
-  const float cy = height * 0.5f;
-  const float stroke = std::max(scale, 1.0f);
-  return RenderShape(width, height, color, [&](float px, float py) {
-    const float cap = Outline(px, py, cx, cy, width * 0.5f, height * 0.5f, 3.4f * scale, stroke);
-    const float ux = (px - cx) / scale;
-    const float uy = (py - cy) / scale;
-    float symbol;
-    if (key == Keycap::kWindows) {
-      float pane = 1e9f;
-      for (const float sx : {-1.88f, 1.88f}) {
-        for (const float sy : {-1.88f, 1.88f}) pane = std::min(pane, RoundedBoxDistance(ux, uy, sx, sy, 1.45f, 1.45f, 0.35f));
-      }
-      symbol = Coverage(pane * scale);
-    } else {
-      const float arrow = std::min({SegmentDistance(ux, uy, 2.8f, -2.6f, 2.8f, 1.1f), SegmentDistance(ux, uy, 2.8f, 1.1f, -2.9f, 1.1f),
-                                    SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, -0.9f), SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, 3.1f)});
-      symbol = Coverage((arrow - 0.52f) * scale);
+namespace {
+
+// Lays one premultiplied image over another.
+void Overlay(Image& canvas, const Image& part, int at_x, int at_y) {
+  for (int y = 0; y < part.height(); ++y) {
+    const int to_y = at_y + y;
+    if (to_y < 0 || to_y >= canvas.height()) continue;
+    for (int x = 0; x < part.width(); ++x) {
+      const int to_x = at_x + x;
+      if (to_x < 0 || to_x >= canvas.width()) continue;
+      const uint8_t* from = part.data() + static_cast<ptrdiff_t>(y) * part.stride() + static_cast<ptrdiff_t>(x) * 4;
+      uint8_t* to = canvas.data() + static_cast<ptrdiff_t>(to_y) * canvas.stride() + static_cast<ptrdiff_t>(to_x) * 4;
+      const int keep = 255 - from[3];
+      for (int c = 0; c < 4; ++c) to[c] = static_cast<uint8_t>(from[c] + (to[c] * keep + 127) / 255);
     }
-    return std::max(cap, symbol);
+  }
+}
+
+}  // namespace
+
+Image RenderKeycap(const std::wstring& name, int height, float scale, uint32_t color) {
+  const bool windows = name == L"Win";
+  const float stroke = std::max(scale, 1.0f);
+  const float corner = 3.4f * scale;
+  const float least = std::round(height * 17.0f / 15.0f);
+  if (windows || name == L"Enter") {
+    const int width = static_cast<int>(least);
+    const float cx = width * 0.5f;
+    const float cy = height * 0.5f;
+    return RenderShape(width, height, color, [&](float px, float py) {
+      const float cap = Outline(px, py, cx, cy, width * 0.5f, height * 0.5f, corner, stroke);
+      const float ux = (px - cx) / scale;
+      const float uy = (py - cy) / scale;
+      float symbol;
+      if (windows) {
+        float pane = 1e9f;
+        for (const float sx : {-1.88f, 1.88f}) {
+          for (const float sy : {-1.88f, 1.88f}) pane = std::min(pane, RoundedBoxDistance(ux, uy, sx, sy, 1.45f, 1.45f, 0.35f));
+        }
+        symbol = Coverage(pane * scale);
+      } else {
+        const float arrow = std::min({SegmentDistance(ux, uy, 2.8f, -2.6f, 2.8f, 1.1f), SegmentDistance(ux, uy, 2.8f, 1.1f, -2.9f, 1.1f),
+                                      SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, -0.9f), SegmentDistance(ux, uy, -2.9f, 1.1f, -0.9f, 3.1f)});
+        symbol = Coverage((arrow - 0.52f) * scale);
+      }
+      return std::max(cap, symbol);
+    });
+  }
+  // Letters, in the selector's label face, at about the height of the symbols' marks.
+  const TextLine text = RenderText(name.c_str(), std::max(static_cast<int>(std::lround(height * 0.6f)), 1), color);
+  const float pad = std::round(height * 0.3f);
+  const int width = static_cast<int>(std::max(least, std::ceil(text.advance + pad * 2.0f)));
+  Image cap = RenderShape(width, height, color, [&](float px, float py) {
+    return Outline(px, py, width * 0.5f, height * 0.5f, width * 0.5f, height * 0.5f, corner, stroke);
   });
+  if (cap && text.image) {
+    Overlay(cap, text.image, static_cast<int>(std::lround((width - text.advance) * 0.5f - text.origin)),
+            static_cast<int>(std::lround(height * 0.5f - (text.baseline - text.cap_height * 0.5f))));
+  }
+  return cap;
+}
+
+Image RenderKeycaps(const std::vector<std::wstring>& names, int height, float scale, uint32_t color, float gap) {
+  std::vector<Image> caps;
+  int width = 0;
+  for (const std::wstring& name : names) {
+    caps.push_back(RenderKeycap(name, height, scale, color));
+    width += caps.back().width() + (caps.size() > 1 ? static_cast<int>(std::lround(gap)) : 0);
+  }
+  Image row = Image::Allocate(std::max(width, 1), height);
+  if (!row) return row;
+  int x = 0;
+  for (const Image& cap : caps) {
+    Overlay(row, cap, x, 0);
+    x += cap.width() + static_cast<int>(std::lround(gap));
+  }
+  return row;
 }
 
 Image RenderStatusIcon(StatusIcon icon, int size, float scale, uint32_t color) {
@@ -639,27 +712,93 @@ TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color) {
                     TextStyle{config::kLabelFaces, ARRAYSIZE(config::kLabelFaces), FW_NORMAL, false, config::kLabelWeight});
 }
 
+namespace {
+
+// Drawn large and reduced, which gives even, unhinted edges at any display scale.
+constexpr int kOversample = 6;
+
+// Selects the first of the style's faces that is installed, at the oversampled size. Null when none is.
+HFONT SelectFace(HDC dc, int font_pixels, const TextStyle& style, HGDIOBJ* previous_font) {
+  for (int i = 0; i < style.face_count; ++i) {
+    const wchar_t* face = style.faces[i];
+    HFONT font = CreateFontW(-font_pixels * kOversample, 0, 0, 0, style.weight, style.italic, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+    *previous_font = SelectObject(dc, font);
+    wchar_t chosen[LF_FACESIZE];
+    GetTextFaceW(dc, LF_FACESIZE, chosen);
+    if (lstrcmpiW(chosen, face) == 0) return font;
+    SelectObject(dc, *previous_font);
+    DeleteObject(font);
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style) {
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (dc == nullptr) return 0.0f;
+  HGDIOBJ previous_font = nullptr;
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
+  float advance = 0.0f;
+  if (font != nullptr) {
+    SIZE extent{};
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &extent);
+    advance = static_cast<float>(extent.cx) / kOversample;
+    SelectObject(dc, previous_font);
+    DeleteObject(font);
+  }
+  DeleteDC(dc);
+  return advance;
+}
+
+std::vector<float> MeasureCarets(const wchar_t* text, int font_pixels, const TextStyle& style) {
+  const int length = lstrlenW(text);
+  std::vector<float> carets(static_cast<size_t>(length) + 1, 0.0f);
+  if (length == 0) return carets;
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (dc == nullptr) return carets;
+  HGDIOBJ previous_font = nullptr;
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
+  if (font != nullptr) {
+    std::vector<int> extents(static_cast<size_t>(length), 0);
+    SIZE extent{};
+    if (GetTextExtentExPointW(dc, text, length, 0, nullptr, extents.data(), &extent)) {
+      for (int i = 0; i < length; ++i) carets[static_cast<size_t>(i) + 1] = static_cast<float>(extents[static_cast<size_t>(i)]) / kOversample;
+    }
+    SelectObject(dc, previous_font);
+    DeleteObject(font);
+  }
+  DeleteDC(dc);
+  return carets;
+}
+
+TextMeasurer::TextMeasurer(int font_pixels, const TextStyle& style) : dc_(CreateCompatibleDC(nullptr)) {
+  if (dc_ != nullptr) font_ = SelectFace(dc_, font_pixels, style, &previous_);
+}
+
+TextMeasurer::~TextMeasurer() {
+  if (font_ != nullptr) {
+    SelectObject(dc_, previous_);
+    DeleteObject(font_);
+  }
+  if (dc_ != nullptr) DeleteDC(dc_);
+}
+
+float TextMeasurer::operator()(const std::wstring& text) const {
+  if (font_ == nullptr) return 0.0f;
+  SIZE extent{};
+  GetTextExtentPoint32W(dc_, text.c_str(), static_cast<int>(text.size()), &extent);
+  return static_cast<float>(extent.cx) / kOversample;
+}
+
 TextLine RenderText(const wchar_t* text, int font_pixels, uint32_t color, const TextStyle& style) {
-  // Drawn large and reduced, which gives even, unhinted edges at any display scale.
-  constexpr int kOversample = 6;
   TextLine line;
   Image& label = line.image;
   HDC dc = CreateCompatibleDC(nullptr);
   if (dc == nullptr) return line;
-  HFONT font = nullptr;
   HGDIOBJ previous_font = nullptr;
-  for (int i = 0; i < style.face_count; ++i) {
-    const wchar_t* face = style.faces[i];
-    font = CreateFontW(-font_pixels * kOversample, 0, 0, 0, style.weight, style.italic, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
-    previous_font = SelectObject(dc, font);
-    wchar_t chosen[LF_FACESIZE];
-    GetTextFaceW(dc, LF_FACESIZE, chosen);
-    if (lstrcmpiW(chosen, face) == 0) break;
-    SelectObject(dc, previous_font);
-    DeleteObject(font);
-    font = nullptr;
-  }
+  HFONT font = SelectFace(dc, font_pixels, style, &previous_font);
   if (font == nullptr) {
     DeleteDC(dc);
     return line;
@@ -740,6 +879,8 @@ float BracketDistance(float x, float y, float line, float bend, float tip) {
 
 }  // namespace
 
+float LogoInset(int size) { return std::max(std::round(16.0f * (static_cast<float>(size) / 256.0f)), 1.0f); }
+
 Image RenderLogo(int size) {
   Image logo = Image::Allocate(size, size);
   if (!logo) return logo;
@@ -748,7 +889,7 @@ Image RenderLogo(int size) {
   const float s = static_cast<float>(size);
   const float k = s / 256.0f;
   const bool fitted = size < 128;
-  const float inset = std::max(std::round(16.0f * k), 1.0f);
+  const float inset = LogoInset(size);
   const float tile_half = s * 0.5f - inset;
   const float tile_radius = 54.0f * k;
   const float stroke = fitted ? std::max(std::round(13.0f * k), 1.0f) : 13.0f * k;
@@ -798,6 +939,89 @@ Image RenderLogo(int size) {
 Image RenderRoundedOutline(int width, int height, float radius, float stroke, uint32_t color) {
   return RenderShape(width, height, color, [&](float px, float py) {
     return Outline(px, py, width * 0.5f, height * 0.5f, width * 0.5f, height * 0.5f, radius, stroke);
+  });
+}
+
+Image RenderCloseGlyph(int size, float stroke, uint32_t color) {
+  const float end = static_cast<float>(size) - stroke * 0.5f;
+  const float start = stroke * 0.5f;
+  return RenderShape(size, size, color, [&](float px, float py) {
+    const float d = std::min(SegmentDistance(px, py, start, start, end, end), SegmentDistance(px, py, end, start, start, end));
+    return Coverage(d - stroke * 0.5f);
+  });
+}
+
+Image RenderBackGlyph(int size, float stroke, uint32_t color) {
+  const float start = stroke * 0.5f;
+  const float end = static_cast<float>(size) - stroke * 0.5f;
+  const float middle = static_cast<float>(size) * 0.5f;
+  const float head = middle - start;  // The head's strokes leave the tip at forty-five degrees.
+  return RenderShape(size, size, color, [&](float px, float py) {
+    const float d = std::min({SegmentDistance(px, py, start, middle, end, middle), SegmentDistance(px, py, start, middle, start + head, start),
+                              SegmentDistance(px, py, start, middle, start + head, end)});
+    return Coverage(d - stroke * 0.5f);
+  });
+}
+
+Image RenderFade(int width, int height, uint32_t color) {
+  Image fade = Image::Allocate(std::max(width, 1), std::max(height, 1));
+  if (!fade) return fade;
+  const float r = static_cast<float>((color >> 16) & 0xFF);
+  const float g = static_cast<float>((color >> 8) & 0xFF);
+  const float b = static_cast<float>(color & 0xFF);
+  uint8_t* out = fade.data();
+  for (int y = 0; y < fade.height(); ++y) {
+    const float t = (static_cast<float>(y) + 0.5f) / static_cast<float>(fade.height());
+    const float alpha = 1.0f - t * t * (3.0f - 2.0f * t);
+    const uint8_t pixel[4] = {ToByte(b * alpha), ToByte(g * alpha), ToByte(r * alpha), ToByte(alpha * 255.0f)};
+    for (int x = 0; x < fade.width(); ++x, out += 4) std::memcpy(out, pixel, 4);
+  }
+  return fade;
+}
+
+Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
+  const float scale = size / 24.0f;
+  const float half = 0.85f;  // Half a stroke, in grid units.
+  return RenderIcon(size, scale, color, [&](float x, float y) {
+    auto line = [&](float d) { return Coverage((d - half) * scale); };
+    switch (icon) {
+      case SettingsIcon::kGeneral: {
+        const float rails = std::min({SegmentDistance(x, y, 3.5f, 8.0f, 12.0f, 8.0f), SegmentDistance(x, y, 18.0f, 8.0f, 20.5f, 8.0f),
+                                      SegmentDistance(x, y, 3.5f, 16.0f, 6.0f, 16.0f), SegmentDistance(x, y, 12.0f, 16.0f, 20.5f, 16.0f)});
+        const float knobs = std::min(std::fabs(std::hypot(x - 15.0f, y - 8.0f) - 2.75f), std::fabs(std::hypot(x - 9.0f, y - 16.0f) - 2.75f));
+        return line(std::min(rails, knobs));
+      }
+      case SettingsIcon::kCapture: {
+        const float brackets = std::min({BracketDistance(x, y, 3.5f, 2.5f, 8.5f), BracketDistance(24.0f - x, y, 3.5f, 2.5f, 8.5f),
+                                         BracketDistance(x, 24.0f - y, 3.5f, 2.5f, 8.5f), BracketDistance(24.0f - x, 24.0f - y, 3.5f, 2.5f, 8.5f)});
+        return std::max(line(brackets), Coverage((std::hypot(x - 12.0f, y - 12.0f) - 2.0f) * scale));
+      }
+      case SettingsIcon::kEditor: {
+        // A pen leaning right, along its own axis from the tip: u runs up the pen, v across it.
+        const float u = (x - 4.5f) * 0.70710678f - (y - 19.5f) * 0.70710678f;
+        const float v = (x - 4.5f) * 0.70710678f + (y - 19.5f) * 0.70710678f;
+        const float body = std::fabs(RoundedBoxDistance(u, v, 12.4f, 0.0f, 6.7f, 2.6f, 1.2f));
+        const float tip = std::min(SegmentDistance(u, v, 0.0f, 0.0f, 5.7f, 2.6f), SegmentDistance(u, v, 0.0f, 0.0f, 5.7f, -2.6f));
+        const float band = SegmentDistance(u, v, 15.6f, -2.6f, 15.6f, 2.6f);
+        return line(std::min({body, tip, band}));
+      }
+      case SettingsIcon::kHotkeys: {
+        const float body = std::fabs(RoundedBoxDistance(x, y, 12.0f, 12.0f, 9.0f, 6.25f, 2.0f));
+        float keys = 1e9f;
+        for (const float kx : {7.5f, 10.5f, 13.5f, 16.5f}) keys = std::min(keys, std::hypot(x - kx, y - 9.0f));
+        for (const float kx : {9.0f, 12.0f, 15.0f}) keys = std::min(keys, std::hypot(x - kx, y - 12.0f));
+        const float bar = SegmentDistance(x, y, 9.0f, 15.0f, 15.0f, 15.0f);
+        return std::max({line(body), line(bar), Coverage((keys - 0.95f) * scale)});
+      }
+      case SettingsIcon::kGrip: {
+        float dots = 1e9f;
+        for (const float gx : {9.5f, 14.5f}) {
+          for (const float gy : {7.0f, 12.0f, 17.0f}) dots = std::min(dots, std::hypot(x - gx, y - gy));
+        }
+        return Coverage((dots - 1.5f) * scale);
+      }
+    }
+    return 0.0f;
   });
 }
 

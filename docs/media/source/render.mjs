@@ -115,8 +115,11 @@ function encode(job, dir) {
     return;
   }
   const scale = `${job.outFps ? `fps=${job.outFps},` : ''}scale=${job.outWidth}:-1:flags=lanczos`;
+  // The palette's last entry is held for transparency, which a GIF of opaque frames never uses. "keep" puts a color
+  // there that covers too few pixels to win an entry of its own, such as the brand color on a small badge.
+  const keep = job.keep ? `,drawbox=x=15:y=15:w=1:h=1:color=0x${job.keep.replace('#', '')}@1:t=fill:replace=1` : '';
   ffmpeg([...inputs, '-filter_complex',
-    `${graph};[v]${scale},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=${job.stats ?? 'full'}[p];[s1][p]paletteuse=dither=${job.dither ?? 'none'}:diff_mode=rectangle`,
+    `${graph};[v]${scale},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=${job.stats ?? 'full'}${keep}[p];[s1][p]paletteuse=dither=${job.dither ?? 'none'}:diff_mode=rectangle`,
     '-loop', '0', out]);
   console.log(`  -> ${job.out} ${(fs.statSync(out).size / 1048576).toFixed(2)} MB`);
 }

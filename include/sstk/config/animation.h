@@ -169,5 +169,32 @@ inline constexpr SpringSpec kSetupProgress{0.55f, 1.0f};
 inline constexpr SpringSpec kSetupFade{0.26f, 1.0f};
 inline constexpr double kSetupStepMinimum = 0.65;  // Each step shows at least this long, however fast it really was.
 inline constexpr double kSetupFinishHold = 0.30;   // The full bar stays this long before it turns back into a button.
+inline constexpr SpringSpec kCloseHoverFade{0.14f, 1.0f};
+
+// The About window opening into Settings: the window grows to its new size as the icon, title and version settle into
+// the corner, the About window's lines give way, and the sections and page rise in, one after another.
+inline constexpr SpringSpec kSettingsOpen{0.58f, 0.92f};
+inline constexpr SpringSpec kSettingsLeave{0.22f, 1.0f};
+inline constexpr float kSettingsLeaveScale = 0.96f;
+inline constexpr SpringSpec kSettingsArrive{0.46f, 0.90f};
+inline constexpr double kSettingsArriveDelay = 0.16;
+inline constexpr double kSettingsStagger = 0.03;    // Between one section rising and the next.
+inline constexpr double kSettingsPageDelay = 0.08;  // After the first section, the page.
+inline constexpr float kSettingsRise = 14.0f;
+inline constexpr SpringSpec kSettingsTheme{0.30f, 1.0f};  // Drawn again in another theme, the window cross-fades.
+inline constexpr double kSettingsRedrawDelay = 0.22;      // A theme chosen, its pill slides home before that.
+// Inside Settings.
+inline constexpr SpringSpec kSectionLeading{0.26f, 0.84f};
+inline constexpr SpringSpec kSectionTrailing{0.36f, 0.86f};
+inline constexpr SpringSpec kPageFade{0.18f, 1.0f};
+inline constexpr SpringSpec kPageEnter{0.36f, 0.92f};
+inline constexpr float kPageRise = 8.0f;
+inline constexpr SpringSpec kSwitchLeading{0.22f, 0.78f};
+inline constexpr SpringSpec kSwitchTrailing{0.32f, 0.84f};
+inline constexpr SpringSpec kSwitchColor{0.20f, 1.0f};
+inline constexpr SpringSpec kPathFade{0.24f, 1.0f};  // A description that changes, as a path or an example does.
+inline constexpr SpringSpec kPageScroll{0.30f, 1.0f};
+inline constexpr SpringSpec kToolSlide{0.30f, 0.86f};  // Markup tools making room for the one carried,
+inline constexpr SpringSpec kToolSettle{0.34f, 0.80f};  // and that one settling where it was let go.
 
 }  // namespace sstk::config

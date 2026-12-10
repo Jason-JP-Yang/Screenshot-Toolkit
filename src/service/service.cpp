@@ -1,6 +1,7 @@
 #include "sstk/service/service.h"
 
 #include "sstk/base/product.h"
+#include "sstk/base/settings.h"
 #include "sstk/update/updater.h"
 
 #include <tlhelp32.h>
@@ -19,6 +20,8 @@ namespace {
 // User-defined service controls. The first range plus a session number starts the application in that session.
 constexpr DWORD kControlStartFirst = 128;
 constexpr DWORD kControlStartLast = 191;
+constexpr DWORD kControlAutoUpdateOff = 252;
+constexpr DWORD kControlAutoUpdateOn = 253;
 constexpr DWORD kControlCheck = 254;
 constexpr DWORD kControlApply = 255;
 
@@ -26,6 +29,7 @@ constexpr DWORD kControlApply = 255;
 constexpr DWORD kRequestStart = 0xFFFFFFFF;
 constexpr DWORD kRequestCheck = 0xFFFFFFFE;
 constexpr DWORD kRequestApply = 0xFFFFFFFD;
+constexpr DWORD kRequestAutoUpdate = 0xFFFFFFFC;  // The session field carries 1 for on.
 
 constexpr ULONGLONG kQuickExitMs = 10000;  // Failing sooner than this after starting counts as failing at once.
 constexpr ULONGLONG kRestartMs = 1000;
@@ -95,6 +99,10 @@ DWORD WINAPI Handler(DWORD control, DWORD event_type, void* event_data, void*) {
       return NO_ERROR;
     case kControlApply:
       Post(kRequestApply, 0);
+      return NO_ERROR;
+    case kControlAutoUpdateOff:
+    case kControlAutoUpdateOn:
+      Post(kRequestAutoUpdate, control == kControlAutoUpdateOn ? 1 : 0);
       return NO_ERROR;
     default:
       if (control >= kControlStartFirst && control <= kControlStartLast) {
@@ -232,6 +240,11 @@ void Handle(std::map<DWORD, Session>& sessions, Updater& updater, const ServiceE
     updater.Apply();
     return;
   }
+  if (event.kind == kRequestAutoUpdate) {
+    SaveMachineAutoUpdate(event.session != 0);
+    updater.Reschedule(now);
+    return;
+  }
   Session& session = sessions[event.session];
   switch (event.kind) {
     case WTS_SESSION_LOGON:
@@ -354,6 +367,8 @@ bool AskServiceToStart() {
 bool AskServiceToCheck() { return SendControl(kControlCheck); }
 
 bool AskServiceToApplyUpdate() { return SendControl(kControlApply); }
+
+bool AskServiceToSetAutoUpdate(bool on) { return SendControl(on ? kControlAutoUpdateOn : kControlAutoUpdateOff); }
 
 std::vector<RunningCopy> FindApplications(const std::wstring& image) {
   std::vector<RunningCopy> copies;

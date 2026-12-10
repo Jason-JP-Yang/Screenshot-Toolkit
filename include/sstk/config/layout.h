@@ -187,20 +187,22 @@ inline constexpr const wchar_t* kLabelFaces[] = {L"Segoe UI Variable Display Sem
 inline constexpr float kLabelWeight = 0.92f;  // Below 1 thickens light text on a saturated body.
 
 // The setup and About window: the icon, the title, two lines under it, and wide buttons.
-inline constexpr float kSetupWidth = 380.0f;
-inline constexpr float kSetupLogoTop = 52.0f;
-inline constexpr float kSetupLogoSize = 96.0f;
-inline constexpr float kSetupTitleGap = 30.0f;      // From the icon to the top of the title's capitals.
-inline constexpr float kSetupTitleSize = 31.0f;
-inline constexpr float kSetupLineSize = 14.0f;
-inline constexpr float kSetupFirstLineGap = 31.0f;  // Between the title's baseline and the first line's.
-inline constexpr float kSetupLineGap = 21.0f;       // Between the two lines' baselines.
-inline constexpr float kSetupButtonGap = 38.0f;     // From the last baseline to the first button.
-inline constexpr float kSetupButtonWidth = 260.0f;
-inline constexpr float kSetupButtonHeight = 44.0f;
-inline constexpr float kSetupButtonSpacing = 12.0f;
-inline constexpr float kSetupButtonFontSize = 15.0f;
-inline constexpr float kSetupBottom = 46.0f;
+inline constexpr float kSetupWidth = 320.0f;
+inline constexpr float kSetupLogoTop = 24.0f;
+inline constexpr float kSetupLogoSize = 72.0f;
+inline constexpr float kSetupTitleGap = 22.0f;      // From the icon to the top of the title's capitals.
+inline constexpr float kSetupTitleSize = 26.0f;
+inline constexpr float kSetupLineSize = 13.0f;
+inline constexpr float kSetupFirstLineGap = 25.0f;  // Between the title's baseline and the first line's.
+inline constexpr float kSetupLineGap = 19.0f;       // Between the two lines' baselines.
+inline constexpr float kSetupButtonGap = 26.0f;     // From the last baseline to the first button.
+inline constexpr float kSetupButtonWidth = 248.0f;
+inline constexpr float kSetupButtonHeight = 36.0f;
+inline constexpr float kSetupButtonSpacing = 8.0f;
+inline constexpr float kSetupButtonFontSize = 14.0f;
+inline constexpr float kSetupBottom = 34.0f;
+// Buttons and choices, here and in Settings, are rectangles with soft corners.
+inline constexpr float kControlRadius = 6.0f;
 inline constexpr float kSetupProgressHeight = 4.0f;  // A button folds into a bar this thick while it works.
 inline constexpr float kSetupFocusGap = 3.0f;        // Between a button and the ring the keyboard puts around it.
 inline constexpr float kSetupFocusStroke = 2.0f;
@@ -229,6 +231,7 @@ inline constexpr wchar_t kSetupInstalling[] = L"Installing";
 inline constexpr wchar_t kSetupUninstalling[] = L"Uninstalling";
 inline constexpr wchar_t kSetupInstalled[] = L"Installed";  // The version installed follows.
 inline constexpr wchar_t kSetupInstalledHint[] = L"Press PrintScreen to take a screenshot";
+inline constexpr wchar_t kSetupOpenPanel[] = L"Open the Panel";  // A switch under Done, which on opens Settings.
 inline constexpr wchar_t kSetupUninstalled[] = L"Uninstalled";
 inline constexpr wchar_t kSetupUninstalledHint[] = L"Sorry to see you go. Hope to see you again.";
 inline constexpr wchar_t kSetupInstallFailed[] = L"Not installed";
@@ -237,5 +240,270 @@ inline constexpr wchar_t kSetupRunning[] = L"Running";
 inline constexpr wchar_t kSetupStopped[] = L"Not running";
 inline constexpr wchar_t kSetupRestarting[] = L"Restarting";
 inline constexpr wchar_t kSetupQuitting[] = L"Quitting";
+inline constexpr wchar_t kSetupSettings[] = L"Settings";
+
+// The window draws its own frame: a band along the top that carries it, and the close button in its corner. Windows 11
+// rounds its corners, which the move into Settings draws itself while it runs.
+inline constexpr float kCaptionHeight = 32.0f;
+inline constexpr float kCloseWidth = 46.0f;
+inline constexpr float kCloseHeight = 32.0f;
+inline constexpr float kCloseGlyph = 10.0f;
+inline constexpr float kCloseStroke = 1.0f;
+inline constexpr float kWindowRadius = 8.0f;
+
+// Settings, which the About window opens into, centered on its screen: a share of the work area, no wider than the
+// aspect allows, and no smaller than the least size unless the screen is.
+inline constexpr float kSettingsWidthShare = 0.66f;
+inline constexpr float kSettingsHeightShare = 0.74f;
+inline constexpr float kSettingsMaxAspect = 1.7f;
+inline constexpr float kSettingsMinWidth = 860.0f;
+inline constexpr float kSettingsMinHeight = 600.0f;
+inline constexpr float kSettingsMaxShare = 0.94f;
+// Settings can be made any size down to this, by its edges, which take the pointer this far in.
+inline constexpr float kSettingsLeastWidth = 760.0f;
+inline constexpr float kSettingsLeastHeight = 480.0f;
+inline constexpr float kResizeEdge = 6.0f;
+inline constexpr float kResizeCorner = 14.0f;
+// Back to the About window: the heading takes a click, under a veil this far around it, and so does an arrow beside
+// the close button, drawn as the close button is.
+inline constexpr float kHeadingPad = 6.0f;
+inline constexpr float kBackGlyph = 10.0f;
+// The heading in its top-left corner: the icon, its tile in line with the sections' left edge, and beside it the title
+// over the version. The band it sits in carries the window.
+inline constexpr float kHeaderTop = 20.0f;
+inline constexpr float kHeaderLogo = 40.0f;
+inline constexpr float kHeaderGap = 12.0f;
+inline constexpr float kHeaderTitleSize = 21.0f;
+inline constexpr float kHeaderTitleBaseline = 18.0f;  // From the icon's top, as is the next.
+inline constexpr float kHeaderLineSize = 12.0f;
+inline constexpr float kHeaderLineBaseline = 36.0f;
+inline constexpr float kHeaderBand = 68.0f;
+// The sections down the left side, at least as wide as the heading, the first level with the page's first subheading.
+inline constexpr float kSectionsLeft = 16.0f;
+inline constexpr float kSectionsTop = 76.0f;
+inline constexpr float kSectionsWidth = 200.0f;
+inline constexpr float kSectionHeight = 34.0f;
+inline constexpr float kSectionGap = 2.0f;
+inline constexpr float kSectionIcon = 16.0f;
+inline constexpr float kSectionIconLeft = 12.0f;
+inline constexpr float kSectionTextGap = 10.0f;
+inline constexpr float kSectionFontSize = 13.0f;
+inline constexpr float kSectionRadius = 6.0f;
+// The page of the chosen section, past a hairline that parts it from the sections. Its title stands in the band, in the
+// labels' semibold display face, its capitals level with the middle of the icon's tile. Below, it scrolls under the band,
+// fading out as it goes under: subheadings in the same face over cards of rows, each row a title over a few grey lines
+// that say what it does, and its control at the right.
+inline constexpr float kPageGap = 24.0f;       // From the sections to the page, the hairline halfway.
+inline constexpr float kPageRight = 20.0f;
+inline constexpr float kPageMaxWidth = 820.0f;
+inline constexpr float kPageTop = kSectionsTop;
+inline constexpr float kPageBottom = 28.0f;
+inline constexpr float kPageTitleSize = 26.0f;
+inline constexpr float kScrollFade = 24.0f;    // How far under the band the page fades out, once it is scrolled.
+inline constexpr float kSubheadingSize = 15.0f;
+inline constexpr float kSubheadingHeight = 34.0f;  // Its band, its capitals in the middle, the card right under it.
+inline constexpr float kGroupRadius = 8.0f;
+inline constexpr float kGroupGap = 14.0f;          // From a card to the next subheading.
+inline constexpr float kRowHeight = 44.0f;         // A row with no description.
+inline constexpr float kRowPadding = 12.0f;        // Above the title and below the description.
+inline constexpr float kRowTitleLine = 18.0f;
+inline constexpr float kRowTextSize = 12.0f;
+inline constexpr float kRowTextLine = 16.0f;
+inline constexpr float kRowTextGap = 28.0f;        // From the description's longest line to the control.
+inline constexpr float kRowInset = 16.0f;
+inline constexpr float kRowFontSize = 13.0f;
+inline constexpr float kControlFontSize = 13.0f;
+inline constexpr float kWheelStep = 72.0f;         // Scrolled per wheel notch.
+inline constexpr float kScrollThumbWidth = 4.0f;
+inline constexpr float kScrollThumbInset = 5.0f;   // From the window's right edge.
+inline constexpr float kScrollThumbLeast = 32.0f;
+// A hotkey's field shows its keys as keycaps, and while it waits for new ones, a prompt.
+inline constexpr float kHotkeyWidth = 176.0f;
+inline constexpr float kHotkeyCap = 20.0f;
+inline constexpr float kHotkeyCapGap = 4.0f;
+// A markup tool's row is carried by its grip.
+inline constexpr float kGripSize = 16.0f;
+inline constexpr float kGripGap = 10.0f;
+inline constexpr float kToolDragSlop = 4.0f;
+inline constexpr float kControlHeight = 28.0f;  // Of every button and choice.
+inline constexpr float kSwitchWidth = 40.0f;
+inline constexpr float kSwitchHeight = 20.0f;
+inline constexpr float kSwitchKnob = 14.0f;
+inline constexpr float kSwitchRadius = 5.0f;    // The knob's corners follow it, less the gap around the knob.
+inline constexpr float kSwitchStretch = 4.0f;   // The knob widens this much while pressed.
+inline constexpr float kChoicePadding = 2.0f;
+inline constexpr float kChoiceInset = 12.0f;    // From a choice's label to its edges.
+inline constexpr float kButtonWidth = 96.0f;    // All buttons share one width: this, or what the longest label needs.
+inline constexpr float kButtonInset = 12.0f;
+inline constexpr float kButtonGap = 8.0f;
+inline constexpr wchar_t kSettingsCaption[] = L"Screenshot Toolkit Settings";
+inline constexpr wchar_t kSectionGeneral[] = L"General";
+inline constexpr wchar_t kSectionCapture[] = L"Capture";
+inline constexpr wchar_t kSectionEditor[] = L"Editor";
+inline constexpr wchar_t kSectionHotkeys[] = L"Hotkeys";
+// Subheadings.
+inline constexpr wchar_t kHeadAppearance[] = L"Appearance";
+inline constexpr wchar_t kHeadRunning[] = L"Running";
+inline constexpr wchar_t kHeadUpdates[] = L"Updates";
+inline constexpr wchar_t kHeadDanger[] = L"Danger zone";
+inline constexpr wchar_t kHeadKeys[] = L"Screenshot keys";
+inline constexpr wchar_t kHeadTaking[] = L"Taking a screenshot";
+inline constexpr wchar_t kHeadThumbnails[] = L"Thumbnails";
+inline constexpr wchar_t kHeadParts[] = L"Choosing a part";
+inline constexpr wchar_t kHeadScrolling[] = L"Scrolling screenshots";
+inline constexpr wchar_t kHeadSaving[] = L"Saving";
+inline constexpr wchar_t kHeadTools[] = L"Markup tools";
+inline constexpr wchar_t kHeadEraser[] = L"AI eraser";
+inline constexpr wchar_t kHeadEditor[] = L"Editor";
+// Rows, and what they say they do. {} stands for a value or a hotkey, filled in as the row is drawn.
+inline constexpr wchar_t kRowTheme[] = L"Theme";
+inline constexpr wchar_t kDescTheme[] = L"System follows the light or dark mode Windows uses for apps.";
+inline constexpr wchar_t kDescRunning[] =
+    L"Waits in the background for your screenshot keys, and starts when you sign in. After Quit it stays off until Quick "
+    L"Restart or your next sign-in.";
+inline constexpr wchar_t kDescUpdates[] = L"New builds come from the project's releases on GitHub.";
+inline constexpr wchar_t kRowAutoUpdate[] = L"Install updates automatically";
+inline constexpr wchar_t kDescAutoUpdate[] =
+    L"Looks for a new build at each start and every 12 hours, and installs it once the PC has been left alone for a "
+    L"minute. This applies to everyone on this PC.";
+inline constexpr wchar_t kRowReset[] = L"Reset all settings";
+inline constexpr wchar_t kDescReset[] =
+    L"Puts every setting on every page back as it came, hotkeys and markup tools included. Press Reset, then Confirm.";
+inline constexpr wchar_t kRowPrintScreen[] = L"PrintScreen";
+inline constexpr wchar_t kRowWinShiftS[] = L"Win+Shift+S";
+inline constexpr wchar_t kDescKeyQuick[] =
+    L"Takes the whole screen at once, saves it, and shows a thumbnail in the corner. Before it slides away, you can "
+    L"switch it to a window or another part.";
+inline constexpr wchar_t kDescKeyEditor[] = L"Takes the screen and opens it in the editor, to crop and mark up before it is saved.";
+inline constexpr wchar_t kDescKeyOff[] = L"Does nothing here, and leaves {} to Windows and other apps.";
+inline constexpr wchar_t kRowDelay[] = L"Delay";
+inline constexpr wchar_t kDescDelayOff[] = L"Takes the screenshot the moment you press the key.";
+inline constexpr wchar_t kDescDelay[] = L"Waits {} seconds after the key, time to open a menu or bring up a tooltip first.";
+inline constexpr wchar_t kRowFlash[] = L"Screen flash";
+inline constexpr wchar_t kDescFlash[] = L"The screen lights up for a moment as the screenshot is taken.";
+inline constexpr wchar_t kRowPointer[] = L"Show the pointer";
+inline constexpr wchar_t kDescPointer[] = L"Keeps the mouse pointer in screenshots, where it was.";
+inline constexpr wchar_t kRowShowInShots[] = L"Show thumbnails";
+inline constexpr wchar_t kDescShowInShots[] =
+    L"Lets a screenshot taken while thumbnails are on screen show them in its corner. Off keeps them out, so each "
+    L"screenshot shows only your desktop.";
+inline constexpr wchar_t kRowCardSize[] = L"Size";
+inline constexpr wchar_t kDescCardSize[] = L"How large thumbnails are in the bottom-left corner.";
+inline constexpr wchar_t kRowDwell[] = L"Time on screen";
+inline constexpr wchar_t kDescDwell[] = L"Stays {} seconds before it slides away, and for as long as the pointer rests on it.";
+inline constexpr wchar_t kRowClick[] = L"Click opens";
+inline constexpr wchar_t kDescClickEditor[] = L"A click on a thumbnail opens the screenshot in the editor.";
+inline constexpr wchar_t kDescClickViewer[] = L"A click on a thumbnail opens the saved file in your default image viewer.";
+inline constexpr wchar_t kRowNoTaskbar[] = L"Screen without the taskbar";
+inline constexpr wchar_t kDescNoTaskbar[] =
+    L"After a quick shot, {} and {} step through the parts of the screen to keep. This adds the screen less its taskbar "
+    L"to them.";
+inline constexpr wchar_t kRowOfferScrolling[] = L"Offer scrolling screenshots";
+inline constexpr wchar_t kDescOfferScrolling[] =
+    L"When a window can scroll, it joins the parts to keep. Step to it, press {}, and scroll: the screenshot grows as "
+    L"you go.";
+inline constexpr wchar_t kRowScrollStart[] = L"Time to start scrolling";
+inline constexpr wchar_t kDescScrollStart[] = L"Gives up if no scrolling starts within {} seconds.";
+inline constexpr wchar_t kRowScrollIdle[] = L"Finish after a pause";
+inline constexpr wchar_t kDescScrollIdle[] = L"Finishes once scrolling has stopped for {} seconds. {} finishes it at once.";
+inline constexpr wchar_t kRowScrollHeight[] = L"Maximum length";
+inline constexpr wchar_t kDescScrollHeight[] = L"Stops growing once it is {} pixels long.";
+inline constexpr wchar_t kRowGallery[] = L"Save to";
+inline constexpr wchar_t kRowFormat[] = L"Format";
+inline constexpr wchar_t kDescPng[] = L"Keeps every pixel exactly. Best for text and apps.";
+inline constexpr wchar_t kDescJpeg[] = L"Makes much smaller files at high quality. Best for photos, though fine edges soften a little.";
+inline constexpr wchar_t kRowFileName[] = L"File name";
+inline constexpr wchar_t kDescFileName[] = L"New screenshots are named like {}";
+inline constexpr wchar_t kRowClipboard[] = L"Copy to the clipboard";
+inline constexpr wchar_t kDescClipboard[] = L"Puts each screenshot on the clipboard as well, ready to paste.";
+inline constexpr wchar_t kRowBin[] = L"Rubbish bin";
+inline constexpr wchar_t kDescRecycle[] = L"A thumbnail dropped on the rubbish bin goes to the Recycle Bin, where it can be restored.";
+inline constexpr wchar_t kDescDelete[] = L"A thumbnail dropped on the rubbish bin is deleted for good, straight away.";
+// The markup tools, in the order of config::kToolOrder's numbers.
+inline constexpr const wchar_t* kToolNames[] = {L"Ink pen", L"Monoline pen", L"Highlighter", L"Pencil", L"Crayon",
+                                                L"Ink brush", L"Eraser", L"AI eraser", L"Lasso", L"Ruler"};
+inline constexpr const wchar_t* kToolTexts[] = {
+    L"Ink that swells with a pen's pressure, and with a mouse thins as you speed up.",
+    L"An even line, one width from end to end.",
+    L"A see-through chisel tip for marking text. Shift and the wheel turn the chisel.",
+    L"Graphite on a paper grain, darker where it passes again.",
+    L"Wax with ragged edges that skips the hollows of the grain.",
+    L"Bleeds when full, dries darker at its edges, and breaks into dry streaks as it runs out.",
+    L"Rubs out marks, a little at a time or a whole stroke at once.",
+    L"Paint over anything in the picture, and it is filled in as if it had never been there.",
+    L"Draw around marks to move them or change their color.",
+    L"A straight edge that strokes run along. The wheel turns it.",
+};
+inline constexpr wchar_t kRowEraseOn[] = L"Run on";
+inline constexpr wchar_t kDescEraseCard[] = L"Uses the graphics card where there is one, which is much faster.";
+inline constexpr wchar_t kDescEraseProcessor[] = L"Uses the processor alone. Slower, but it works the same on any PC.";
+inline constexpr wchar_t kRowEraseModel[] = L"Model";
+// Hotkeys.
+inline constexpr wchar_t kDescLockedQuick[] = L"Takes a quick shot, as chosen under Capture. The key itself can't be changed.";
+inline constexpr wchar_t kDescLockedEditor[] = L"Opens a screenshot in the editor, as chosen under Capture. The key itself can't be changed.";
+inline constexpr wchar_t kDescLockedOff[] = L"Left to Windows, as chosen under Capture. The key itself can't be changed.";
+inline constexpr const wchar_t* kHotkeyNames[] = {L"Previous part", L"Next part", L"Start or finish", L"Cancel a drag",
+                                                  L"Done",          L"Back",      L"Undo",            L"Redo",
+                                                  L"Zoom in",       L"Zoom out",  L"Fit",             L"Delete selection",
+                                                  L"Pan"};
+inline constexpr const wchar_t* kHotkeyTexts[] = {
+    L"While a thumbnail offers parts of the screen, steps back to the one before. The mouse's Back button does too, with "
+    L"the same modifiers held.",
+    L"While a thumbnail offers parts of the screen, steps on to the next. The mouse's Forward button does too, with the "
+    L"same modifiers held.",
+    L"With Scrolling Screenshot chosen, starts it. While one runs, finishes it, as the screenshot keys do.",
+    L"Puts a thumbnail you are dragging back where it was. The right mouse button does too.",
+    L"Keeps the screenshot and closes the editor.",
+    L"Steps back one thing at a time: closes a menu, drops a stroke or a selection, and with nothing left, closes the "
+    L"editor.",
+    L"Takes back the last change.",
+    L"Puts back what was undone.",
+    L"Enlarges the picture. The mouse wheel zooms too.",
+    L"Makes the picture smaller.",
+    L"Fits the whole picture back in view.",
+    L"Deletes the marks chosen with the lasso.",
+    L"Hold it and drag to move around the picture. Modifiers are left out.",
+};
+inline constexpr wchar_t kDescUndoShift[] = L" With Shift added, it redoes.";
+inline constexpr wchar_t kDescDeleteBack[] = L" Backspace does too.";
+inline constexpr wchar_t kRowRestoreHotkeys[] = L"Default hotkeys";
+inline constexpr wchar_t kDescRestoreHotkeys[] = L"Puts every hotkey on this page back as it came.";
+inline constexpr wchar_t kHotkeyPrompt[] = L"Press keys";
+inline constexpr wchar_t kHotkeyTaken[] = L"Used for screenshots";
+// Choices.
+inline constexpr wchar_t kChoiceSystem[] = L"System";
+inline constexpr wchar_t kChoiceLight[] = L"Light";
+inline constexpr wchar_t kChoiceDark[] = L"Dark";
+inline constexpr wchar_t kChoiceQuick[] = L"Quick shot";
+inline constexpr wchar_t kChoiceEditor[] = L"Editor";
+inline constexpr wchar_t kChoiceOff[] = L"Off";
+inline constexpr wchar_t kChoiceShort[] = L"Short";
+inline constexpr wchar_t kChoiceMedium[] = L"Medium";
+inline constexpr wchar_t kChoiceLong[] = L"Long";
+inline constexpr wchar_t kChoiceVeryLong[] = L"Very long";
+inline constexpr wchar_t kChoiceCustom[] = L"Custom";  // A value set by hand in settings.ini.
+inline constexpr wchar_t kChoiceSoft[] = L"Soft";
+inline constexpr wchar_t kChoiceNormal[] = L"Normal";
+inline constexpr wchar_t kChoiceBright[] = L"Bright";
+inline constexpr wchar_t kChoiceSmall[] = L"Small";
+inline constexpr wchar_t kChoiceLarge[] = L"Large";
+inline constexpr wchar_t kChoiceViewer[] = L"Image viewer";
+inline constexpr wchar_t kChoicePng[] = L"PNG";
+inline constexpr wchar_t kChoiceJpeg[] = L"JPEG";
+inline constexpr wchar_t kChoiceStandard[] = L"Standard";
+inline constexpr wchar_t kChoiceDateOnly[] = L"Date only";
+inline constexpr wchar_t kChoiceCompact[] = L"Compact";
+inline constexpr wchar_t kChoiceRecycle[] = L"Recycle Bin";
+inline constexpr wchar_t kChoiceDelete[] = L"Delete for good";
+inline constexpr wchar_t kChoiceCard[] = L"Graphics card";
+inline constexpr wchar_t kChoiceProcessor[] = L"Processor";
+inline constexpr wchar_t kButtonOpen[] = L"Open";
+inline constexpr wchar_t kButtonChange[] = L"Change";
+inline constexpr wchar_t kButtonDefault[] = L"Default";
+inline constexpr wchar_t kButtonReset[] = L"Reset";
+inline constexpr wchar_t kButtonConfirm[] = L"Confirm";
+inline constexpr wchar_t kButtonRestore[] = L"Restore";
+inline constexpr wchar_t kPickFolder[] = L"Save screenshots to";
+inline constexpr wchar_t kPickModel[] = L"AI eraser model";
 
 }  // namespace sstk::config
