@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <iterator>
 
 namespace sstk {
 
@@ -64,14 +65,10 @@ TextStyle LabelFace(uint32_t color) {
   return TextStyle{config::kLabelFaces, ARRAYSIZE(config::kLabelFaces), FW_NORMAL, false, InkPower(color)};
 }
 
-std::wstring Seconds(double value) {
+std::wstring Number(double value) {
   wchar_t text[32];
-  swprintf_s(text, L"%g s", value);
+  swprintf_s(text, L"%g", value);
   return text;
-}
-
-int DwellSteps() {
-  return static_cast<int>(std::lround((config::kDwellSliderMax - config::kDwellSliderMin) / config::kDwellSliderStep)) + 1;
 }
 
 // A path too long for its room keeps its drive and as much of its end as fits.
@@ -185,17 +182,24 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   settings_ = CurrentSettings();
   hover_ = -1;
   pressed_ = -1;
-  sliding_ = false;
   targets_.clear();
   sections_.clear();
   pages_.clear();
   switches_.clear();
   choices_.clear();
-  sliders_.clear();
-  pills_.clear();
+  buttons_.clear();
   paths_.clear();
   page_count_ = ARRAYSIZE(kSections);
   page_ = std::clamp(page_, 0, page_count_ - 1);
+
+  // Every button, the window's own too, is as wide as the longest label needs.
+  const wchar_t* const labels[] = {config::kButtonOpen, config::kButtonChange, config::kButtonDefault, config::kButtonReset,
+                                   config::kButtonConfirm, config::kSetupCheckUpdates, config::kSetupQuit, config::kSetupRestart};
+  const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
+  const TextStyle label_face = LabelFace(Body(light).title);
+  float widest = 0.0f;
+  for (const wchar_t* label : labels) widest = std::max(widest, MeasureText(label, label_pixels, label_face));
+  button_width_ = std::max(Px(config::kButtonWidth), std::ceil(widest + Px(config::kButtonInset) * 2.0f));
 
   // Laid out again in the same place, the old layout goes; under a new parent it stays with the old one, which may
   // still be fading out.
@@ -328,17 +332,19 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
   const float inner_left = page_left_ + inset;
   const float inner_right = page_right_ - inset;
   const float group_gap = Px(config::kGroupGap);
+  // Each page's title is set as the heading's title is, on the same baseline.
   const TextStyle title_face{config::kSetupTitleFaces, ARRAYSIZE(config::kSetupTitleFaces), FW_NORMAL, false, InkPower(body.title)};
-  const int title_pixels = static_cast<int>(Px(config::kPageTitleSize));
+  const int title_pixels = static_cast<int>(Px(config::kHeaderTitleSize));
+  const float title_baseline = Px(config::kHeaderTop) + Px(config::kHeaderTitleBaseline);
   auto center = [&](float top, int index) { return top + row * index + row * 0.5f; };
   auto row_rect = [&](float top, int index) {
     return RECT{static_cast<LONG>(page_left_), static_cast<LONG>(top + row * index), static_cast<LONG>(page_right_),
                 static_cast<LONG>(top + row * (index + 1))};
   };
-  auto button_rect = [&](float middle, float button_width) {
-    const float height = Px(config::kUpdateButtonHeight);
+  auto button_rect = [&](float middle) {
+    const float height = Px(config::kControlHeight);
     const float top = std::round(middle - height * 0.5f);
-    return RECT{static_cast<LONG>(inner_right - Px(button_width)), static_cast<LONG>(top), static_cast<LONG>(inner_right),
+    return RECT{static_cast<LONG>(inner_right - button_width_), static_cast<LONG>(top), static_cast<LONG>(inner_right),
                 static_cast<LONG>(top + height)};
   };
 
@@ -354,7 +360,7 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     IDCompositionVisual* v = page.root.Get();
 
     const TextLine title = RenderText(kSections[p].name, title_pixels, body.title, title_face);
-    AddImage(v, title.image, page_left_ - title.origin, Px(config::kPageTitleBaseline) - title.baseline);
+    AddImage(v, title.image, page_left_ - title.origin, title_baseline - title.baseline);
 
     float top = Px(config::kPageTop);
     switch (p) {
@@ -366,9 +372,9 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
         top += row + group_gap;
         AddGroup(v, top, 2, page_left_, page_right_);
         places_[static_cast<int>(Place::kStatusLine)] = PlaceSpot{p, row_rect(top, 0)};
-        places_[static_cast<int>(Place::kStatusButton)] = PlaceSpot{p, button_rect(center(top, 0), config::kStatusButtonWidth)};
+        places_[static_cast<int>(Place::kStatusButton)] = PlaceSpot{p, button_rect(center(top, 0))};
         AddLabel(v, config::kRowReset, inner_left, center(top, 1));
-        AddPill(p, Action::kReset, config::kPillReset, config::kPillConfirm, inner_right, center(top, 1), true);
+        AddButton(p, Action::kReset, config::kButtonReset, config::kButtonConfirm, inner_right, center(top, 1), true);
         break;
       }
       case kCapturePage: {
@@ -386,7 +392,14 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
       case kThumbnailsPage: {
         AddGroup(v, top, 2, page_left_, page_right_);
         AddLabel(v, config::kRowDwell, inner_left, center(top, 0));
-        AddSlider(p, inner_right, center(top, 0));
+        const double dwell = settings_.dwell_seconds;
+        dwell_options_.assign(std::begin(config::kDwellChoices), std::end(config::kDwellChoices));
+        auto chosen = std::find_if(dwell_options_.begin(), dwell_options_.end(), [&](double option) { return std::fabs(option - dwell) < 1e-6; });
+        if (chosen == dwell_options_.end()) chosen = dwell_options_.insert(std::lower_bound(dwell_options_.begin(), dwell_options_.end(), dwell), dwell);
+        const int chosen_index = static_cast<int>(chosen - dwell_options_.begin());
+        std::vector<std::wstring> times;
+        for (double option : dwell_options_) times.push_back(Number(option) + L" s");
+        AddChoice(p, Field::kDwell, times, chosen_index, inner_right, center(top, 0));
         AddLabel(v, config::kRowShowInShots, inner_left, center(top, 1));
         AddSwitch(p, Field::kShowInShots, settings_.capture_includes_thumbnails, row_rect(top, 1), inner_right);
         break;
@@ -418,7 +431,7 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
       case kUpdatesPage: {
         AddGroup(v, top, 2, page_left_, page_right_);
         places_[static_cast<int>(Place::kUpdateLine)] = PlaceSpot{p, row_rect(top, 0)};
-        places_[static_cast<int>(Place::kUpdateButton)] = PlaceSpot{p, button_rect(center(top, 0), config::kUpdateButtonWidth)};
+        places_[static_cast<int>(Place::kUpdateButton)] = PlaceSpot{p, button_rect(center(top, 0))};
         AddLabel(v, config::kRowAutoUpdate, inner_left, center(top, 1));
         AddSwitch(p, Field::kAutoUpdate, settings_.auto_update, row_rect(top, 1), inner_right);
         break;
@@ -435,6 +448,7 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   const float height = Px(config::kSwitchHeight);
   const float knob = Px(config::kSwitchKnob);
   const float inset = std::round((height - knob) * 0.5f);
+  const float radius = Px(config::kSwitchRadius);
   const float top = std::round((row.top + row.bottom - height) * 0.5f);
 
   Switch control;
@@ -446,7 +460,7 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   control.rest_right[1] = width - inset;
   control.stretch = Px(config::kSwitchStretch);
 
-  ComPtr<IDCompositionVisual> track = AddRounded(pages_[page].root.Get(), Argb(colors.off), right - width, top, width, height, height * 0.5f);
+  ComPtr<IDCompositionVisual> track = AddRounded(pages_[page].root.Get(), Argb(colors.off), right - width, top, width, height, radius);
   ComPtr<IDCompositionVisual> lit = compositor_.CreateSolidVisual(Argb(colors.on), width, height);
   control.on_effect[0] = compositor_.CreateEffectGroup();
   lit->SetEffect(control.on_effect[0].Get());
@@ -456,7 +470,7 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   control.knob_clip = compositor_.CreateClip();
   control.knob_clip->SetTop(inset);
   control.knob_clip->SetBottom(inset + knob);
-  SetClipRadii(control.knob_clip.Get(), knob * 0.5f, nullptr);
+  SetClipRadii(control.knob_clip.Get(), std::max(radius - inset, 1.0f), nullptr);
   knob_visual->SetClip(control.knob_clip.Get());
   knob_visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
   knob_visual->AddVisual(compositor_.CreateSolidVisual(Argb(colors.off_knob), width, height).Get(), FALSE, nullptr);
@@ -478,19 +492,21 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   switches_.push_back(std::move(control));
 }
 
-void SettingsPanel::AddChoice(int page, Field field, std::initializer_list<const wchar_t*> options, int chosen, float right, float center) {
+void SettingsPanel::AddChoice(int page, Field field, const std::vector<std::wstring>& options, int chosen, float right, float center) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
-  const float height = Px(config::kChoiceHeight);
+  const float height = Px(config::kControlHeight);
   const float pad = Px(config::kChoicePadding);
   const float inset = Px(config::kChoiceInset);
   const float inner = height - pad * 2.0f;
+  const float radius = Px(config::kControlRadius);
+  const float inner_radius = std::max(radius - pad, 1.0f);
 
   std::vector<TextLine> inks;
   std::vector<TextLine> darks;
   std::vector<float> widths;
   float total = pad * 2.0f;
-  for (const wchar_t* option : options) {
+  for (const std::wstring& option : options) {
     inks.push_back(Text(option, config::kControlFontSize, body.title, true));
     darks.push_back(Text(option, config::kControlFontSize, colors.pill_ink, true));
     widths.push_back(std::round(inks.back().advance + inset * 2.0f));
@@ -498,7 +514,7 @@ void SettingsPanel::AddChoice(int page, Field field, std::initializer_list<const
   }
   const float left = std::round(right - total);
   const float top = std::round(center - height * 0.5f);
-  ComPtr<IDCompositionVisual> groove = AddRounded(pages_[page].root.Get(), Argb(colors.groove), left, top, total, height, height * 0.5f);
+  ComPtr<IDCompositionVisual> groove = AddRounded(pages_[page].root.Get(), Argb(colors.groove), left, top, total, height, radius);
 
   Choice choice;
   choice.field = field;
@@ -510,7 +526,7 @@ void SettingsPanel::AddChoice(int page, Field field, std::initializer_list<const
     choice.rights.push_back(x + widths[i]);
     choice.cells.push_back(RECT{static_cast<LONG>(left + x), static_cast<LONG>(top), static_cast<LONG>(left + x + widths[i]),
                                 static_cast<LONG>(top + height)});
-    ComPtr<IDCompositionVisual> veil = AddRounded(groove.Get(), Argb(body.secondary.hover), x, pad, widths[i], inner, inner * 0.5f);
+    ComPtr<IDCompositionVisual> veil = AddRounded(groove.Get(), Argb(body.secondary.hover), x, pad, widths[i], inner, inner_radius);
     choice.veil_effects.push_back(compositor_.CreateEffectGroup());
     veil->SetEffect(choice.veil_effects.back().Get());
     choice.veils[i].Bind(choice.veil_effects.back().Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
@@ -524,7 +540,7 @@ void SettingsPanel::AddChoice(int page, Field field, std::initializer_list<const
   choice.pill_clip = compositor_.CreateClip();
   choice.pill_clip->SetTop(pad);
   choice.pill_clip->SetBottom(height - pad);
-  SetClipRadii(choice.pill_clip.Get(), inner * 0.5f, nullptr);
+  SetClipRadii(choice.pill_clip.Get(), inner_radius, nullptr);
   pill->SetClip(choice.pill_clip.Get());
   pill->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
   pill->AddVisual(compositor_.CreateSolidVisual(Argb(colors.pill), total, height).Get(), FALSE, nullptr);
@@ -542,154 +558,72 @@ void SettingsPanel::AddChoice(int page, Field field, std::initializer_list<const
   choices_.push_back(std::move(choice));
 }
 
-void SettingsPanel::AddSlider(int page, float right, float center) {
+float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
-  const float width = Px(config::kSliderWidth);
-  const float track = Px(config::kSliderTrack);
-  const float thumb = Px(config::kSliderThumb);
-  const float radius = thumb * 0.5f;
-  const float row = Px(config::kRowHeight);
-  const float slider_right = right - Px(config::kSliderValueWidth) - Px(config::kSliderValueGap);
-  const float slider_left = std::round(slider_right - width);
-  const float top = std::round(center - row * 0.5f);
-  const float middle = std::round(row * 0.5f);
-  IDCompositionVisual* v = pages_[page].root.Get();
-
-  Slider slider;
-  slider.radius = radius;
-  slider.local_left = radius;
-  slider.track_left = slider_left + radius;
-  slider.track_span = width - thumb;
-
-  ComPtr<IDCompositionVisual> root = compositor_.CreateVisual();
-  root->SetOffsetX(slider_left);
-  root->SetOffsetY(top);
-  v->AddVisual(root.Get(), FALSE, nullptr);
-  const float track_top = std::round(middle - track * 0.5f);
-  AddRounded(root.Get(), Argb(colors.groove), 0.0f, track_top, width, track, track * 0.5f);
-
-  ComPtr<IDCompositionVisual> fill = compositor_.CreateVisual();
-  slider.fill_clip = compositor_.CreateClip();
-  slider.fill_clip->SetLeft(0.0f);
-  slider.fill_clip->SetTop(track_top);
-  slider.fill_clip->SetBottom(track_top + track);
-  SetClipRadii(slider.fill_clip.Get(), track * 0.5f, nullptr);
-  fill->SetClip(slider.fill_clip.Get());
-  fill->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
-  fill->AddVisual(compositor_.CreateSolidVisual(Argb(colors.pill), width, row).Get(), FALSE, nullptr);
-  root->AddVisual(fill.Get(), FALSE, nullptr);
-
-  slider.thumb = compositor_.CreateVisual();
-  slider.thumb->SetOffsetY(std::round(middle - radius));
-  slider.thumb_scale = compositor_.CreateScale();
-  slider.thumb_scale->SetCenterX(radius);
-  slider.thumb_scale->SetCenterY(radius);
-  slider.thumb->SetTransform(slider.thumb_scale.Get());
-  AddRounded(slider.thumb.Get(), Argb(colors.pill), 0.0f, 0.0f, thumb, thumb, radius);
-  root->AddVisual(slider.thumb.Get(), FALSE, nullptr);
-
-  slider.position.Bind(slider.thumb.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), -radius);
-  slider.position.Bind(slider.fill_clip.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight));
-  slider.grow.Bind(slider.thumb_scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX));
-  slider.grow.Bind(slider.thumb_scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleY));
-
-  // Every value the slider can stop at is drawn now, so that dragging only swaps one for the next.
-  auto place = [&](const TextLine& line) {
-    return POINT{static_cast<LONG>(std::round(right - line.advance - line.origin)),
-                 static_cast<LONG>(std::round(center - (line.baseline - line.cap_height * 0.5f)))};
-  };
-  for (int i = 0; i < DwellSteps(); ++i) {
-    const TextLine line = Text(Seconds(config::kDwellSliderMin + config::kDwellSliderStep * i), config::kRowFontSize, body.text, false);
-    slider.values.push_back(compositor_.CreateSurface(line.image, false));
-    slider.value_offsets.push_back(place(line));
-  }
-  slider.value = settings_.dwell_seconds;
-  const TextLine odd = Text(Seconds(slider.value), config::kRowFontSize, body.text, false);
-  slider.odd_value = compositor_.CreateSurface(odd.image, false);
-  slider.odd_offset = place(odd);
-  slider.readout = compositor_.CreateVisual();
-  v->AddVisual(slider.readout.Get(), FALSE, nullptr);
-
-  const double fraction = (std::clamp(slider.value, config::kDwellSliderMin, config::kDwellSliderMax) - config::kDwellSliderMin) /
-                          (config::kDwellSliderMax - config::kDwellSliderMin);
-  slider.position.Snap(slider.local_left + static_cast<float>(fraction) * slider.track_span);
-  slider.grow.Snap(1.0f);
-  ShowValue(slider);
-
-  const RECT hit{static_cast<LONG>(slider_left - radius), static_cast<LONG>(top), static_cast<LONG>(slider_left + width + radius),
-                 static_cast<LONG>(top + row)};
-  targets_.push_back(Target{hit, page, Kind::kSlider, static_cast<int>(sliders_.size()), 0});
-  sliders_.push_back(std::move(slider));
-}
-
-float SettingsPanel::AddPill(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown) {
-  const config::SetupPalette& body = Body(light_);
-  const config::SettingsPalette& colors = Colors(light_);
-  const float height = Px(config::kPillHeight);
-  const float inset = Px(config::kPillInset);
+  const float height = Px(config::kControlHeight);
+  const float width = button_width_;
   const TextLine text = Text(label, config::kControlFontSize, body.title, true);
   TextLine alarm;
   if (confirm != nullptr) alarm = Text(confirm, config::kControlFontSize, body.danger.ink, true);
-  const float width = std::round(std::max(text.advance, alarm.advance) + inset * 2.0f);
   const float left = std::round(right - width);
   const float top = std::round(center - height * 0.5f);
 
-  Pill pill;
-  pill.action = action;
-  pill.rect = RECT{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
-  pill.shown = shown;
-  pill.root = compositor_.CreateVisual();
-  pill.root->SetOffsetX(left);
-  pill.root->SetOffsetY(top);
-  pill.effect = compositor_.CreateEffectGroup();
-  pill.root->SetEffect(pill.effect.Get());
-  pill.scale = compositor_.CreateScale();
-  pill.scale->SetCenterX(width * 0.5f);
-  pill.scale->SetCenterY(height * 0.5f);
-  pill.root->SetTransform(pill.scale.Get());
-  pages_[page].root->AddVisual(pill.root.Get(), FALSE, nullptr);
+  Button button;
+  button.action = action;
+  button.rect = RECT{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
+  button.shown = shown;
+  button.root = compositor_.CreateVisual();
+  button.root->SetOffsetX(left);
+  button.root->SetOffsetY(top);
+  button.effect = compositor_.CreateEffectGroup();
+  button.root->SetEffect(button.effect.Get());
+  button.scale = compositor_.CreateScale();
+  button.scale->SetCenterX(width * 0.5f);
+  button.scale->SetCenterY(height * 0.5f);
+  button.root->SetTransform(button.scale.Get());
+  pages_[page].root->AddVisual(button.root.Get(), FALSE, nullptr);
 
-  ComPtr<IDCompositionVisual> face = AddRounded(pill.root.Get(), Argb(colors.groove), 0.0f, 0.0f, width, height, height * 0.5f);
+  ComPtr<IDCompositionVisual> face = AddRounded(button.root.Get(), Argb(colors.groove), 0.0f, 0.0f, width, height, Px(config::kControlRadius));
   AddLine(face.Get(), text, std::round((width - text.advance) * 0.5f), height * 0.5f);
   if (confirm != nullptr) {
     ComPtr<IDCompositionVisual> danger = compositor_.CreateSolidVisual(Argb(body.danger.face), width, height);
-    pill.danger_effect[0] = compositor_.CreateEffectGroup();
-    danger->SetEffect(pill.danger_effect[0].Get());
+    button.danger_effect[0] = compositor_.CreateEffectGroup();
+    danger->SetEffect(button.danger_effect[0].Get());
     face->AddVisual(danger.Get(), FALSE, nullptr);
     ComPtr<IDCompositionVisual> words = compositor_.CreateVisual();
-    pill.danger_effect[1] = compositor_.CreateEffectGroup();
-    words->SetEffect(pill.danger_effect[1].Get());
+    button.danger_effect[1] = compositor_.CreateEffectGroup();
+    words->SetEffect(button.danger_effect[1].Get());
     face->AddVisual(words.Get(), FALSE, nullptr);
     AddLine(words.Get(), alarm, std::round((width - alarm.advance) * 0.5f), height * 0.5f);
-    pill.danger.Bind(pill.danger_effect[0].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-    pill.danger.Bind(pill.danger_effect[1].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-    pill.danger.Snap(0.0f);
+    button.danger.Bind(button.danger_effect[0].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    button.danger.Bind(button.danger_effect[1].Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+    button.danger.Snap(0.0f);
   }
   ComPtr<IDCompositionVisual> veil = compositor_.CreateSolidVisual(Argb(body.secondary.hover), width, height);
-  pill.veil_effect = compositor_.CreateEffectGroup();
-  veil->SetEffect(pill.veil_effect.Get());
+  button.veil_effect = compositor_.CreateEffectGroup();
+  veil->SetEffect(button.veil_effect.Get());
   face->AddVisual(veil.Get(), FALSE, nullptr);
 
-  pill.alpha.Bind(pill.effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-  pill.press.Bind(pill.scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX));
-  pill.press.Bind(pill.scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleY));
-  pill.veil.Bind(pill.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-  pill.alpha.Snap(shown ? 1.0f : 0.0f);
-  pill.press.Snap(1.0f);
-  pill.veil.Snap(0.0f);
+  button.alpha.Bind(button.effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  button.press.Bind(button.scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX));
+  button.press.Bind(button.scale.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleY));
+  button.veil.Bind(button.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  button.alpha.Snap(shown ? 1.0f : 0.0f);
+  button.press.Snap(1.0f);
+  button.veil.Snap(0.0f);
 
-  targets_.push_back(Target{pill.rect, page, Kind::kPill, static_cast<int>(pills_.size()), 0});
-  pills_.push_back(std::move(pill));
+  targets_.push_back(Target{button.rect, page, Kind::kButton, static_cast<int>(buttons_.size()), 0});
+  buttons_.push_back(std::move(button));
   return left;
 }
 
 void SettingsPanel::AddPath(int page, bool model, float left, float right, float center) {
-  const float gap = Px(config::kPillGap);
-  float x = AddPill(page, model ? Action::kChangeModel : Action::kChangeGallery, config::kPillChange, nullptr, right, center, true) - gap;
-  x = AddPill(page, model ? Action::kOpenModel : Action::kOpenGallery, config::kPillOpen, nullptr, x, center, true) - gap;
+  const float gap = Px(config::kButtonGap);
+  float x = AddButton(page, model ? Action::kChangeModel : Action::kChangeGallery, config::kButtonChange, nullptr, right, center, true) - gap;
+  x = AddButton(page, model ? Action::kOpenModel : Action::kOpenGallery, config::kButtonOpen, nullptr, x, center, true) - gap;
   const bool custom = !(model ? settings_.erase_model : settings_.gallery_folder).empty();
-  x = AddPill(page, model ? Action::kDefaultModel : Action::kDefaultGallery, config::kPillDefault, nullptr, x, center, custom);
+  x = AddButton(page, model ? Action::kDefaultModel : Action::kDefaultGallery, config::kButtonDefault, nullptr, x, center, custom);
 
   PathRow row;
   row.model = model;
@@ -751,7 +685,7 @@ int SettingsPanel::Find(POINT point) const {
   for (size_t i = 0; i < targets_.size(); ++i) {
     const Target& target = targets_[i];
     if (target.page >= 0 && target.page != page_) continue;
-    if (target.kind == Kind::kPill && !pills_[target.index].shown) continue;
+    if (target.kind == Kind::kButton && !buttons_[target.index].shown) continue;
     if (PtInRect(&target.rect, point)) return static_cast<int>(i);
   }
   return -1;
@@ -774,10 +708,10 @@ void SettingsPanel::SetHover(int target) {
         choice.veils[t.option].To(device(), now, on && t.option != choice.chosen ? body.secondary.hover_alpha : 0.0f, config::kSetupHover);
         break;
       }
-      case Kind::kPill: {
-        Pill& pill = pills_[t.index];
-        pill.veil.To(device(), now, on ? body.secondary.hover_alpha * (pressed_ == index ? 2.0f : 1.0f) : 0.0f, config::kSetupHover);
-        if (!on && pill.confirming) Confirming(pill, false);
+      case Kind::kButton: {
+        Button& button = buttons_[t.index];
+        button.veil.To(device(), now, on ? body.secondary.hover_alpha * (pressed_ == index ? 2.0f : 1.0f) : 0.0f, config::kSetupHover);
+        if (!on && button.confirming) Confirming(button, false);
         break;
       }
       default:
@@ -835,25 +769,20 @@ void SettingsPanel::Press(int target, bool down) {
       control.on_alpha.To(device(), now, control.on ? 1.0f : 0.0f, config::kSwitchColor);
       break;
     }
-    case Kind::kPill: {
-      Pill& pill = pills_[t.index];
-      pill.press.To(device(), now, down ? config::kSetupPressScale : 1.0f, config::kSetupPress);
+    case Kind::kButton: {
+      Button& button = buttons_[t.index];
+      button.press.To(device(), now, down ? config::kSetupPressScale : 1.0f, config::kSetupPress);
       const float hover = Body(light_).secondary.hover_alpha;
-      pill.veil.To(device(), now, down ? hover * 2.0f : hover_ == target ? hover : 0.0f, config::kSetupHover);
+      button.veil.To(device(), now, down ? hover * 2.0f : hover_ == target ? hover : 0.0f, config::kSetupHover);
       break;
     }
-    case Kind::kSlider:
-      sliders_[t.index].grow.To(device(), now, down ? config::kSliderGrowScale : 1.0f, config::kSliderGrow);
-      break;
     default:
       break;
   }
 }
 
 void SettingsPanel::OnMove(POINT point) {
-  if (sliding_) {
-    SlideTo(point);
-  } else if (pressed_ >= 0) {
+  if (pressed_ >= 0) {
     SetHover(Find(point) == pressed_ ? pressed_ : -1);
   } else {
     SetHover(Find(point));
@@ -874,10 +803,6 @@ bool SettingsPanel::OnDown(POINT point) {
   hover_ = -1;
   SetHover(target);
   Press(target, true);
-  if (targets_[target].kind == Kind::kSlider) {
-    sliding_ = true;
-    SlideTo(point);
-  }
   compositor_.Commit();
   return true;
 }
@@ -888,13 +813,7 @@ void SettingsPanel::OnUp(POINT point) {
   pressed_ = -1;
   const Target& t = targets_[target];
   const bool inside = Find(point) == target;
-  if (t.kind == Kind::kSlider) {
-    sliding_ = false;
-    Press(target, false);
-    wchar_t text[32];
-    swprintf_s(text, L"%g", sliders_[t.index].value);
-    if (std::fabs(sliders_[t.index].value - settings_.dwell_seconds) > 1e-9) Save(kKeyDwellSeconds, text);
-  } else if (t.kind == Kind::kSwitch) {
+  if (t.kind == Kind::kSwitch) {
     if (inside) Toggle(switches_[t.index]);
     Press(target, false);
   } else {
@@ -911,12 +830,6 @@ void SettingsPanel::OnCancel() {
   const int target = pressed_;
   pressed_ = -1;
   Press(target, false);
-  if (sliding_) {
-    sliding_ = false;
-    wchar_t text[32];
-    swprintf_s(text, L"%g", sliders_[targets_[target].index].value);
-    Save(kKeyDwellSeconds, text);
-  }
   SetHover(-1);
   compositor_.Commit();
 }
@@ -943,8 +856,8 @@ void SettingsPanel::Activate(int target) {
     case Kind::kChoice:
       if (t.option != choices_[t.index].chosen) Choose(choices_[t.index], t.option);
       break;
-    case Kind::kPill:
-      RunAction(pills_[t.index].action);
+    case Kind::kButton:
+      RunAction(buttons_[t.index].action);
       break;
     default:
       break;
@@ -990,54 +903,30 @@ void SettingsPanel::Choose(Choice& choice, int option) {
     case Field::kEraseOn:
       Save(kKeyEraseOnProcessor, option == 1 ? L"1" : L"0");
       break;
+    case Field::kDwell:
+      Save(kKeyDwellSeconds, Number(dwell_options_[option]));
+      break;
     default:
       break;
   }
 }
 
-void SettingsPanel::SlideTo(POINT point) {
-  if (pressed_ < 0 || targets_[pressed_].kind != Kind::kSlider) return;
-  Slider& slider = sliders_[targets_[pressed_].index];
-  const double range = config::kDwellSliderMax - config::kDwellSliderMin;
-  const double fraction = std::clamp((point.x - slider.track_left) / std::max(slider.track_span, 1.0f), 0.0f, 1.0f);
-  const double value = config::kDwellSliderMin + std::round(fraction * range / config::kDwellSliderStep) * config::kDwellSliderStep;
-  if (std::fabs(value - slider.value) < 1e-9) return;
-  slider.value = value;
-  const float position = slider.local_left + static_cast<float>((value - config::kDwellSliderMin) / range) * slider.track_span;
-  slider.position.To(device(), compositor_.Now(), position, config::kSlider);
-  ShowValue(slider);
-}
-
-void SettingsPanel::ShowValue(Slider& slider) {
-  const double steps = (slider.value - config::kDwellSliderMin) / config::kDwellSliderStep;
-  const long step = std::lround(steps);
-  if (std::fabs(steps - step) < 1e-6 && step >= 0 && step < static_cast<long>(slider.values.size())) {
-    slider.readout->SetContent(slider.values[step].Get());
-    slider.readout->SetOffsetX(static_cast<float>(slider.value_offsets[step].x));
-    slider.readout->SetOffsetY(static_cast<float>(slider.value_offsets[step].y));
-  } else {
-    slider.readout->SetContent(slider.odd_value.Get());
-    slider.readout->SetOffsetX(static_cast<float>(slider.odd_offset.x));
-    slider.readout->SetOffsetY(static_cast<float>(slider.odd_offset.y));
-  }
-}
-
-SettingsPanel::Pill* SettingsPanel::FindPill(Action action) {
-  for (Pill& pill : pills_) {
-    if (pill.action == action) return &pill;
+SettingsPanel::Button* SettingsPanel::FindButton(Action action) {
+  for (Button& button : buttons_) {
+    if (button.action == action) return &button;
   }
   return nullptr;
 }
 
-void SettingsPanel::ShowPill(Pill& pill, bool shown) {
-  if (pill.shown == shown) return;
-  pill.shown = shown;
-  pill.alpha.To(device(), compositor_.Now(), shown ? 1.0f : 0.0f, config::kSetupFade);
+void SettingsPanel::ShowButton(Button& button, bool shown) {
+  if (button.shown == shown) return;
+  button.shown = shown;
+  button.alpha.To(device(), compositor_.Now(), shown ? 1.0f : 0.0f, config::kSetupFade);
 }
 
-void SettingsPanel::Confirming(Pill& pill, bool on) {
-  pill.confirming = on;
-  pill.danger.To(device(), compositor_.Now(), on ? 1.0f : 0.0f, config::kSetupFade);
+void SettingsPanel::Confirming(Button& button, bool on) {
+  button.confirming = on;
+  button.danger.To(device(), compositor_.Now(), on ? 1.0f : 0.0f, config::kSetupFade);
 }
 
 void SettingsPanel::RunAction(Action action) {
@@ -1074,12 +963,12 @@ void SettingsPanel::RunAction(Action action) {
       Save(kKeyEraseModel, L"");
       break;
     case Action::kReset: {
-      Pill* pill = FindPill(Action::kReset);
-      if (pill != nullptr && !pill->confirming) {
-        Confirming(*pill, true);
+      Button* button = FindButton(Action::kReset);
+      if (button != nullptr && !button->confirming) {
+        Confirming(*button, true);
         return;
       }
-      if (pill != nullptr) Confirming(*pill, false);
+      if (button != nullptr) Confirming(*button, false);
       ResetUserSettings();
       ReloadSettings();
       settings_ = CurrentSettings();
@@ -1089,8 +978,8 @@ void SettingsPanel::RunAction(Action action) {
     }
   }
   for (PathRow& row : paths_) ShowPath(row, true);
-  if (Pill* pill = FindPill(Action::kDefaultGallery)) ShowPill(*pill, !settings_.gallery_folder.empty());
-  if (Pill* pill = FindPill(Action::kDefaultModel)) ShowPill(*pill, !settings_.erase_model.empty());
+  if (Button* button = FindButton(Action::kDefaultGallery)) ShowButton(*button, !settings_.gallery_folder.empty());
+  if (Button* button = FindButton(Action::kDefaultModel)) ShowButton(*button, !settings_.erase_model.empty());
 }
 
 void SettingsPanel::Save(const wchar_t* key, const std::wstring& value) {

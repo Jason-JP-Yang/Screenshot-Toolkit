@@ -128,8 +128,8 @@ struct SettingsPalette {
   uint32_t off_knob;  // and its knob.
   uint32_t on;
   uint32_t on_knob;
-  uint32_t groove;    // The track of a choice and of the slider.
-  uint32_t pill;      // The chosen choice, the slider's fill and thumb.
+  uint32_t groove;    // The track of a choice, and the face of a button.
+  uint32_t pill;      // The chosen option of a choice.
   uint32_t pill_ink;
   uint32_t border;    // Around the window on Windows 11, and around it while it moves into Settings.
 };

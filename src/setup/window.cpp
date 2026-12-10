@@ -182,8 +182,8 @@ class SetupWindow final : private SettingsPanel::Host {
     Look look = Look::kPrimary;
   };
 
-  // A face under a clip that is a pill at rest and a thin bar while setup works, with the bar's track and fill, a veil
-  // for hover and press, the label, and outside the clip the ring the keyboard's focus puts around it.
+  // A face under a clip that is a soft-cornered rectangle at rest and a thin bar while setup works, with the bar's track
+  // and fill, a veil for hover and press, the label, and outside the clip the ring the keyboard's focus puts around it.
   struct ButtonVisuals {
     RECT rect{};
     int label_pixels = 0;
@@ -749,9 +749,9 @@ void SetupWindow::SetPiece(Piece& piece, const Image& image) {
 SetupWindow::Heading SetupWindow::MakeHeading() const {
   const config::SetupPalette& colors = palette();
   Heading heading;
-  const float left = Px(config::kHeaderLeft);
-  const float top = Px(config::kHeaderTop);
   const float logo = Px(config::kHeaderLogo);
+  const float left = Px(config::kSectionsLeft) - LogoInset(static_cast<int>(logo));
+  const float top = Px(config::kHeaderTop);
   heading.pen = left + logo + Px(config::kHeaderGap);
   heading.title_baseline = top + Px(config::kHeaderTitleBaseline);
   heading.version_baseline = top + Px(config::kHeaderLineBaseline);
@@ -850,6 +850,7 @@ void SetupWindow::PlaceRows() {
   const Place line_places[2] = {Place::kUpdateLine, Place::kStatusLine};
   const Place button_places[2] = {Place::kUpdateButton, Place::kStatusButton};
   const int pixels = static_cast<int>(Px(config::kRowFontSize));
+  const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
   for (int i = 0; i < 2; ++i) {
     const RECT row = panel_->PlaceRect(line_places[i]);
     lines_[i] = Slot{};
@@ -860,7 +861,7 @@ void SetupWindow::PlaceRows() {
     lines_[i].color = palette().title;
     BuildSlot(lines_[i], panel_->PlaceParent(line_places[i]));
     ShowText(lines_[i], LineText(lines_[i], line_text_[i]), false);
-    BuildButton(i, panel_->PlaceRect(button_places[i]), panel_->PlaceParent(button_places[i]), pixels);
+    BuildButton(i, panel_->PlaceRect(button_places[i]), panel_->PlaceParent(button_places[i]), label_pixels);
   }
 }
 
@@ -997,7 +998,8 @@ void SetupWindow::BuildButton(int index, const RECT& rect, IDCompositionVisual* 
   const int ring_width = static_cast<int>(w + (gap + stroke) * 2.0f);
   const int ring_height = static_cast<int>(h + (gap + stroke) * 2.0f);
   b.ring = compositor_.CreateVisual();
-  b.ring->SetContent(compositor_.CreateSurface(RenderRoundedOutline(ring_width, ring_height, ring_height * 0.5f, stroke, palette().focus), false).Get());
+  const float corner = Px(config::kControlRadius);
+  b.ring->SetContent(compositor_.CreateSurface(RenderRoundedOutline(ring_width, ring_height, corner + gap + stroke, stroke, palette().focus), false).Get());
   b.ring->SetOffsetX(rect.left - gap - stroke);
   b.ring->SetOffsetY(rect.top - gap - stroke);
   b.ring_effect = compositor_.CreateEffectGroup();
@@ -1018,7 +1020,7 @@ void SetupWindow::BuildButton(int index, const RECT& rect, IDCompositionVisual* 
   b.shown.Snap(hidden_[index] ? 0.0f : 1.0f);
   b.top.Snap(bar ? bar_top : 0.0f);
   b.bottom.Snap(bar ? bar_top + thickness : h);
-  b.radius.Snap(bar ? thickness * 0.5f : h * 0.5f);
+  b.radius.Snap(bar ? thickness * 0.5f : corner);
 
   const TextLine label = ButtonText(state, label_pixels);
   b.label_baseline = std::round((h + label.cap_height) * 0.5f);
@@ -1081,7 +1083,7 @@ void SetupWindow::UnfoldFromBar(const std::wstring& text, Look look) {
   bar_ = false;
   b.top.To(device(), now, 0.0f, config::kSetupMorph);
   b.bottom.To(device(), now, h, config::kSetupMorph);
-  b.radius.To(device(), now, h * 0.5f, config::kSetupMorph);
+  b.radius.To(device(), now, Px(config::kControlRadius), config::kSetupMorph);
   b.track_alpha.To(device(), now, 0.0f, config::kSetupFade);
   b.fill_alpha.To(device(), now, 0.0f, config::kSetupFade);
   SetButton(0, text, look, true);

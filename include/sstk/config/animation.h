@@ -192,9 +192,6 @@ inline constexpr float kPageRise = 8.0f;
 inline constexpr SpringSpec kSwitchLeading{0.22f, 0.78f};
 inline constexpr SpringSpec kSwitchTrailing{0.32f, 0.84f};
 inline constexpr SpringSpec kSwitchColor{0.20f, 1.0f};
-inline constexpr SpringSpec kSlider{0.12f, 1.0f};
-inline constexpr SpringSpec kSliderGrow{0.20f, 0.80f};
-inline constexpr float kSliderGrowScale = 1.15f;  // The thumb, held.
 inline constexpr SpringSpec kPathFade{0.24f, 1.0f};
 
 }  // namespace sstk::config

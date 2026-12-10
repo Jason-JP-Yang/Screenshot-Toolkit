@@ -766,6 +766,8 @@ float BracketDistance(float x, float y, float line, float bend, float tip) {
 
 }  // namespace
 
+float LogoInset(int size) { return std::max(std::round(16.0f * (static_cast<float>(size) / 256.0f)), 1.0f); }
+
 Image RenderLogo(int size) {
   Image logo = Image::Allocate(size, size);
   if (!logo) return logo;
@@ -774,7 +776,7 @@ Image RenderLogo(int size) {
   const float s = static_cast<float>(size);
   const float k = s / 256.0f;
   const bool fitted = size < 128;
-  const float inset = std::max(std::round(16.0f * k), 1.0f);
+  const float inset = LogoInset(size);
   const float tile_half = s * 0.5f - inset;
   const float tile_radius = 54.0f * k;
   const float stroke = fitted ? std::max(std::round(13.0f * k), 1.0f) : 13.0f * k;

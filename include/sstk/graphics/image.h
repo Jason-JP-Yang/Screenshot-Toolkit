@@ -174,6 +174,8 @@ Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color);
 // The program's icon: three viewfinder brackets on a graphite tile, the fourth corner a screenshot. Each size is
 // fitted to whole pixels on its own.
 Image RenderLogo(int size);
+// How far in from its edges the logo's tile is drawn.
+float LogoInset(int size);
 
 // The ring of a rounded rectangle, `stroke` pixels wide inside its edge. Color is 0xRRGGBB.
 Image RenderRoundedOutline(int width, int height, float radius, float stroke, uint32_t color);

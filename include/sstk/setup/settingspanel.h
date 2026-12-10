@@ -1,13 +1,13 @@
-// Settings, as the About window opens into it: the sections down the left, and the chosen one's page of rows on
-// rounded cards. Every choice is saved to this user's settings.ini the moment it is made, and the application running in
-// this session takes it up at once. The window around it keeps the heading, the frame, and two rows' worth of its own:
-// the update line and button on Updates, and the running line and Quit or Quick Restart on General.
+// Settings, as the About window opens into it: the sections down the left, and the chosen one's page of rows on cards.
+// Every row is set with a switch, a choice, or buttons, all buttons one size. Every choice is saved to this user's
+// settings.ini the moment it is made, and the application running in this session takes it up at once. The window
+// around it keeps the heading, the frame, and two rows' worth of its own: the update line and button on Updates, and the
+// running line and Quit or Quick Restart on General.
 #pragma once
 
 #include "sstk/base/settings.h"
 #include "sstk/graphics/compositor.h"
 
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -56,9 +56,9 @@ class SettingsPanel {
   bool OnKey(WPARAM key);
 
  private:
-  enum class Field { kTheme, kCaptureKey, kEditorKey, kFlash, kShowInShots, kClipboard, kBin, kEraseOn, kAutoUpdate };
+  enum class Field { kTheme, kCaptureKey, kEditorKey, kFlash, kDwell, kShowInShots, kClipboard, kBin, kEraseOn, kAutoUpdate };
   enum class Action { kOpenGallery, kChangeGallery, kDefaultGallery, kOpenModel, kChangeModel, kDefaultModel, kReset };
-  enum class Kind { kSection, kSwitch, kChoice, kSlider, kPill };
+  enum class Kind { kSection, kSwitch, kChoice, kButton };
 
   struct Fader {
     ComPtr<IDCompositionVisual> visual[2];
@@ -110,25 +110,7 @@ class SettingsPanel {
     std::vector<AnimFloat> veils;
   };
 
-  struct Slider {
-    double value = 0.0;
-    float track_left = 0.0f;  // Client x where the thumb's center is at the least value,
-    float track_span = 0.0f;  // and how far it travels to the most.
-    float local_left = 0.0f;  // The same, in the slider's own coordinates.
-    float radius = 0.0f;
-    ComPtr<IDCompositionRectangleClip> fill_clip;
-    ComPtr<IDCompositionVisual> thumb;
-    ComPtr<IDCompositionScaleTransform> thumb_scale;
-    AnimFloat position;
-    AnimFloat grow;
-    ComPtr<IDCompositionVisual> readout;
-    std::vector<ComPtr<IDCompositionSurface>> values;  // One per step, drawn ahead.
-    std::vector<POINT> value_offsets;
-    ComPtr<IDCompositionSurface> odd_value;  // A value set by hand between or past the steps.
-    POINT odd_offset{};
-  };
-
-  struct Pill {
+  struct Button {
     Action action;
     RECT rect{};
     bool shown = true;
@@ -179,9 +161,9 @@ class SettingsPanel {
   // Returns where the label ends.
   float AddLabel(IDCompositionVisual* page, const wchar_t* text, float left, float center);
   void AddSwitch(int page, Field field, bool on, const RECT& row, float right);
-  void AddChoice(int page, Field field, std::initializer_list<const wchar_t*> options, int chosen, float right, float center);
-  void AddSlider(int page, float right, float center);
-  float AddPill(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown);
+  void AddChoice(int page, Field field, const std::vector<std::wstring>& options, int chosen, float right, float center);
+  // Returns its left edge.
+  float AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown);
   void AddPath(int page, bool model, float left, float right, float center);
 
   int Find(POINT point) const;
@@ -191,15 +173,13 @@ class SettingsPanel {
   void Activate(int target);
   void Toggle(Switch& control);
   void Choose(Choice& choice, int option);
-  void SlideTo(POINT point);
-  void ShowValue(Slider& slider);
-  void ShowPill(Pill& pill, bool shown);
-  void Confirming(Pill& pill, bool on);
+  void ShowButton(Button& button, bool shown);
+  void Confirming(Button& button, bool on);
   void ShowPath(PathRow& row, bool animate);
   std::wstring PathText(bool model) const;
   void RunAction(Action action);
   void Save(const wchar_t* key, const std::wstring& value);
-  Pill* FindPill(Action action);
+  Button* FindButton(Action action);
 
   Compositor& compositor_;
   Host& host_;
@@ -214,6 +194,8 @@ class SettingsPanel {
   int page_count_ = 0;
   float page_left_ = 0.0f;
   float page_right_ = 0.0f;
+  float button_width_ = 0.0f;
+  std::vector<double> dwell_options_;
 
   ComPtr<IDCompositionVisual> parent_;
   ComPtr<IDCompositionVisual> root_;
@@ -228,14 +210,12 @@ class SettingsPanel {
   std::vector<Page> pages_;
   std::vector<Switch> switches_;
   std::vector<Choice> choices_;
-  std::vector<Slider> sliders_;
-  std::vector<Pill> pills_;
+  std::vector<Button> buttons_;
   std::vector<PathRow> paths_;
   std::vector<Target> targets_;
   PlaceSpot places_[4];
   int hover_ = -1;
   int pressed_ = -1;
-  bool sliding_ = false;
 };
 
 }  // namespace sstk
