@@ -138,7 +138,23 @@ Image Image::Allocate(int width, int height) {
   return image;
 }
 
-std::shared_ptr<const Image> CaptureScreen(const RECT& bounds) {
+namespace {
+
+// The pointer as it shows on screen, over a copy of the screen whose top-left corner is at `origin`.
+void DrawPointer(HDC dc, POINT origin) {
+  CURSORINFO cursor{sizeof(cursor)};
+  if (!GetCursorInfo(&cursor) || (cursor.flags & CURSOR_SHOWING) == 0 || cursor.hCursor == nullptr) return;
+  ICONINFO icon{};
+  if (!GetIconInfo(cursor.hCursor, &icon)) return;
+  DrawIconEx(dc, cursor.ptScreenPos.x - static_cast<int>(icon.xHotspot) - origin.x, cursor.ptScreenPos.y - static_cast<int>(icon.yHotspot) - origin.y,
+             cursor.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
+  if (icon.hbmMask != nullptr) DeleteObject(icon.hbmMask);
+  if (icon.hbmColor != nullptr) DeleteObject(icon.hbmColor);
+}
+
+}  // namespace
+
+std::shared_ptr<const Image> CaptureScreen(const RECT& bounds, bool pointer) {
   const int width = bounds.right - bounds.left;
   const int height = bounds.bottom - bounds.top;
 
@@ -158,6 +174,7 @@ std::shared_ptr<const Image> CaptureScreen(const RECT& bounds) {
   if (dib != nullptr) {
     HGDIOBJ previous = SelectObject(memory_dc, dib);
     BOOL copied = BitBlt(memory_dc, 0, 0, width, height, screen, bounds.left, bounds.top, SRCCOPY | CAPTUREBLT);
+    if (copied && pointer) DrawPointer(memory_dc, POINT{bounds.left, bounds.top});
     SelectObject(memory_dc, previous);
     if (copied) {
       image = std::make_shared<Image>();
@@ -883,6 +900,12 @@ Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
         const float back = RoundedBoxDistance(x, y, 10.25f, 10.0f, 6.75f, 5.0f, 2.0f);
         const float clear = std::clamp((front - 1.9f) * scale + 0.5f, 0.0f, 1.0f);
         return std::max(line(std::fabs(front)), line(std::fabs(back)) * clear);
+      }
+      case SettingsIcon::kScrolling: {
+        const float page = std::fabs(RoundedBoxDistance(x, y, 12.0f, 12.0f, 6.5f, 8.5f, 2.0f));
+        const float arrow = std::min({SegmentDistance(x, y, 12.0f, 8.0f, 12.0f, 15.5f), SegmentDistance(x, y, 9.5f, 13.0f, 12.0f, 15.5f),
+                                      SegmentDistance(x, y, 14.5f, 13.0f, 12.0f, 15.5f)});
+        return line(std::min(page, arrow));
       }
       case SettingsIcon::kSaving: {
         const float body = std::fabs(RoundedBoxDistance(x, y, 12.0f, 13.75f, 8.5f, 5.75f, 2.0f));

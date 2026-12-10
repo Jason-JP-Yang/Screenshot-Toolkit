@@ -38,8 +38,9 @@ class WindowStream {
   WindowStream(const WindowStream&) = delete;
   WindowStream& operator=(const WindowStream&) = delete;
 
-  // With `borderless`, fails where Windows would draw a border around the window while it is read.
-  bool Start(CaptureDevice& device, HWND window, bool borderless);
+  // With `borderless`, fails where Windows would draw a border around the window while it is read. With `pointer`, the
+  // pictures show the pointer over the window.
+  bool Start(CaptureDevice& device, HWND window, bool borderless, bool pointer);
 
   // Waits for the first picture.
   bool Wait(DWORD ms);
@@ -64,9 +65,10 @@ struct WindowShot {
 };
 
 // The windows' own pictures, taken just after `screen` was read from `monitor`, in virtual screen coordinates. Rounded
-// corners and see-through parts lie over what the screen showed there. A window that cannot be read, or that has moved
-// or changed size since its frame was noted, is left out. The thread is in the multithreaded apartment.
+// corners and see-through parts lie over what the screen showed there. With `pointer`, those Windows Graphics Capture
+// reads show the pointer over them. A window that cannot be read, or that has moved or changed size since its frame
+// was noted, is left out. The thread is in the multithreaded apartment.
 std::vector<WindowShot> GrabWindows(const std::vector<WindowFrame>& windows, const Image& screen, const RECT& monitor, float scale,
-                                    CaptureDevice& device);
+                                    bool pointer, CaptureDevice& device);
 
 }  // namespace sstk

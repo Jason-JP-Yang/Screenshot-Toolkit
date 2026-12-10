@@ -1,5 +1,6 @@
 #include "sstk/capture/screen.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/config/core.h"
 #include "sstk/config/layout.h"
 
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <iterator>
 
 namespace sstk {
 
@@ -219,7 +221,7 @@ WalkState WalkDesktop(HMONITOR monitor, const RECT& bounds) {
 
 }  // namespace
 
-ScreenInfo AnalyzeScreen(HMONITOR monitor) {
+ScreenInfo AnalyzeScreen(HMONITOR monitor, bool no_taskbar) {
   ScreenInfo info;
   info.monitor = monitor;
   MONITORINFO monitor_info{sizeof(monitor_info)};
@@ -270,7 +272,7 @@ ScreenInfo AnalyzeScreen(HMONITOR monitor) {
   }
 
   info.insets = InsetsFrom(state.taskbar, info.bounds);
-  if (info.insets != TaskbarInsets{}) {
+  if (no_taskbar && info.insets != TaskbarInsets{}) {
     RECT without_taskbar = full;
     without_taskbar.left += info.insets.left;
     without_taskbar.top += info.insets.top;
@@ -309,10 +311,16 @@ bool VisibleFrame(HWND window, const RECT& monitor, RECT* visible) {
   return true;
 }
 
+float ThumbnailScale() {
+  const int size = std::clamp(static_cast<int>(CurrentSettings().card_size), 0, static_cast<int>(std::size(config::kCardScales)) - 1);
+  return config::kCardScales[size];
+}
+
 SIZE ThumbnailSize(const RECT& region, float scale) {
   const float region_w = static_cast<float>(region.right - region.left);
   const float region_h = static_cast<float>(region.bottom - region.top);
-  const float fit = std::min({1.0f, config::kCardMaxWidth * scale / region_w, config::kCardMaxHeight * scale / region_h});
+  const float most = scale * ThumbnailScale();
+  const float fit = std::min({1.0f, config::kCardMaxWidth * most / region_w, config::kCardMaxHeight * most / region_h});
   return SIZE{std::max(static_cast<LONG>(std::round(region_w * fit)), 1L),
               std::max(static_cast<LONG>(std::round(region_h * fit)), 1L)};
 }

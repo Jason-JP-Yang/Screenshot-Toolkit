@@ -38,7 +38,7 @@ class Image {
   explicit operator bool() const { return data_ != nullptr; }
 
  private:
-  friend std::shared_ptr<const Image> CaptureScreen(const RECT& bounds);
+  friend std::shared_ptr<const Image> CaptureScreen(const RECT& bounds, bool pointer);
   void Reset();
 
   int width_ = 0;
@@ -47,8 +47,9 @@ class Image {
   HBITMAP dib_ = nullptr;
 };
 
-// Copies a rectangle of the virtual screen. Windows marked as excluded from capture are not included.
-std::shared_ptr<const Image> CaptureScreen(const RECT& bounds);
+// Copies a rectangle of the virtual screen, with the pointer drawn where it shows if `pointer`. Windows marked as
+// excluded from capture are not included.
+std::shared_ptr<const Image> CaptureScreen(const RECT& bounds, bool pointer);
 
 // Fast 2x box reduction.
 Image Halve(const Image& source);
@@ -168,7 +169,7 @@ float MeasureText(const wchar_t* text, int font_pixels, const TextStyle& style);
 Image RenderCloseGlyph(int size, float stroke, uint32_t color);
 
 // The Settings window's sections, as line icons on a 24-unit grid. Color is 0xRRGGBB.
-enum class SettingsIcon { kGeneral, kCapture, kThumbnails, kSaving, kEraser, kUpdates };
+enum class SettingsIcon { kGeneral, kCapture, kThumbnails, kScrolling, kSaving, kEraser, kUpdates };
 Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color);
 
 // The program's icon: three viewfinder brackets on a graphite tile, the fourth corner a screenshot. Each size is

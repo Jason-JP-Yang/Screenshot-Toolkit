@@ -1,5 +1,6 @@
 #include "sstk/scroll/recorder.h"
 
+#include "sstk/base/settings.h"
 #include "sstk/base/workers.h"
 #include "sstk/capture/screen.h"
 #include "sstk/capture/window.h"
@@ -73,6 +74,7 @@ class Session : private Stitcher::Sink {
   HDC memory_ = nullptr;  // What the screen is read into a reading through.
   DWORD own_process_ = 0;
   double started_ = 0.0;
+  const Settings settings_ = CurrentSettings();  // As they were when it started.
   RECT window_rect_{};
   RECT watch_{};  // The window's visible frame, in monitor pixels: whole when read by itself, or as far as the screen shows it.
   double last_change_ = 0.0;
@@ -121,7 +123,7 @@ Session::Session(ScrollRequest request)
   last_change_ = started_;
   GetWindowRect(request_.window, &window_rect_);
   stream_ = std::make_unique<WindowStream>();
-  if (stream_->Start(device_, request_.window, false) && stream_->Wait(config::kScrollPictureWaitMs)) {
+  if (stream_->Start(device_, request_.window, false, false) && stream_->Wait(config::kScrollPictureWaitMs)) {
     watch_ = stream_->frame();
   } else {
     stream_.reset();
@@ -327,7 +329,7 @@ bool Session::FindArea(bool wheel, RECT* area, RECT* frame) {
 }
 
 void Session::StepWaiting(double now, POINT cursor) {
-  if (now - started_ >= config::kScrollStartSeconds) {
+  if (now - started_ >= settings_.scroll_start_seconds) {
     End(false);
     return;
   }
@@ -379,7 +381,7 @@ bool Session::Lock(const RECT& area, const RECT& frame, int after, POINT local, 
   OffsetRect(&follow_, watch_.left, watch_.top);
   const int width = area.right - area.left;
   const int height = area.bottom - area.top;
-  limit_rows_ = std::max(std::min(config::kScrollMaxHeight, config::kScrollMaxPixels / width), height);
+  limit_rows_ = std::max(std::min(settings_.scroll_max_height, config::kScrollMaxPixels / width), height);
   head_rect_ = RECT{follow_.left, frame.top + watch_.top, follow_.right, follow_.top};
   tail_rect_ = RECT{follow_.left, follow_.bottom, follow_.right, frame.bottom + watch_.top};
   head_rows_ = head_rect_.bottom - head_rect_.top;
@@ -420,7 +422,7 @@ bool Session::Lock(const RECT& area, const RECT& frame, int after, POINT local, 
 }
 
 void Session::StepLocked(double now, POINT cursor) {
-  if (now - last_scroll_ >= config::kScrollIdleSeconds) {
+  if (now - last_scroll_ >= settings_.scroll_idle_seconds) {
     End(false);
     return;
   }

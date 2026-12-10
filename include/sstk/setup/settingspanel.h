@@ -56,7 +56,6 @@ class SettingsPanel {
   bool OnKey(WPARAM key);
 
  private:
-  enum class Field { kTheme, kCaptureKey, kEditorKey, kFlash, kDwell, kShowInShots, kClipboard, kBin, kEraseOn, kAutoUpdate };
   enum class Action { kOpenGallery, kChangeGallery, kDefaultGallery, kOpenModel, kChangeModel, kDefaultModel, kReset };
   enum class Kind { kSection, kSwitch, kChoice, kButton };
 
@@ -84,8 +83,15 @@ class SettingsPanel {
     AnimFloat rise;
   };
 
+  // A choice's options: how each is shown, how settings.ini spells it, and which is chosen.
+  struct Options {
+    std::vector<std::wstring> labels;
+    std::vector<std::wstring> values;
+    int chosen = 0;
+  };
+
   struct Switch {
-    Field field;
+    const wchar_t* key = nullptr;
     bool on = false;
     float rest_left[2] = {};
     float rest_right[2] = {};
@@ -98,7 +104,8 @@ class SettingsPanel {
   };
 
   struct Choice {
-    Field field;
+    const wchar_t* key = nullptr;
+    std::vector<std::wstring> values;
     int chosen = 0;
     std::vector<float> lefts;  // Of each option's pill, in the choice's own coordinates,
     std::vector<float> rights;
@@ -160,8 +167,8 @@ class SettingsPanel {
   float AddGroup(IDCompositionVisual* page, float top, int rows, float left, float right);
   // Returns where the label ends.
   float AddLabel(IDCompositionVisual* page, const wchar_t* text, float left, float center);
-  void AddSwitch(int page, Field field, bool on, const RECT& row, float right);
-  void AddChoice(int page, Field field, const std::vector<std::wstring>& options, int chosen, float right, float center);
+  void AddSwitch(int page, const wchar_t* key, bool on, const RECT& row, float right);
+  void AddChoice(int page, const wchar_t* key, Options options, float right, float center);
   // Returns its left edge.
   float AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float center, bool shown);
   void AddPath(int page, bool model, float left, float right, float center);
@@ -195,7 +202,6 @@ class SettingsPanel {
   float page_left_ = 0.0f;
   float page_right_ = 0.0f;
   float button_width_ = 0.0f;
-  std::vector<double> dwell_options_;
 
   ComPtr<IDCompositionVisual> parent_;
   ComPtr<IDCompositionVisual> root_;

@@ -36,13 +36,77 @@ std::wstring AllocateFilePath(const SYSTEMTIME& time) {
   const std::wstring folder = GalleryFolder();
   if (folder.empty()) return {};
 
-  wchar_t stem[64];
-  swprintf_s(stem, config::kFileNameFormat, time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
-  std::wstring path = folder + L"\\" + stem + L".png";
+  const Settings settings = CurrentSettings();
+  const std::wstring stem = folder + L"\\" + ShotFileName(time, settings.file_naming);
+  const std::wstring extension = ShotFileExtension(settings.file_format);
+  std::wstring path = stem + extension;
   for (int suffix = 2; GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; ++suffix) {
-    path = folder + L"\\" + stem + L" (" + std::to_wstring(suffix) + L").png";
+    path = stem + L" (" + std::to_wstring(suffix) + L")" + extension;
   }
   return path;
+}
+
+// The file's format follows its name, which was given once, so a shot saved again after an edit keeps it.
+bool IsJpeg(const std::wstring& path) {
+  const std::wstring extension = ShotFileExtension(config::FileFormat::kJpeg);
+  return path.size() > extension.size() && _wcsicmp(path.c_str() + path.size() - extension.size(), extension.c_str()) == 0;
+}
+
+// How a JPEG frame is encoded: at kJpegQuality, with color at the full resolution of the rest. Before the frame begins.
+void SetJpegOptions(IPropertyBag2* options) {
+  if (options == nullptr) return;
+  PROPBAG2 names[2] = {};
+  names[0].pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+  names[1].pstrName = const_cast<LPOLESTR>(L"JpegYCrCbSubsampling");
+  VARIANT values[2] = {};
+  values[0].vt = VT_R4;
+  values[0].fltVal = config::kJpegQuality;
+  values[1].vt = VT_UI1;
+  values[1].bVal = static_cast<BYTE>(WICJpegYCrCbSubsampling444);
+  options->Write(2, names, values);
+}
+
+// A region of a frame encoded into memory, as a PNG or a JPEG.
+bool EncodeFrame(IWICImagingFactory* factory, const Image& frame, const RECT& region, bool jpeg, ComPtr<IStream>* out) {
+  auto ok = [](HRESULT result, const char* step) {
+    if (FAILED(result)) Trace("save: %s failed with %08lx", step, result);
+    return SUCCEEDED(result);
+  };
+  ComPtr<IStream> stream;
+  if (!ok(CreateStreamOnHGlobal(nullptr, TRUE, &stream), "stream")) return false;
+  ComPtr<IWICBitmapEncoder> encoder;
+  if (!ok(factory->CreateEncoder(jpeg ? GUID_ContainerFormatJpeg : GUID_ContainerFormatPng, nullptr, &encoder), "encoder")) return false;
+  if (!ok(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder init")) return false;
+
+  ComPtr<IWICBitmapFrameEncode> target;
+  ComPtr<IPropertyBag2> options;
+  if (!ok(encoder->CreateNewFrame(&target, &options), "new frame")) return false;
+  if (jpeg) SetJpegOptions(options.Get());
+  if (!ok(target->Initialize(options.Get()), "frame init")) return false;
+
+  const int width = region.right - region.left;
+  const int height = region.bottom - region.top;
+  if (!ok(target->SetSize(width, height), "size")) return false;
+  if (!ok(target->SetResolution(96.0, 96.0), "resolution")) return false;
+  WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+  if (!ok(target->SetPixelFormat(&format), "pixel format")) return false;
+
+  ComPtr<IWICBitmap> source;
+  if (!ok(factory->CreateBitmapFromMemory(frame.width(), frame.height(), GUID_WICPixelFormat32bppBGR, frame.stride(), frame.stride() * frame.height(),
+                                          const_cast<BYTE*>(frame.data()), &source), "source")) {
+    return false;
+  }
+  ComPtr<IWICFormatConverter> converter;
+  if (!ok(factory->CreateFormatConverter(&converter), "converter")) return false;
+  if (!ok(converter->Initialize(source.Get(), format, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom), "converter init")) {
+    return false;
+  }
+
+  WICRect crop{region.left, region.top, width, height};
+  if (!ok(target->WriteSource(converter.Get(), &crop), "write")) return false;
+  if (!ok(target->Commit(), "frame commit") || !ok(encoder->Commit(), "encoder commit")) return false;
+  *out = std::move(stream);
+  return true;
 }
 
 // Puts a finished temporary file in the place of the real one.
@@ -383,6 +447,7 @@ bool Store::SaveWholeToDisk(Shot& shot, const LongImage& image) {
   };
   if (!EnsureCodec()) return false;
   const std::wstring temporary = shot.path + L".tmp";
+  const bool jpeg = IsJpeg(shot.path);
   const int width = image.width();
   const int height = image.height();
   const UINT stride = static_cast<UINT>((width * 3 + 3) & ~3);
@@ -394,10 +459,12 @@ bool Store::SaveWholeToDisk(Shot& shot, const LongImage& image) {
     ComPtr<IPropertyBag2> options;
     WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
     written = ok(codec_factory_->CreateStream(&stream), "stream") && ok(stream->InitializeFromFilename(temporary.c_str(), GENERIC_WRITE), "file") &&
-              ok(codec_factory_->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "encoder") &&
-              ok(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder init") && ok(encoder->CreateNewFrame(&target, &options), "new frame") &&
-              ok(target->Initialize(options.Get()), "frame init") && ok(target->SetSize(width, height), "size") && ok(target->SetResolution(96.0, 96.0), "resolution") &&
-              ok(target->SetPixelFormat(&format), "pixel format") && IsEqualGUID(format, GUID_WICPixelFormat24bppBGR);
+              ok(codec_factory_->CreateEncoder(jpeg ? GUID_ContainerFormatJpeg : GUID_ContainerFormatPng, nullptr, &encoder), "encoder") &&
+              ok(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder init") && ok(encoder->CreateNewFrame(&target, &options), "new frame");
+    if (written && jpeg) SetJpegOptions(options.Get());
+    written = written && ok(target->Initialize(options.Get()), "frame init") && ok(target->SetSize(width, height), "size") &&
+              ok(target->SetResolution(96.0, 96.0), "resolution") && ok(target->SetPixelFormat(&format), "pixel format") &&
+              IsEqualGUID(format, GUID_WICPixelFormat24bppBGR);
     std::vector<uint8_t> rows(static_cast<size_t>(stride) * kLongChunkRows);
     for (int row = 0; written && row < height; row += kLongChunkRows) {
       const int count = std::min(kLongChunkRows, height - row);
@@ -424,61 +491,29 @@ bool Store::SaveToDisk(Shot& shot, const std::shared_ptr<const Image>& frame_poi
     return false;
   }
 
-  HRESULT hr = S_OK;
-  auto ok = [&hr](HRESULT result, const char* step) {
-    hr = result;
-    if (FAILED(result)) Trace("save: %s failed with %08lx", step, result);
-    return SUCCEEDED(result);
-  };
-
   if (!EnsureCodec()) return false;
 
-  ComPtr<IStream> stream;
-  if (!ok(CreateStreamOnHGlobal(nullptr, TRUE, &stream), "stream")) return false;
-  ComPtr<IWICBitmapEncoder> encoder;
-  if (!ok(codec_factory_->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "encoder")) return false;
-  if (!ok(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder init")) return false;
-
-  ComPtr<IWICBitmapFrameEncode> target;
-  ComPtr<IPropertyBag2> options;
-  if (!ok(encoder->CreateNewFrame(&target, &options), "new frame")) return false;
-  if (!ok(target->Initialize(options.Get()), "frame init")) return false;
-
-  const int width = region.right - region.left;
-  const int height = region.bottom - region.top;
-  if (!ok(target->SetSize(width, height), "size")) return false;
-  if (!ok(target->SetResolution(96.0, 96.0), "resolution")) return false;
-  WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
-  if (!ok(target->SetPixelFormat(&format), "pixel format")) return false;
-
   const Image& frame = *frame_pointer;
-  ComPtr<IWICBitmap> source;
-  if (!ok(codec_factory_->CreateBitmapFromMemory(frame.width(), frame.height(), GUID_WICPixelFormat32bppBGR,
-                                                 frame.stride(), frame.stride() * frame.height(),
-                                                 const_cast<BYTE*>(frame.data()), &source), "source")) {
-    return false;
-  }
-  ComPtr<IWICFormatConverter> converter;
-  if (!ok(codec_factory_->CreateFormatConverter(&converter), "converter")) return false;
-  if (!ok(converter->Initialize(source.Get(), format, WICBitmapDitherTypeNone, nullptr, 0.0,
-                                WICBitmapPaletteTypeCustom), "converter init")) {
-    return false;
-  }
-
-  WICRect crop{region.left, region.top, width, height};
-  if (!ok(target->WriteSource(converter.Get(), &crop), "write")) return false;
-  if (!ok(target->Commit(), "frame commit") || !ok(encoder->Commit(), "encoder commit")) return false;
+  const bool jpeg = IsJpeg(shot.path);
+  ComPtr<IStream> stream;
+  if (!EncodeFrame(codec_factory_.Get(), frame, region, jpeg, &stream)) return false;
   if (!WriteFileAtomically(shot.path, stream.Get())) {
     Trace("save: could not write the file, error %lu", GetLastError());
     return false;
   }
 
-  // The first encode of the whole frame doubles as the in-memory archive.
-  const bool whole_frame = width == frame.width() && height == frame.height();
+  // The first encode of the whole frame doubles as the in-memory archive, which must lose nothing: beside a JPEG it is
+  // a PNG of its own.
+  const bool whole_frame = region.right - region.left == frame.width() && region.bottom - region.top == frame.height();
+  if (!whole_frame) return true;
+  {
+    std::lock_guard lock(mutex_);
+    if (!shot.archive.empty()) return true;
+  }
+  if (jpeg && !EncodeFrame(codec_factory_.Get(), frame, region, false, &stream)) return true;
   STATSTG stat{};
   HGLOBAL memory = nullptr;
-  if (whole_frame && SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) &&
-      SUCCEEDED(GetHGlobalFromStream(stream.Get(), &memory))) {
+  if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) && SUCCEEDED(GetHGlobalFromStream(stream.Get(), &memory))) {
     if (const void* bytes = GlobalLock(memory)) {
       const auto* first = static_cast<const uint8_t*>(bytes);
       std::vector<uint8_t> archive(first, first + static_cast<size_t>(stat.cbSize.QuadPart));

@@ -209,7 +209,7 @@ void OfferUpdate(App& app) {
 // What the settings change at once. The rest is read each time it is used.
 void ApplySettings(App& app) {
   const Settings settings = CurrentSettings();
-  SetCaptureChords(settings.capture_key, settings.editor_key);
+  SetCaptureActions(settings.print_screen, settings.win_shift_s);
   if (app.overlay) app.overlay->OnSettingsChanged();
 }
 

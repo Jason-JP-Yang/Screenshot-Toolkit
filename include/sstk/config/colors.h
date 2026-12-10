@@ -14,9 +14,9 @@ namespace sstk::config {
 inline constexpr uint32_t kCobalt = 0x2342FF;
 inline constexpr uint32_t kCobaltOnDark = 0x3D5AFF;
 
-// Capture flash.
+// Capture flash, at its peak for each strength in core.h: off, soft, normal, and bright.
 inline constexpr uint32_t kFlashColor = 0xFFFFFF;
-inline constexpr float kFlashPeak = 0.26f;
+inline constexpr float kFlashPeaks[] = {0.0f, 0.14f, 0.26f, 0.42f};
 
 // Thumbnails.
 inline constexpr uint32_t kCardBorderColor = 0xFFFFFF;

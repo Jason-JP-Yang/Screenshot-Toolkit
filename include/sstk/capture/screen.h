@@ -42,7 +42,8 @@ struct ScreenInfo {
   std::vector<WindowFrame> windows;  // Those the regions show by themselves.
 };
 
-ScreenInfo AnalyzeScreen(HMONITOR monitor);
+// With `no_taskbar`, the screen without its taskbar is one of the regions.
+ScreenInfo AnalyzeScreen(HMONITOR monitor, bool no_taskbar);
 TaskbarInsets QueryTaskbarInsets(HMONITOR monitor);
 
 // A window's visible frame, whole, in virtual screen coordinates.
@@ -51,7 +52,10 @@ bool WholeFrame(HWND window, RECT* frame);
 // The part of a window's frame that can be seen on a monitor, both in virtual screen coordinates.
 bool VisibleFrame(HWND window, const RECT& monitor, RECT* visible);
 
-// Pixel size of the thumbnail showing a region.
+// Pixel size of the thumbnail showing a region, at the size chosen in Settings.
 SIZE ThumbnailSize(const RECT& region, float scale);
+
+// That size, against kCardMaxWidth and kCardMaxHeight.
+float ThumbnailScale();
 
 }  // namespace sstk

@@ -1,6 +1,7 @@
 #include "sstk/overlay/overlay.h"
 
 #include "sstk/base/settings.h"
+#include "sstk/capture/screen.h"
 #include "sstk/config/animation.h"
 #include "sstk/config/colors.h"
 #include "sstk/config/core.h"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace sstk {
 
@@ -310,8 +312,9 @@ Deck::~Deck() {
 }
 
 void Deck::Flash() {
-  if (CurrentSettings().capture_flash) {
-    flash_alpha_.Pulse(compositor_.device(), compositor_.Now(), config::kFlashPeak, config::kFlashRise, config::kFlashFall);
+  const int strength = std::clamp(static_cast<int>(CurrentSettings().flash), 0, static_cast<int>(std::size(config::kFlashPeaks)) - 1);
+  if (config::kFlashPeaks[strength] > 0.0f) {
+    flash_alpha_.Pulse(compositor_.device(), compositor_.Now(), config::kFlashPeaks[strength], config::kFlashRise, config::kFlashFall);
   }
   compositor_.Commit();
 
@@ -375,7 +378,7 @@ void Deck::Layout(const SpringSpec& front_spec, const TimeBase& now, double dela
   // The capsule is anchored to the tallest possible card, not the current one, so it does not
   // move under the pointer when the selected region changes the thumbnail's shape. A scrolling
   // screenshot in sight raises that ceiling, as the capsule passes under the cards.
-  float tallest = Dip(config::kCardMaxHeight);
+  float tallest = Dip(config::kCardMaxHeight * ThumbnailScale());
   for (int i = std::max(count - 1 - config::kDeckVisibleBehind, 0); i < count; ++i) tallest = std::max(tallest, cards_[i]->long_height());
   const float box_top = static_cast<float>(size_.cy - insets_.bottom) - Dip(config::kEdgeMargin) - tallest;
   const int peeking = std::min(count - 1, config::kDeckVisibleBehind);
@@ -496,7 +499,7 @@ uint64_t Deck::AddShot(std::unique_ptr<CaptureResult> capture) {
 ComPtr<IDCompositionSurface> Deck::FrostFor(const CaptureResult& capture) {
   const float capsule_full = capsule_->frost_width();
   const float left = static_cast<float>(insets_.left) + Dip(config::kEdgeMargin);
-  const float box_top = static_cast<float>(size_.cy - insets_.bottom) - Dip(config::kEdgeMargin) - Dip(config::kCardMaxHeight);
+  const float box_top = static_cast<float>(size_.cy - insets_.bottom) - Dip(config::kEdgeMargin) - Dip(config::kCardMaxHeight * ThumbnailScale());
   const float frost_top = box_top - Dip(config::kCapsuleGap) - capsule_->height();
   RECT frost_rect{static_cast<LONG>(left), static_cast<LONG>(frost_top), static_cast<LONG>(left + capsule_full),
                   static_cast<LONG>(frost_top + capsule_->height())};
@@ -825,7 +828,7 @@ void Deck::EndScroll(const ScrollUpdate& update) {
   compositor_.Commit();
   if (open_when_ready_ == shot) {
     open_when_ready_ = nullptr;
-    if (card == front() && press_ == Press::kNone && !card->busy) owner_.OpenEditor(*this, *card);
+    if (card == front() && press_ == Press::kNone && !card->busy) OpenFront();
   }
 }
 
@@ -866,7 +869,7 @@ void Deck::ApplyCaptureVisibility() {
 int Deck::LongMaxRows() const {
   const float free = static_cast<float>(size_.cy - insets_.top - insets_.bottom);
   const float tallest = std::min(Dip(config::kScrollCardMaxHeight), free * config::kScrollCardMaxShare);
-  return static_cast<int>(std::max(tallest, Dip(config::kCardMaxHeight)));
+  return static_cast<int>(std::max(tallest, Dip(config::kCardMaxHeight * ThumbnailScale())));
 }
 
 void Deck::StepRegion(int direction) {
@@ -1239,8 +1242,8 @@ void Deck::OnMouseLeave() {
   compositor_.Commit();
 }
 
-// The thumbnail opens out into the editing panel. Should the panel not open, it goes at once, and the viewer opens the
-// file once it is saved, as a scrolling screenshot may not be yet.
+// The thumbnail opens out into the editing panel, unless Settings send a click to the viewer. Should the panel not open,
+// it goes at once, and the viewer opens the file once it is saved, as a scrolling screenshot may not be yet.
 void Deck::OpenFront() {
   Card* top = front();
   if (top == nullptr) return;
@@ -1249,7 +1252,8 @@ void Deck::OpenFront() {
     open_when_ready_ = top->shot();
     return;
   }
-  if (!top->floating && owner_.OpenEditor(*this, *top)) return;
+  const bool editor = CurrentSettings().thumbnail_click == config::ClickAction::kEditor;
+  if (editor && !top->floating && owner_.OpenEditor(*this, *top)) return;
   const std::shared_ptr<Shot> shot = top->shot();
   const TimeBase now = compositor_.Now();
   Dismiss(cards_.size() - 1, now, 0.0f);
@@ -1703,7 +1707,7 @@ void Overlay::OnCaptured(std::unique_ptr<CaptureResult> capture) {
     const RECT bounds = capture->screen.bounds;
     const uint64_t shot = deck->AddShot(std::move(capture));
     // Looked for after the shot is on screen, so that a slow app never delays it.
-    if (app != nullptr) {
+    if (app != nullptr && CurrentSettings().offer_scrolling) {
       if (!detector_) detector_ = std::make_unique<ScrollDetector>(controller_);
       detector_->Request(shot, app, bounds, deck->scale());
     }
@@ -2089,7 +2093,7 @@ void Overlay::OpenEditorFromCapture(std::unique_ptr<CaptureResult> capture) {
   for (auto& each : decks_) each->EditorChanged();
   editor_->Open(std::move(request));
   // The scrolling screenshot is looked for as for any shot, and offered in the panel.
-  if (app != nullptr) {
+  if (app != nullptr && CurrentSettings().offer_scrolling) {
     if (!detector_) detector_ = std::make_unique<ScrollDetector>(controller_);
     detector_->Request(shot->id, app, bounds, deck->scale());
   }

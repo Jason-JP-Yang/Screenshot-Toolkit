@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <iterator>
 
 namespace sstk {
 
@@ -71,6 +72,32 @@ class Layers {
     return _wtoi(text.c_str()) != 0;
   }
 
+  // Held between `least` and `most`.
+  double Number(const wchar_t* key, double fallback, double least, double most) const {
+    std::wstring text;
+    if (!Find(key, &text) || text.empty()) return fallback;
+    wchar_t* end = nullptr;
+    const double value = std::wcstod(text.c_str(), &end);
+    return end != text.c_str() && std::isfinite(value) ? std::clamp(value, least, most) : fallback;
+  }
+
+  // The place among `words` of the one the files have, in any case, or -1.
+  template <size_t N>
+  int Word(const wchar_t* key, const wchar_t* const (&words)[N]) const {
+    std::wstring text;
+    if (!Find(key, &text)) return -1;
+    for (size_t i = 0; i < N; ++i) {
+      if (_wcsicmp(text.c_str(), words[i]) == 0) return static_cast<int>(i);
+    }
+    return -1;
+  }
+
+  template <typename Choice, size_t N>
+  Choice Pick(const wchar_t* key, const wchar_t* const (&words)[N], Choice fallback) const {
+    const int found = Word(key, words);
+    return found >= 0 ? static_cast<Choice>(found) : fallback;
+  }
+
   std::wstring Path(const wchar_t* key) const {
     std::wstring text;
     if (!Find(key, &text) || text.empty()) return {};
@@ -102,40 +129,37 @@ bool EnsureFile(const std::wstring& path, const std::wstring& text) {
 }  // namespace
 
 Settings ReadSettings() {
-  Settings settings{L"",
-                    config::kDwellSeconds,
-                    config::kCaptureIncludesThumbnails,
-                    config::kDeleteToRecycleBin,
-                    config::kAutoUpdate,
-                    L"",
-                    config::kCaptureKey,
-                    config::kEditorKey,
-                    config::kCaptureFlash,
-                    config::kCopyToClipboard,
-                    config::kEraseOnProcessor,
-                    Theme::kSystem};
+  Settings settings;
   const Layers layers;
-  settings.gallery_folder = layers.Path(kKeyGalleryFolder);
-  std::wstring dwell;
-  if (layers.Find(kKeyDwellSeconds, &dwell) && !dwell.empty()) {
-    wchar_t* end = nullptr;
-    const double seconds = std::wcstod(dwell.c_str(), &end);
-    if (end != dwell.c_str() && std::isfinite(seconds)) settings.dwell_seconds = std::clamp(seconds, kMinimumDwell, kMaximumDwell);
+  settings.theme = layers.Pick(kKeyTheme, kThemeWords, settings.theme);
+  settings.print_screen = layers.Pick(kKeyPrintScreen, kKeyActionWords, settings.print_screen);
+  settings.win_shift_s = layers.Pick(kKeyWinShiftS, kKeyActionWords, settings.win_shift_s);
+  if (const int flash = layers.Word(kKeyCaptureFlash, kFlashWords); flash >= 0) {
+    settings.flash = static_cast<config::FlashStrength>(flash);
+  } else if (!layers.Flag(kKeyCaptureFlash, true)) {
+    settings.flash = config::FlashStrength::kOff;  // Once a switch, whose 0 still means off.
   }
+  settings.capture_pointer = layers.Flag(kKeyCapturePointer, settings.capture_pointer);
   settings.capture_includes_thumbnails = layers.Flag(kKeyCaptureIncludesThumbnails, settings.capture_includes_thumbnails);
-  settings.delete_to_recycle_bin = layers.Flag(kKeyDeleteToRecycleBin, settings.delete_to_recycle_bin);
-  settings.auto_update = layers.Flag(kKeyAutoUpdate, settings.auto_update, true);
-  settings.erase_model = layers.Path(kKeyEraseModel);
-  settings.capture_key = layers.Flag(kKeyCaptureKey, settings.capture_key);
-  settings.editor_key = layers.Flag(kKeyEditorKey, settings.editor_key);
-  settings.capture_flash = layers.Flag(kKeyCaptureFlash, settings.capture_flash);
+  settings.offer_no_taskbar = layers.Flag(kKeyOfferNoTaskbar, settings.offer_no_taskbar);
+  settings.card_size = layers.Pick(kKeyThumbnailSize, kCardSizeWords, settings.card_size);
+  settings.dwell_seconds = layers.Number(kKeyDwellSeconds, settings.dwell_seconds, kMinimumDwell, kMaximumDwell);
+  settings.thumbnail_click = layers.Pick(kKeyThumbnailClick, kClickWords, settings.thumbnail_click);
+  settings.offer_scrolling = layers.Flag(kKeyOfferScrolling, settings.offer_scrolling);
+  settings.scroll_start_seconds = layers.Number(kKeyScrollStartSeconds, settings.scroll_start_seconds, kMinimumScrollSeconds, kMaximumScrollSeconds);
+  settings.scroll_idle_seconds = layers.Number(kKeyScrollIdleSeconds, settings.scroll_idle_seconds, kMinimumScrollSeconds, kMaximumScrollSeconds);
+  const double height = layers.Number(kKeyScrollMaxHeight, settings.scroll_max_height, kMinimumScrollHeight, config::kScrollMaxHeight);
+  settings.scroll_max_height = static_cast<int>(std::lround(height));
+  settings.gallery_folder = layers.Path(kKeyGalleryFolder);
+  settings.file_format = layers.Pick(kKeyFileFormat, kFileFormatWords, settings.file_format);
+  std::wstring format;
+  if (layers.Find(kKeyFileFormat, &format) && _wcsicmp(format.c_str(), L"JPG") == 0) settings.file_format = config::FileFormat::kJpeg;
+  settings.file_naming = layers.Pick(kKeyFileName, kFileNameWords, settings.file_naming);
   settings.copy_to_clipboard = layers.Flag(kKeyCopyToClipboard, settings.copy_to_clipboard);
+  settings.delete_to_recycle_bin = layers.Flag(kKeyDeleteToRecycleBin, settings.delete_to_recycle_bin);
   settings.erase_on_processor = layers.Flag(kKeyEraseOnProcessor, settings.erase_on_processor);
-  std::wstring theme;
-  if (layers.Find(kKeyTheme, &theme)) {
-    if (_wcsicmp(theme.c_str(), L"Light") == 0) settings.theme = Theme::kLight;
-    if (_wcsicmp(theme.c_str(), L"Dark") == 0) settings.theme = Theme::kDark;
-  }
+  settings.erase_model = layers.Path(kKeyEraseModel);
+  settings.auto_update = layers.Flag(kKeyAutoUpdate, settings.auto_update, true);
   return settings;
 }
 
@@ -196,14 +220,15 @@ void AnnounceSettingsChanged() {
   CloseHandle(event);
 }
 
-const wchar_t* ThemeName(Theme theme) {
-  switch (theme) {
-    case Theme::kLight: return L"Light";
-    case Theme::kDark: return L"Dark";
-    case Theme::kSystem: break;
-  }
-  return L"System";
+std::wstring ShotFileName(const SYSTEMTIME& time, config::FileNaming naming) {
+  const int last = static_cast<int>(std::size(config::kFileNameFormats)) - 1;
+  wchar_t name[64];
+  swprintf_s(name, config::kFileNameFormats[std::clamp(static_cast<int>(naming), 0, last)], time.wYear, time.wMonth, time.wDay, time.wHour,
+             time.wMinute, time.wSecond);
+  return name;
 }
+
+const wchar_t* ShotFileExtension(config::FileFormat format) { return format == config::FileFormat::kJpeg ? L".jpg" : L".png"; }
 
 bool UseLightTheme(Theme theme) {
   if (theme != Theme::kSystem) return theme == Theme::kLight;
@@ -215,37 +240,65 @@ bool UseLightTheme(Theme theme) {
 }
 
 std::wstring DefaultSettingsText() {
+  auto line = [](const wchar_t* key, const std::wstring& value) { return std::wstring(key) + L"=" + value + L"\r\n"; };
   auto flag = [](bool on) { return std::wstring(on ? L"1" : L"0"); };
-  wchar_t dwell[32];
-  swprintf_s(dwell, L"%g", config::kDwellSeconds);
+  auto number = [](double value) {
+    wchar_t text[32];
+    swprintf_s(text, L"%g", value);
+    return std::wstring(text);
+  };
+  const SYSTEMTIME sample{2026, 1, 6, 31, 9, 30, 15, 0};
   std::wstring text;
   text += L"; Screenshot Toolkit settings for everyone on this PC. A line left out keeps its default.\r\n";
   text += L"; Each user's choices in the Settings window are kept in %LOCALAPPDATA%\\Screenshot Toolkit\\settings.ini and\r\n";
   text += L"; take the place of these. After a change here, choose Quit and then Quick Restart under General in Settings.\r\n\r\n";
   text += L"[General]\r\n";
-  text += L"; Where screenshots are saved. Empty means Pictures\\Screenshots. Variables such as %USERPROFILE% work.\r\n";
-  text += std::wstring(kKeyGalleryFolder) + L"=\r\n";
-  text += L"; Seconds a thumbnail stays on screen.\r\n";
-  text += std::wstring(kKeyDwellSeconds) + L"=" + dwell + L"\r\n";
+  text += L"; System follows the Windows app theme; Light or Dark keeps to one.\r\n";
+  text += line(kKeyTheme, kThemeWords[static_cast<int>(Theme::kSystem)]);
+  text += L"; What PrintScreen and Win+Shift+S each do. Quick takes a screenshot, Editor opens it in the editor, and Off\r\n";
+  text += L"; leaves the key to Windows.\r\n";
+  text += line(kKeyPrintScreen, kKeyActionWords[static_cast<int>(config::kPrintScreenAction)]);
+  text += line(kKeyWinShiftS, kKeyActionWords[static_cast<int>(config::kWinShiftSAction)]);
+  text += L"; How brightly the screen flashes as a screenshot is taken: Off, Soft, Normal, or Bright.\r\n";
+  text += line(kKeyCaptureFlash, kFlashWords[static_cast<int>(config::kFlash)]);
+  text += L"; 1 shows the pointer in screenshots.\r\n";
+  text += line(kKeyCapturePointer, flag(config::kCapturePointer));
   text += L"; 1 lets screenshots show Screenshot Toolkit's own thumbnails, 0 keeps them out.\r\n";
-  text += std::wstring(kKeyCaptureIncludesThumbnails) + L"=" + flag(config::kCaptureIncludesThumbnails) + L"\r\n";
+  text += line(kKeyCaptureIncludesThumbnails, flag(config::kCaptureIncludesThumbnails));
+  text += L"; 1 offers the screen without its taskbar among the parts to keep.\r\n";
+  text += line(kKeyOfferNoTaskbar, flag(config::kOfferNoTaskbar));
+  text += L"; Small, Medium, or Large thumbnails.\r\n";
+  text += line(kKeyThumbnailSize, kCardSizeWords[static_cast<int>(config::kCardSize)]);
+  text += L"; Seconds a thumbnail stays on screen.\r\n";
+  text += line(kKeyDwellSeconds, number(config::kDwellSeconds));
+  text += L"; What a click on a thumbnail opens: Editor, or Viewer for the saved file in the Windows viewer.\r\n";
+  text += line(kKeyThumbnailClick, kClickWords[static_cast<int>(config::kThumbnailClick)]);
+  text += L"; 1 offers a scrolling screenshot of a window that scrolls.\r\n";
+  text += line(kKeyOfferScrolling, flag(config::kOfferScrolling));
+  text += L"; Seconds a scrolling screenshot waits for the first scroll, and seconds without scrolling that finish it.\r\n";
+  text += line(kKeyScrollStartSeconds, number(config::kScrollStartSeconds));
+  text += line(kKeyScrollIdleSeconds, number(config::kScrollIdleSeconds));
+  text += L"; The tallest a scrolling screenshot grows, in pixels, up to " + number(config::kScrollMaxHeight) + L".\r\n";
+  text += line(kKeyScrollMaxHeight, number(config::kScrollMaxHeight));
+  text += L"; Where screenshots are saved. Empty means Pictures\\Screenshots. Variables such as %USERPROFILE% work.\r\n";
+  text += line(kKeyGalleryFolder, L"");
+  text += L"; PNG keeps every pixel. JPEG makes smaller files.\r\n";
+  text += line(kKeyFileFormat, kFileFormatWords[static_cast<int>(config::kFileFormat)]);
+  text += L"; How files are named. ";
+  for (size_t i = 0; i < std::size(kFileNameWords); ++i) {
+    text += std::wstring(i == 0 ? L"" : L", ") + kFileNameWords[i] + L" for \"" + ShotFileName(sample, static_cast<config::FileNaming>(i)) + L"\"";
+  }
+  text += L".\r\n";
+  text += line(kKeyFileName, kFileNameWords[static_cast<int>(config::kFileNaming)]);
+  text += L"; 1 puts each screenshot on the clipboard as well.\r\n";
+  text += line(kKeyCopyToClipboard, flag(config::kCopyToClipboard));
   text += L"; 1 sends screenshots dropped on the rubbish bin to the Recycle Bin, 0 deletes them for good.\r\n";
-  text += std::wstring(kKeyDeleteToRecycleBin) + L"=" + flag(config::kDeleteToRecycleBin) + L"\r\n";
+  text += line(kKeyDeleteToRecycleBin, flag(config::kDeleteToRecycleBin));
+  text += L"; 1 runs the AI eraser on the processor even where there is a graphics card.\r\n";
+  text += line(kKeyEraseOnProcessor, flag(config::kEraseOnProcessor));
   text += L"; 1 checks GitHub for a newer build every 12 hours and at each start, and installs it while you are away.\r\n";
   text += L"; 0 checks only when you choose Check for Updates.\r\n";
-  text += std::wstring(kKeyAutoUpdate) + L"=" + flag(config::kAutoUpdate) + L"\r\n";
-  text += L"; 1 lets PrintScreen take a screenshot, 0 leaves it to Windows.\r\n";
-  text += std::wstring(kKeyCaptureKey) + L"=" + flag(config::kCaptureKey) + L"\r\n";
-  text += L"; 1 lets Win+Shift+S open a screenshot in the editor, 0 leaves it to Windows.\r\n";
-  text += std::wstring(kKeyEditorKey) + L"=" + flag(config::kEditorKey) + L"\r\n";
-  text += L"; 1 flashes the screen as a screenshot is taken.\r\n";
-  text += std::wstring(kKeyCaptureFlash) + L"=" + flag(config::kCaptureFlash) + L"\r\n";
-  text += L"; 1 puts each screenshot on the clipboard as well.\r\n";
-  text += std::wstring(kKeyCopyToClipboard) + L"=" + flag(config::kCopyToClipboard) + L"\r\n";
-  text += L"; 1 runs the AI eraser on the processor even where there is a graphics card.\r\n";
-  text += std::wstring(kKeyEraseOnProcessor) + L"=" + flag(config::kEraseOnProcessor) + L"\r\n";
-  text += L"; System follows the Windows app theme; Light or Dark keeps to one.\r\n";
-  text += std::wstring(kKeyTheme) + L"=" + ThemeName(Theme::kSystem) + L"\r\n";
+  text += line(kKeyAutoUpdate, flag(config::kAutoUpdate));
   return text;
 }
 

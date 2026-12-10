@@ -1,23 +1,24 @@
-// Default build settings: what the program does and when. The keys, the flash, the clipboard, the dwell time, what a
-// shot contains, how deletion works, the gallery folder, and updates can also be changed without a rebuild, in the
-// Settings window or settings.ini (see base/settings.h).
+// Default build settings: what the program does and when. Everything down to the scrolling screenshot's heights can also
+// be changed without a rebuild, in the Settings window or settings.ini (see base/settings.h), which offer the choices
+// listed here.
 #pragma once
 
 #include <cstdint>
 
 namespace sstk::config {
 
-// Whether PrintScreen takes a screenshot, and whether Win+Shift+S opens one in the editing panel. Either one turned
-// off is left to Windows.
-inline constexpr bool kCaptureKey = true;
-inline constexpr bool kEditorKey = true;
+// What each capture key does: take a screenshot as a thumbnail, open it straight in the editing panel, or nothing,
+// which leaves the key to Windows.
+enum class KeyAction { kQuick, kEditor, kOff };
+inline constexpr KeyAction kPrintScreenAction = KeyAction::kQuick;
+inline constexpr KeyAction kWinShiftSAction = KeyAction::kEditor;
 
-// Whether the screen flashes as a screenshot is taken, and whether each screenshot goes on the clipboard too.
-inline constexpr bool kCaptureFlash = true;
-inline constexpr bool kCopyToClipboard = true;
+// How brightly the screen flashes as a screenshot is taken. See kFlashPeaks in colors.h.
+enum class FlashStrength { kOff, kSoft, kNormal, kBright };
+inline constexpr FlashStrength kFlash = FlashStrength::kNormal;
 
-// Whether the AI eraser runs on the processor even where there is a graphics card.
-inline constexpr bool kEraseOnProcessor = false;
+// Whether screenshots show the pointer where it was.
+inline constexpr bool kCapturePointer = false;
 
 // Whether screenshots show Screenshot Toolkit's own thumbnails and selector.
 //   false: consecutive shots contain only what is really on the desktop.
@@ -25,24 +26,66 @@ inline constexpr bool kEraseOnProcessor = false;
 // The capture flash is never included either way.
 inline constexpr bool kCaptureIncludesThumbnails = false;
 
+// Whether the selector offers the screen without its taskbar.
+inline constexpr bool kOfferNoTaskbar = true;
+
+// How large thumbnails are, against kCardMaxWidth and kCardMaxHeight in layout.h.
+enum class CardSize { kSmall, kMedium, kLarge };
+inline constexpr CardSize kCardSize = CardSize::kMedium;
+inline constexpr float kCardScales[] = {0.8f, 1.0f, 1.25f};
+
+// What a click on a thumbnail opens: the editing panel, or the saved file in the Windows viewer.
+enum class ClickAction { kEditor, kViewer };
+inline constexpr ClickAction kThumbnailClick = ClickAction::kEditor;
+
+// How long thumbnails stay, in seconds, and the times Settings offers. A time set by hand in settings.ini joins them
+// while it is the one chosen, as do the scrolling screenshot's times and heights below.
+inline constexpr double kDwellSeconds = 3.0;
+inline constexpr double kDwellChoices[] = {1.0, 2.0, 3.0, 5.0, 10.0};
+inline constexpr double kDropDwellBonus = 2.0;
+
+// Whether each screenshot goes on the clipboard too.
+inline constexpr bool kCopyToClipboard = true;
+
 // Where a screenshot dropped on the rubbish bin goes.
 //   true:  the Windows Recycle Bin, so an accidental drop can be undone.
 //   false: deleted for good straight away.
 inline constexpr bool kDeleteToRecycleBin = true;
 
-// Saved files. Takes the year, month, day, hour, minute, and second.
-inline constexpr wchar_t kFileNameFormat[] = L"Screenshot %04d-%02d-%02d %02d%02d%02d";
+// Saved files: their format, and their names, which take the year, month, day, hour, minute, and second. A JPEG is
+// saved at this quality, with color kept as sharp as the rest so that text stays clean.
+enum class FileFormat { kPng, kJpeg };
+inline constexpr FileFormat kFileFormat = FileFormat::kPng;
+inline constexpr float kJpegQuality = 0.92f;
+enum class FileNaming { kScreenshot, kDate, kCompact };
+inline constexpr FileNaming kFileNaming = FileNaming::kScreenshot;
+inline constexpr const wchar_t* kFileNameFormats[] = {
+    L"Screenshot %04d-%02d-%02d %02d%02d%02d",
+    L"%04d-%02d-%02d %02d%02d%02d",
+    L"%04d%02d%02d_%02d%02d%02d",
+};
+
+// Whether the AI eraser runs on the processor even where there is a graphics card.
+inline constexpr bool kEraseOnProcessor = false;
+
+// Whether updates install by themselves. See the timing below.
+inline constexpr bool kAutoUpdate = true;
+
+// Scrolling screenshots: whether the selector offers one, how long it waits for the first scroll, how long without
+// scrolling finishes it, and in physical pixels how tall it may grow, at most kScrollMaxHeight.
+inline constexpr bool kOfferScrolling = true;
+inline constexpr double kScrollStartSeconds = 8.0;
+inline constexpr double kScrollStartChoices[] = {5.0, 8.0, 15.0};
+inline constexpr double kScrollIdleSeconds = 5.0;
+inline constexpr double kScrollIdleChoices[] = {3.0, 5.0, 8.0};
+inline constexpr int kScrollMaxHeight = 30000;
+inline constexpr int kScrollHeightChoices[] = {10000, 20000, 30000};
 
 // Updates. A newer build is looked for at each start and every 12 hours, and again an hour after a check fails. One
 // downloaded is installed once nothing is on screen and no key or button has been touched for kUpdateIdleSeconds.
-inline constexpr bool kAutoUpdate = true;
 inline constexpr unsigned kUpdateCheckHours = 12;
 inline constexpr unsigned kUpdateRetryMinutes = 60;
 inline constexpr unsigned kUpdateIdleSeconds = 60;
-
-// How long thumbnails stay.
-inline constexpr double kDwellSeconds = 3.0;
-inline constexpr double kDropDwellBonus = 2.0;
 
 // Pressing and swiping a thumbnail. Lengths are device independent pixels.
 inline constexpr float kPressSlop = 5.0f;
@@ -69,8 +112,6 @@ inline constexpr int kSameRectTolerance = 2;
 inline constexpr int kTaskbarHiddenThickness = 4;
 
 // Scrolling screenshots. Times are in seconds, and lengths in physical pixels unless they say otherwise.
-inline constexpr double kScrollStartSeconds = 8.0;     // Waiting for the first scroll.
-inline constexpr double kScrollIdleSeconds = 5.0;      // No scrolling for this long finishes it.
 inline constexpr double kScrollMismatchSeconds = 1.5;  // Content that cannot be stitched for this long ends it early,
 inline constexpr double kScrollMismatchWheelSeconds = 4.0;  // or this long with a wheel still turning,
 inline constexpr double kScrollWheelActiveSeconds = 0.5;    // as it counts as doing for this long after each notch.
@@ -81,8 +122,7 @@ inline constexpr unsigned kScrollActiveMs = 25;        // Sampling while content
 inline constexpr unsigned kScrollRestingMs = 90;       // and while it rests.
 inline constexpr unsigned kScrollCatchUpMs = 12;       // While it cannot be lined up.
 inline constexpr double kScrollActiveHold = 0.6;
-inline constexpr int kScrollMaxHeight = 30000;
-inline constexpr int kScrollMaxPixels = 90'000'000;
+inline constexpr int kScrollMaxPixels = 90'000'000;  // The most a scrolling screenshot may hold, whatever its height.
 
 // How readings are compared.
 inline constexpr int kScrollPixelSlack = 6;             // Per color channel, for two readings of a pixel to show the same.

@@ -25,10 +25,12 @@ struct SectionSpec {
   SettingsIcon icon;
 };
 
+// Between General and Updates, in the order a screenshot meets them: taken, shown, scrolled, saved, and erased in.
 constexpr SectionSpec kSections[] = {
     {config::kSectionGeneral, SettingsIcon::kGeneral},
     {config::kSectionCapture, SettingsIcon::kCapture},
     {config::kSectionThumbnails, SettingsIcon::kThumbnails},
+    {config::kSectionScrolling, SettingsIcon::kScrolling},
     {config::kSectionFiles, SettingsIcon::kSaving},
 #ifdef SSTK_AI_ERASER
     {config::kSectionEraser, SettingsIcon::kEraser},
@@ -39,12 +41,13 @@ constexpr SectionSpec kSections[] = {
 constexpr int kGeneralPage = 0;
 constexpr int kCapturePage = 1;
 constexpr int kThumbnailsPage = 2;
-constexpr int kFilesPage = 3;
+constexpr int kScrollingPage = 3;
+constexpr int kFilesPage = 4;
 #ifdef SSTK_AI_ERASER
-constexpr int kEraserPage = 4;
-constexpr int kUpdatesPage = 5;
+constexpr int kEraserPage = 5;
+constexpr int kUpdatesPage = 6;
 #else
-constexpr int kUpdatesPage = 4;
+constexpr int kUpdatesPage = 5;
 #endif
 
 uint32_t Argb(uint32_t rgb, float alpha = 1.0f) {
@@ -69,6 +72,25 @@ std::wstring Number(double value) {
   wchar_t text[32];
   swprintf_s(text, L"%g", value);
   return text;
+}
+
+// Thousands set apart, as 30,000.
+std::wstring Grouped(double value) {
+  std::wstring digits = std::to_wstring(std::lround(value));
+  for (int at = static_cast<int>(digits.size()) - 3; at > 0; at -= 3) digits.insert(static_cast<size_t>(at), 1, L',');
+  return digits;
+}
+
+const wchar_t* Flag(bool on) { return on ? L"1" : L"0"; }
+
+template <size_t N>
+std::vector<std::wstring> Spelled(const wchar_t* const (&words)[N]) {
+  return std::vector<std::wstring>(std::begin(words), std::end(words));
+}
+
+template <typename T, size_t N>
+std::vector<double> Listed(const T (&numbers)[N]) {
+  return std::vector<double>(std::begin(numbers), std::end(numbers));
 }
 
 // A path too long for its room keeps its drive and as much of its end as fits.
@@ -347,6 +369,24 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     return RECT{static_cast<LONG>(inner_right - button_width_), static_cast<LONG>(top), static_cast<LONG>(inner_right),
                 static_cast<LONG>(top + height)};
   };
+  // Numbers to choose from. One set by hand in settings.ini joins them while it is the one chosen.
+  auto numbers = [](std::vector<double> choices, double current, auto label) {
+    auto found = std::find_if(choices.begin(), choices.end(), [&](double choice) { return std::fabs(choice - current) < 1e-6; });
+    if (found == choices.end()) found = choices.insert(std::lower_bound(choices.begin(), choices.end(), current), current);
+    Options options;
+    options.chosen = static_cast<int>(found - choices.begin());
+    for (double choice : choices) {
+      options.labels.push_back(label(choice));
+      options.values.push_back(Number(choice));
+    }
+    return options;
+  };
+  auto seconds = [](double value) { return Number(value) + config::kUnitSeconds; };
+  auto pixels = [](double value) { return Grouped(value) + config::kUnitPixels; };
+  SYSTEMTIME now{};
+  GetLocalTime(&now);
+  std::vector<std::wstring> file_names;
+  for (size_t i = 0; i < std::size(kFileNameWords); ++i) file_names.push_back(ShotFileName(now, static_cast<config::FileNaming>(i)));
 
   pages_.resize(page_count_);
   for (int p = 0; p < page_count_; ++p) {
@@ -362,87 +402,113 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent) {
     const TextLine title = RenderText(kSections[p].name, title_pixels, body.title, title_face);
     AddImage(v, title.image, page_left_ - title.origin, title_baseline - title.baseline);
 
-    float top = Px(config::kPageTop);
+    // Rows go one under another on the card begun last, and each card under the one before.
+    float next_card = Px(config::kPageTop);
+    float card_top = next_card;
+    int next_row = 0;
+    auto card = [&](int rows) {
+      card_top = next_card;
+      AddGroup(v, card_top, rows, page_left_, page_right_);
+      next_card = card_top + row * rows + group_gap;
+      next_row = 0;
+    };
+    // The next row, with its label if it has one. Returns its place on the card.
+    auto line = [&](const wchar_t* label) {
+      if (label != nullptr) AddLabel(v, label, inner_left, center(card_top, next_row));
+      return next_row++;
+    };
+    auto toggle = [&](const wchar_t* label, const wchar_t* key, bool on) {
+      AddSwitch(p, key, on, row_rect(card_top, line(label)), inner_right);
+    };
+    auto choose = [&](const wchar_t* label, const wchar_t* key, Options options) {
+      AddChoice(p, key, std::move(options), inner_right, center(card_top, line(label)));
+    };
+    auto path = [&](const wchar_t* label, bool model) {
+      const int at = next_row;
+      const float label_right = AddLabel(v, label, inner_left, center(card_top, at));
+      AddPath(p, model, label_right + Px(config::kPathGap), inner_right, center(card_top, at));
+      ++next_row;
+    };
+    // A row of the window's own: a line, and a button at its end.
+    auto place = [&](Place line_place, Place button_place) {
+      const int at = line(nullptr);
+      places_[static_cast<int>(line_place)] = PlaceSpot{p, row_rect(card_top, at)};
+      places_[static_cast<int>(button_place)] = PlaceSpot{p, button_rect(center(card_top, at))};
+    };
+
     switch (p) {
-      case kGeneralPage: {
-        AddGroup(v, top, 1, page_left_, page_right_);
-        AddLabel(v, config::kRowAppearance, inner_left, center(top, 0));
-        AddChoice(p, Field::kTheme, {config::kChoiceSystem, config::kChoiceLight, config::kChoiceDark}, static_cast<int>(settings_.theme),
-                  inner_right, center(top, 0));
-        top += row + group_gap;
-        AddGroup(v, top, 2, page_left_, page_right_);
-        places_[static_cast<int>(Place::kStatusLine)] = PlaceSpot{p, row_rect(top, 0)};
-        places_[static_cast<int>(Place::kStatusButton)] = PlaceSpot{p, button_rect(center(top, 0))};
-        AddLabel(v, config::kRowReset, inner_left, center(top, 1));
-        AddButton(p, Action::kReset, config::kButtonReset, config::kButtonConfirm, inner_right, center(top, 1), true);
+      case kGeneralPage:
+        card(1);
+        choose(config::kRowAppearance, kKeyTheme,
+               Options{{config::kChoiceSystem, config::kChoiceLight, config::kChoiceDark}, Spelled(kThemeWords), static_cast<int>(settings_.theme)});
+        card(2);
+        place(Place::kStatusLine, Place::kStatusButton);
+        AddButton(p, Action::kReset, config::kButtonReset, config::kButtonConfirm, inner_right, center(card_top, line(config::kRowReset)), true);
         break;
-      }
       case kCapturePage: {
-        AddGroup(v, top, 2, page_left_, page_right_);
-        AddLabel(v, config::kRowCaptureKey, inner_left, center(top, 0));
-        AddSwitch(p, Field::kCaptureKey, settings_.capture_key, row_rect(top, 0), inner_right);
-        AddLabel(v, config::kRowEditorKey, inner_left, center(top, 1));
-        AddSwitch(p, Field::kEditorKey, settings_.editor_key, row_rect(top, 1), inner_right);
-        top += row * 2 + group_gap;
-        AddGroup(v, top, 1, page_left_, page_right_);
-        AddLabel(v, config::kRowFlash, inner_left, center(top, 0));
-        AddSwitch(p, Field::kFlash, settings_.capture_flash, row_rect(top, 0), inner_right);
+        const std::vector<std::wstring> actions = {config::kChoiceQuick, config::kChoiceEditor, config::kChoiceOff};
+        card(2);
+        choose(config::kRowPrintScreen, kKeyPrintScreen, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.print_screen)});
+        choose(config::kRowWinShiftS, kKeyWinShiftS, Options{actions, Spelled(kKeyActionWords), static_cast<int>(settings_.win_shift_s)});
+        card(3);
+        choose(config::kRowFlash, kKeyCaptureFlash,
+               Options{{config::kChoiceOff, config::kChoiceSoft, config::kChoiceNormal, config::kChoiceBright}, Spelled(kFlashWords),
+                       static_cast<int>(settings_.flash)});
+        toggle(config::kRowPointer, kKeyCapturePointer, settings_.capture_pointer);
+        toggle(config::kRowShowInShots, kKeyCaptureIncludesThumbnails, settings_.capture_includes_thumbnails);
+        card(1);
+        toggle(config::kRowNoTaskbar, kKeyOfferNoTaskbar, settings_.offer_no_taskbar);
         break;
       }
-      case kThumbnailsPage: {
-        AddGroup(v, top, 2, page_left_, page_right_);
-        AddLabel(v, config::kRowDwell, inner_left, center(top, 0));
-        const double dwell = settings_.dwell_seconds;
-        dwell_options_.assign(std::begin(config::kDwellChoices), std::end(config::kDwellChoices));
-        auto chosen = std::find_if(dwell_options_.begin(), dwell_options_.end(), [&](double option) { return std::fabs(option - dwell) < 1e-6; });
-        if (chosen == dwell_options_.end()) chosen = dwell_options_.insert(std::lower_bound(dwell_options_.begin(), dwell_options_.end(), dwell), dwell);
-        const int chosen_index = static_cast<int>(chosen - dwell_options_.begin());
-        std::vector<std::wstring> times;
-        for (double option : dwell_options_) times.push_back(Number(option) + L" s");
-        AddChoice(p, Field::kDwell, times, chosen_index, inner_right, center(top, 0));
-        AddLabel(v, config::kRowShowInShots, inner_left, center(top, 1));
-        AddSwitch(p, Field::kShowInShots, settings_.capture_includes_thumbnails, row_rect(top, 1), inner_right);
+      case kThumbnailsPage:
+        card(3);
+        choose(config::kRowCardSize, kKeyThumbnailSize,
+               Options{{config::kChoiceSmall, config::kChoiceMedium, config::kChoiceLarge}, Spelled(kCardSizeWords),
+                       static_cast<int>(settings_.card_size)});
+        choose(config::kRowDwell, kKeyDwellSeconds, numbers(Listed(config::kDwellChoices), settings_.dwell_seconds, seconds));
+        choose(config::kRowClick, kKeyThumbnailClick,
+               Options{{config::kChoiceEditor, config::kChoiceViewer}, Spelled(kClickWords), static_cast<int>(settings_.thumbnail_click)});
         break;
-      }
-      case kFilesPage: {
-        AddGroup(v, top, 1, page_left_, page_right_);
-        const float label_right = AddLabel(v, config::kRowGallery, inner_left, center(top, 0));
-        AddPath(p, false, label_right + Px(config::kPathGap), inner_right, center(top, 0));
-        top += row + group_gap;
-        AddGroup(v, top, 2, page_left_, page_right_);
-        AddLabel(v, config::kRowClipboard, inner_left, center(top, 0));
-        AddSwitch(p, Field::kClipboard, settings_.copy_to_clipboard, row_rect(top, 0), inner_right);
-        AddLabel(v, config::kRowBin, inner_left, center(top, 1));
-        AddChoice(p, Field::kBin, {config::kChoiceRecycle, config::kChoiceDelete}, settings_.delete_to_recycle_bin ? 0 : 1, inner_right,
-                  center(top, 1));
+      case kScrollingPage:
+        card(1);
+        toggle(config::kRowOfferScrolling, kKeyOfferScrolling, settings_.offer_scrolling);
+        card(3);
+        choose(config::kRowScrollStart, kKeyScrollStartSeconds, numbers(Listed(config::kScrollStartChoices), settings_.scroll_start_seconds, seconds));
+        choose(config::kRowScrollIdle, kKeyScrollIdleSeconds, numbers(Listed(config::kScrollIdleChoices), settings_.scroll_idle_seconds, seconds));
+        choose(config::kRowScrollHeight, kKeyScrollMaxHeight, numbers(Listed(config::kScrollHeightChoices), settings_.scroll_max_height, pixels));
         break;
-      }
+      case kFilesPage:
+        card(1);
+        path(config::kRowGallery, false);
+        card(2);
+        choose(config::kRowFormat, kKeyFileFormat,
+               Options{{config::kChoicePng, config::kChoiceJpeg}, Spelled(kFileFormatWords), static_cast<int>(settings_.file_format)});
+        choose(config::kRowFileName, kKeyFileName, Options{file_names, Spelled(kFileNameWords), static_cast<int>(settings_.file_naming)});
+        card(2);
+        toggle(config::kRowClipboard, kKeyCopyToClipboard, settings_.copy_to_clipboard);
+        choose(config::kRowBin, kKeyDeleteToRecycleBin,
+               Options{{config::kChoiceRecycle, config::kChoiceDelete}, {Flag(true), Flag(false)}, settings_.delete_to_recycle_bin ? 0 : 1});
+        break;
 #ifdef SSTK_AI_ERASER
-      case kEraserPage: {
-        AddGroup(v, top, 2, page_left_, page_right_);
-        AddLabel(v, config::kRowEraseOn, inner_left, center(top, 0));
-        AddChoice(p, Field::kEraseOn, {config::kChoiceCard, config::kChoiceProcessor}, settings_.erase_on_processor ? 1 : 0, inner_right,
-                  center(top, 0));
-        const float label_right = AddLabel(v, config::kRowEraseModel, inner_left, center(top, 1));
-        AddPath(p, true, label_right + Px(config::kPathGap), inner_right, center(top, 1));
+      case kEraserPage:
+        card(2);
+        choose(config::kRowEraseOn, kKeyEraseOnProcessor,
+               Options{{config::kChoiceCard, config::kChoiceProcessor}, {Flag(false), Flag(true)}, settings_.erase_on_processor ? 1 : 0});
+        path(config::kRowEraseModel, true);
         break;
-      }
 #endif
-      case kUpdatesPage: {
-        AddGroup(v, top, 2, page_left_, page_right_);
-        places_[static_cast<int>(Place::kUpdateLine)] = PlaceSpot{p, row_rect(top, 0)};
-        places_[static_cast<int>(Place::kUpdateButton)] = PlaceSpot{p, button_rect(center(top, 0))};
-        AddLabel(v, config::kRowAutoUpdate, inner_left, center(top, 1));
-        AddSwitch(p, Field::kAutoUpdate, settings_.auto_update, row_rect(top, 1), inner_right);
+      case kUpdatesPage:
+        card(2);
+        place(Place::kUpdateLine, Place::kUpdateButton);
+        toggle(config::kRowAutoUpdate, kKeyAutoUpdate, settings_.auto_update);
         break;
-      }
       default:
         break;
     }
   }
 }
 
-void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, float right) {
+void SettingsPanel::AddSwitch(int page, const wchar_t* key, bool on, const RECT& row, float right) {
   const config::SettingsPalette& colors = Colors(light_);
   const float width = Px(config::kSwitchWidth);
   const float height = Px(config::kSwitchHeight);
@@ -452,7 +518,7 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   const float top = std::round((row.top + row.bottom - height) * 0.5f);
 
   Switch control;
-  control.field = field;
+  control.key = key;
   control.on = on;
   control.rest_left[0] = inset;
   control.rest_right[0] = inset + knob;
@@ -492,7 +558,7 @@ void SettingsPanel::AddSwitch(int page, Field field, bool on, const RECT& row, f
   switches_.push_back(std::move(control));
 }
 
-void SettingsPanel::AddChoice(int page, Field field, const std::vector<std::wstring>& options, int chosen, float right, float center) {
+void SettingsPanel::AddChoice(int page, const wchar_t* key, Options options, float right, float center) {
   const config::SetupPalette& body = Body(light_);
   const config::SettingsPalette& colors = Colors(light_);
   const float height = Px(config::kControlHeight);
@@ -506,7 +572,7 @@ void SettingsPanel::AddChoice(int page, Field field, const std::vector<std::wstr
   std::vector<TextLine> darks;
   std::vector<float> widths;
   float total = pad * 2.0f;
-  for (const std::wstring& option : options) {
+  for (const std::wstring& option : options.labels) {
     inks.push_back(Text(option, config::kControlFontSize, body.title, true));
     darks.push_back(Text(option, config::kControlFontSize, colors.pill_ink, true));
     widths.push_back(std::round(inks.back().advance + inset * 2.0f));
@@ -517,8 +583,9 @@ void SettingsPanel::AddChoice(int page, Field field, const std::vector<std::wstr
   ComPtr<IDCompositionVisual> groove = AddRounded(pages_[page].root.Get(), Argb(colors.groove), left, top, total, height, radius);
 
   Choice choice;
-  choice.field = field;
-  choice.chosen = std::clamp(chosen, 0, static_cast<int>(widths.size()) - 1);
+  choice.key = key;
+  choice.values = std::move(options.values);
+  choice.chosen = std::clamp(options.chosen, 0, static_cast<int>(widths.size()) - 1);
   choice.veils.resize(widths.size());
   float x = pad;
   for (size_t i = 0; i < widths.size(); ++i) {
@@ -866,22 +933,12 @@ void SettingsPanel::Activate(int target) {
 
 void SettingsPanel::Toggle(Switch& control) {
   control.on = !control.on;
-  const std::wstring flag = control.on ? L"1" : L"0";
-  switch (control.field) {
-    case Field::kCaptureKey: Save(kKeyCaptureKey, flag); break;
-    case Field::kEditorKey: Save(kKeyEditorKey, flag); break;
-    case Field::kFlash: Save(kKeyCaptureFlash, flag); break;
-    case Field::kShowInShots: Save(kKeyCaptureIncludesThumbnails, flag); break;
-    case Field::kClipboard: Save(kKeyCopyToClipboard, flag); break;
-    case Field::kAutoUpdate:
-      // Everyone's setting, which only the service may write.
-      if (!AskServiceToSetAutoUpdate(control.on)) {
-        control.on = !control.on;
-        host_.Note(config::kSetupNoService);
-      }
-      break;
-    default:
-      break;
+  if (wcscmp(control.key, kKeyAutoUpdate) != 0) {
+    Save(control.key, Flag(control.on));
+  } else if (!AskServiceToSetAutoUpdate(control.on)) {
+    // Everyone's setting, which only the service may write.
+    control.on = !control.on;
+    host_.Note(config::kSetupNoService);
   }
 }
 
@@ -892,23 +949,8 @@ void SettingsPanel::Choose(Choice& choice, int option) {
   choice.veils[option].To(device(), now, 0.0f, config::kSetupHover);
   choice.pill_left.To(device(), now, choice.lefts[option], rightward ? config::kPillTrailing : config::kPillLeading);
   choice.pill_right.To(device(), now, choice.rights[option], rightward ? config::kPillLeading : config::kPillTrailing);
-  switch (choice.field) {
-    case Field::kTheme:
-      Save(kKeyTheme, ThemeName(static_cast<Theme>(option)));
-      host_.Redraw(false);
-      break;
-    case Field::kBin:
-      Save(kKeyDeleteToRecycleBin, option == 0 ? L"1" : L"0");
-      break;
-    case Field::kEraseOn:
-      Save(kKeyEraseOnProcessor, option == 1 ? L"1" : L"0");
-      break;
-    case Field::kDwell:
-      Save(kKeyDwellSeconds, Number(dwell_options_[option]));
-      break;
-    default:
-      break;
-  }
+  Save(choice.key, choice.values[option]);
+  if (wcscmp(choice.key, kKeyTheme) == 0) host_.Redraw(false);
 }
 
 SettingsPanel::Button* SettingsPanel::FindButton(Action action) {

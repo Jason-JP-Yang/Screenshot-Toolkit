@@ -20,17 +20,10 @@ struct Chord {
 
 enum class MouseButton { kRight, kMiddle, kBack, kForward };  // Back and forward are side buttons 4 and 5.
 
-struct CaptureChord {
-  DWORD key;
-  Modifiers modifiers;
-  bool opens_editor = false;  // The screenshot opens straight in the editing panel, to choose its part there.
-};
-
-// Take a screenshot. Always active, but while the editing panel is open, which has every key to itself.
-inline constexpr CaptureChord kCaptureChords[] = {
-    {VK_SNAPSHOT, {}},
-    {'S', {.win = true, .shift = true}, true},
-};
+// The capture keys, PrintScreen and Win+Shift+S as Settings names them. What each does is chosen there (see KeyAction
+// in core.h). Always active, but while the editing panel is open, which has every key to itself.
+inline constexpr Chord kPrintScreenChord{VK_SNAPSHOT, {}};
+inline constexpr Chord kWinShiftSChord{'S', {.win = true, .shift = true}};
 
 // Step the region selector. Active while a thumbnail with options is on screen.
 inline constexpr Modifiers kSelectorModifiers{.win = true, .shift = true};

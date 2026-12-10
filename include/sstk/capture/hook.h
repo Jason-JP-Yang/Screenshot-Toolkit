@@ -3,6 +3,7 @@
 #pragma once
 
 #include "sstk/base/platform.h"
+#include "sstk/config/core.h"
 
 namespace sstk {
 
@@ -22,9 +23,8 @@ void SetHookMode(HookMode mode);
 // The editing panel is still answering. Should it stop, keys go back to the system after a moment.
 void EditorHeartbeat();
 
-// Which capture chords are taken, from the settings: the one that takes a screenshot and the one that opens it in the
-// editing panel. A chord not taken keeps its Windows meaning.
-void SetCaptureChords(bool capture, bool editor);
+// What each capture chord does, from the settings. One set to kOff keeps its Windows meaning.
+void SetCaptureActions(config::KeyAction print_screen, config::KeyAction win_shift_s);
 
 // While watching, which hooks the mouse too, every key and button pressed and every wheel turned is reported with
 // kMsgKeyInput or kMsgPointerInput, but for the chords taken here and keys that only modify others.

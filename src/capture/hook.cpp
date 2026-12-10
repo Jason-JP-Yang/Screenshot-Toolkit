@@ -18,6 +18,8 @@ constexpr WORD kMaskKey = 0xFF;
 constexpr UINT kMsgSyncMouseHook = WM_APP + 1;
 constexpr int kMouseButtonCount = 4;
 
+constexpr const config::Chord* kCaptureChords[] = {&config::kPrintScreenChord, &config::kWinShiftSChord};
+
 HWND g_controller = nullptr;
 HHOOK g_hook = nullptr;
 HHOOK g_mouse_hook = nullptr;
@@ -25,9 +27,8 @@ std::atomic<HookMode> g_mode{HookMode::kIdle};
 std::atomic<bool> g_watch{false};
 std::atomic<DWORD> g_hook_thread{0};
 bool g_key_down[256] = {};
-bool g_capture_held[std::size(config::kCaptureChords)] = {};
-std::atomic<bool> g_capture_chord{true};
-std::atomic<bool> g_editor_chord{true};
+bool g_capture_held[std::size(kCaptureChords)] = {};
+std::atomic<config::KeyAction> g_capture_actions[std::size(kCaptureChords)] = {config::kPrintScreenAction, config::kWinShiftSAction};
 bool g_previous_key_held = false;
 bool g_next_key_held = false;
 bool g_scroll_key_held = false;
@@ -54,12 +55,13 @@ void MaskWinKeyRelease() {
 // Opened by name on every press: the event only exists while the application is alive,
 // and a cached handle would keep signaling a dead instance after a restart.
 bool Capture(int chord) {
-  HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, config::kCaptureChords[chord].opens_editor ? kEditTriggerEventName : kTriggerEventName);
+  const bool edit = g_capture_actions[chord].load(std::memory_order_relaxed) == config::KeyAction::kEditor;
+  HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, edit ? kEditTriggerEventName : kTriggerEventName);
   if (event == nullptr) return false;
   SetEvent(event);
   CloseHandle(event);
   Trace("hook: capture chord %d", chord);
-  if (config::kCaptureChords[chord].modifiers.win) MaskWinKeyRelease();
+  if (kCaptureChords[chord]->modifiers.win) MaskWinKeyRelease();
   return true;
 }
 
@@ -84,7 +86,7 @@ bool ScrollChord(int) {
 // While a scrolling screenshot runs, a capture chord finishes it instead of taking another screenshot.
 bool FinishScrolling(int chord) {
   PostMessageW(g_controller, kMsgScrollChord, 1, 0);
-  if (config::kCaptureChords[chord].modifiers.win) MaskWinKeyRelease();
+  if (kCaptureChords[chord]->modifiers.win) MaskWinKeyRelease();
   return true;
 }
 
@@ -186,9 +188,9 @@ bool IsButtonDown(WPARAM message) {
 
 // Returns true when the key event must not reach the rest of the system.
 bool HandleKey(DWORD virtual_key, bool is_down) {
-  for (int i = 0; i < static_cast<int>(std::size(config::kCaptureChords)); ++i) {
-    const config::CaptureChord& chord = config::kCaptureChords[i];
-    const bool taken = (chord.opens_editor ? g_editor_chord : g_capture_chord).load(std::memory_order_relaxed);
+  for (int i = 0; i < static_cast<int>(std::size(kCaptureChords)); ++i) {
+    const config::Chord& chord = *kCaptureChords[i];
+    const bool taken = g_capture_actions[i].load(std::memory_order_relaxed) != config::KeyAction::kOff;
     if (virtual_key == chord.key && (taken || g_capture_held[i])) {
       return HandleChord(g_capture_held[i], is_down, AreHeld(chord.modifiers), IsScrolling() ? FinishScrolling : Capture, i);
     }
@@ -333,9 +335,9 @@ void SetHookMode(HookMode mode) {
 
 void EditorHeartbeat() { g_editor_beat.store(GetTickCount64(), std::memory_order_relaxed); }
 
-void SetCaptureChords(bool capture, bool editor) {
-  g_capture_chord.store(capture, std::memory_order_relaxed);
-  g_editor_chord.store(editor, std::memory_order_relaxed);
+void SetCaptureActions(config::KeyAction print_screen, config::KeyAction win_shift_s) {
+  g_capture_actions[0].store(print_screen, std::memory_order_relaxed);
+  g_capture_actions[1].store(win_shift_s, std::memory_order_relaxed);
 }
 
 void SetInputWatch(bool watch) {

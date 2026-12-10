@@ -268,7 +268,7 @@ WindowStream::WindowStream() = default;
 
 WindowStream::~WindowStream() = default;
 
-bool WindowStream::Start(CaptureDevice& device, HWND window, bool borderless) {
+bool WindowStream::Start(CaptureDevice& device, HWND window, bool borderless, bool pointer) {
   state_.reset();
   if (!device.Open()) return false;
   auto state = std::make_unique<State>();
@@ -288,7 +288,7 @@ bool WindowStream::Start(CaptureDevice& device, HWND window, bool borderless) {
     state->token = state->pool.FrameArrived([arrived](const capture::Direct3D11CaptureFramePool&, const winrt::Windows::Foundation::IInspectable&) { SetEvent(arrived->handle); });
     state->session = state->pool.CreateCaptureSession(item);
     try {
-      state->session.IsCursorCaptureEnabled(false);
+      state->session.IsCursorCaptureEnabled(pointer);
     } catch (...) {
     }
     if (quiet) {
@@ -357,13 +357,13 @@ bool WindowStream::Read(const RECT& rect, uint32_t* out, ptrdiff_t stride) {
 }
 
 std::vector<WindowShot> GrabWindows(const std::vector<WindowFrame>& windows, const Image& screen, const RECT& monitor, float scale,
-                                    CaptureDevice& device) {
+                                    bool pointer, CaptureDevice& device) {
   // Every capture starts at once, so that all wait for the same composed frame.
   std::vector<std::unique_ptr<WindowStream>> streams(windows.size());
   if (BorderlessCapture() && device.Open()) {
     for (size_t i = 0; i < windows.size(); ++i) {
       auto stream = std::make_unique<WindowStream>();
-      if (stream->Start(device, windows[i].window, true)) streams[i] = std::move(stream);
+      if (stream->Start(device, windows[i].window, true, pointer)) streams[i] = std::move(stream);
     }
   }
   std::vector<WindowShot> shots;
