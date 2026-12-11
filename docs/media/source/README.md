@@ -1,6 +1,6 @@
-# README media
+# Documentation media
 
-These pages render every image and GIF in `docs/media`. Nothing here is part of the program or its build.
+These pages render every image and GIF in `docs/media`, used by the README and the wiki. Nothing here is part of the program or its build.
 
 - `stage.html` with `engine.js` is a replica of the overlay: the thumbnail, the region bar, the rubbish bin, and dragging. It uses the springs, sizes, and colors from `include/sstk/config` and the layout rules in `src/overlay`, and runs on a simulated clock, so the same frame always comes out the same.
 - `desktop.js` builds the desktop it runs on, and `photos.js` paints its photographs and the page's background pattern in code. The people, sites, and text are made up.
