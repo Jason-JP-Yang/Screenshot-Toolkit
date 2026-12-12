@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Screenshot Toolkit · Press PrtSc and keep working</title>
+<meta name="description" content="A screenshot tool for Windows that stays out of your way. Press PrtSc and the whole screen is captured at that instant. The PNG is saved, copied, and waiting in the corner.">
+<meta name="theme-color" content="#0e0f11">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Screenshot Toolkit">
+<meta property="og:description" content="Press PrtSc and keep working. Instant captures, unlimited consecutive shots, regions chosen afterwards, and scrolling screenshots that hold up.">
+<meta property="og:image" content="../../docs/media/hero-dark.png">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..600&family=Schibsted+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="nav" data-nav>
+  <a class="nav-brand" href="./" aria-label="Screenshot Toolkit">
+    <img src="assets/logo.svg" width="30" height="30" alt="">
+    <span>Screenshot <i>Toolkit</i></span>
+  </a>
+  <nav class="nav-links" aria-label="Sections">
+    <a href="#capture">Capture</a>
+    <a href="#scrolling">Scrolling</a>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="wiki/">Wiki</a>
+    <a href="developers/">Developers</a>
+  </nav>
+  <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
+    <svg width="20" height="20" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <a class="btn btn-cobalt btn-sm" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a>
+</header>
+
+<main>
+
+  <section class="hero" data-theme="dark" data-region>
+    <canvas class="hero-field" data-sensor aria-hidden="true"></canvas>
+    <div class="finder" aria-hidden="true">
+      <i class="finder-arm tl"></i><i class="finder-arm tr"></i><i class="finder-arm br"></i><i class="finder-card"></i>
+    </div>
+    <div class="hero-inner" data-hero>
+      <h1 class="hero-title">
+        <span class="line"><span class="rise">Press</span>
+          <button class="key key-xl rise" type="button" data-press aria-label="Press PrtSc to capture this page">
+            <span class="key-face">
+              <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
+              <span>PrtSc</span>
+            </span>
+          </button></span>
+        <span class="line"><em class="rise">Keep working.</em></span>
+      </h1>
+      <div class="hero-foot">
+        <p class="hero-lede rise-soft">Screenshot Toolkit captures the whole screen the instant the key goes down. Nothing freezes or dims, and there is no rectangle to draw. By the time the thumbnail lands in the corner, the PNG is saved and on your clipboard.</p>
+        <div class="hero-cta rise-soft">
+          <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
+            <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
+            Download for Windows<span class="ver" data-version>1.1.0</span>
+          </a>
+          <a class="btn btn-ghost btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" data-theme="dark" aria-hidden="true">
+    <div class="band-row" data-marquee="1">
+      <div class="band-track">
+        <span class="band-item"><kbd class="k"><svg viewBox="0 0 15 13"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>PrtSc</kbd><em>Capture</em></span>
+        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big">S</kbd><em>Capture and crop</em></span>
+        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M17 8H3.5M8.5 3L3.5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd><em>Change the region</em></span>
+        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd><em>Scrolling screenshot</em></span>
+      </div>
+    </div>
+    <div class="band-row band-row-quiet" data-marquee="-1">
+      <div class="band-track">
+        <span class="band-item"><em>Click to edit</em><i class="dot"></i></span>
+        <span class="band-item"><em>Drag to share</em><i class="dot"></i></span>
+        <span class="band-item"><em>Swipe left to dismiss</em><i class="dot"></i></span>
+        <span class="band-item"><em>Drop on the bin to delete</em><i class="dot"></i></span>
+        <span class="band-item"><em>Hover to keep it</em><i class="dot"></i></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="story" id="capture" data-theme="light" data-region data-story data-range="0.03 0.95" data-tmax="8.1" style="--h: 400vh">
+    <div class="pin">
+      <div class="story-grid">
+        <div class="story-text">
+          <h2 data-split>Take it now. <em>Decide later.</em></h2>
+          <ol class="chapters">
+            <li data-at="0">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 15 13"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>PrtSc</kbd></div>
+              <h3>Your work keeps going</h3>
+              <p>The capture is taken the moment the key goes down, and nothing on screen stops or waits for you.</p>
+            </li>
+            <li data-at="2.4">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd></div>
+              <h3>Choose the region afterwards</h3>
+              <p>Whole screen, screen without the taskbar, the active window, or either side of a Snap layout, one key press apart.</p>
+            </li>
+            <li data-at="4.6">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.2V6.5H1.2V6A4.8 4.8 0 0 1 6 1.2z" fill="currentColor"/><path d="M6 1v5.5M1 6.5h10" stroke="currentColor" stroke-width="1.2"/></svg>Drag</kbd></div>
+              <h3>Drag it where it's needed</h3>
+              <p>Drop the thumbnail into a chat, an email, or a folder. Left alone, it slides away after three seconds.</p>
+            </li>
+          </ol>
+        </div>
+        <div class="story-stage" style="--ar: 1.6">
+          <div class="screen" data-player data-scene="capture" data-duration="9" data-window></div>
+          <div class="scrub" aria-hidden="true"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="story story-dark" id="scrolling" data-theme="dark" data-region data-story data-range="0.03 0.95" data-tmax="9.9" style="--h: 420vh">
+    <div class="pin">
+      <div class="story-grid">
+        <div class="story-text">
+          <h2 data-split>Scroll the way <em>you always do.</em></h2>
+          <ol class="chapters">
+            <li data-at="0">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd></div>
+              <h3>Start from the region bar</h3>
+              <p>When a window has more to scroll through, the bar offers Scrolling Screenshot last. Select it and press Win Enter.</p>
+            </li>
+            <li data-at="3.7">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="4.9" y="3.2" width="2.2" height="4.4" rx="1.1" fill="currentColor"/></svg>Scroll</kbd></div>
+              <h3>Scroll at your own pace</h3>
+              <p>Use the wheel, the touchpad, the scroll bar, or the keyboard. The thumbnail grows as the page is stitched together.</p>
+            </li>
+            <li data-at="7">
+              <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd></div>
+              <h3>Finish whenever you like</h3>
+              <p>Press Win Enter again, or just stop scrolling. The bar turns green once the long image is saved.</p>
+            </li>
+          </ol>
+        </div>
+        <div class="story-stage" style="--ar: 0.875">
+          <div class="screen" data-player data-scene="scrolling" data-duration="10.4" data-crop="0 0 700 800" data-window></div>
+          <div class="scrub" aria-hidden="true"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="compare" data-theme="dark" data-region data-compare>
+    <div class="pin">
+      <div class="compare-grid">
+        <div class="compare-text">
+          <h2 data-split>Long pages, <em>stitched the way they looked.</em></h2>
+          <ul class="claims" data-reveal>
+            <li><b>Sticky and floating elements appear once.</b> The header stays at the top and the floating button at the bottom, where it was when scrolling stopped.</li>
+            <li><b>Fixed backgrounds are rebuilt, not smeared.</b> A pattern that never moved continues behind the whole image without seams.</li>
+            <li><b>See-through bars don't tint the content.</b> Text that passed under a translucent header is taken from where it was seen clearly.</li>
+            <li><b>Fast or uneven scrolling is fine.</b> Each frame is matched against everything captured so far, so errors don't add up.</li>
+          </ul>
+        </div>
+        <div class="compare-cols">
+          <figure class="long">
+            <figcaption>Frame by frame</figcaption>
+            <div class="long-window" data-window><div class="long-strip" data-long="naive"></div></div>
+          </figure>
+          <figure class="long is-ours">
+            <figcaption><i class="dot"></i>Screenshot Toolkit</figcaption>
+            <div class="long-window" data-window><div class="long-strip" data-long="ours"></div></div>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="features" data-theme="light" data-region>
+    <h2 data-split>Everything after the shot <em>is one gesture away.</em></h2>
+    <div class="bento">
+      <article class="tile tile-wide" data-reveal data-window>
+        <div class="tile-media tile-live" data-player data-scene="bin" data-mode="loop" data-duration="8.6" data-crop="0 280 960 520"></div>
+        <div class="tile-text">
+          <h3>As many as you like</h3>
+          <p>Every press is its own screenshot. They stack up in the corner, each saved separately. Swipe one away, or drop it on the rubbish bin.</p>
+        </div>
+      </article>
+
+      <article class="tile tile-markup" data-reveal data-window>
+        <div class="tile-media">
+          <svg class="markup" viewBox="0 0 420 300" aria-hidden="true">
+            <rect x="46" y="22" width="328" height="208" rx="10" fill="#fff"/>
+            <rect x="46.5" y="22.5" width="327" height="207" rx="9.5" fill="none" stroke="#16171a" stroke-opacity=".08"/>
+            <rect x="70" y="48" width="74" height="9" rx="4.5" fill="#16171a" fill-opacity=".85"/>
+            <rect x="70" y="72" width="196" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
+            <rect x="70" y="92" width="150" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
+            <rect x="70" y="118" width="120" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+            <rect x="70" y="132" width="132" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+            <rect x="70" y="146" width="104" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+            <rect x="70" y="174" width="70" height="26" rx="13" fill="#2342ff"/>
+            <rect x="246" y="112" width="104" height="92" rx="8" fill="#d8d6cf"/>
+            <path d="M246 186l26-24 18 16 14-12 46 38v-6H246z" fill="#bdbab1"/>
+            <circle cx="318" cy="136" r="9" fill="#f3f2ef"/>
+            <path class="draw" style="--d:0s" pathLength="1" d="M68 78H270" stroke="#ffd60a" stroke-opacity=".55" stroke-width="18" fill="none"/>
+            <path class="draw" style="--d:.7s" pathLength="1" d="M300 102c34 2 62 26 58 58-4 34-46 56-82 50-34-6-50-34-42-62 7-24 34-44 72-46" stroke="#ff453a" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+            <path class="draw" style="--d:1.4s" pathLength="1" d="M168 236c22 18 58 22 86-4M246 226l10 6-4 12" stroke="#0a84ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <path class="draw" style="--d:2.1s" pathLength="1" d="M70 214c18-6 36 5 52-2s30-6 40 0" stroke="#30d158" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+            <g class="crop" stroke="#16171a" stroke-width="4" stroke-linecap="round" fill="none">
+              <path d="M40 46V16h30"/><path d="M350 16h30v30"/><path d="M380 206v30h-30"/><path d="M70 236H40v-30"/>
+            </g>
+            <g class="tools">
+              <rect x="130" y="256" width="160" height="36" rx="18" fill="#fff"/>
+              <rect x="130.5" y="256.5" width="159" height="35" rx="17.5" fill="none" stroke="#16171a" stroke-opacity=".08"/>
+              <g transform="translate(150 266)"><rect width="10" height="22" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="1.5" fill="#ff453a"/></g>
+              <g transform="translate(172 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="1.5" fill="#0a84ff"/></g>
+              <g transform="translate(194 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="1" y="-5" width="8" height="7" rx="1" fill="#ffd60a"/></g>
+              <g transform="translate(216 270)"><rect width="10" height="18" rx="3" fill="#e9c793"/><path d="M2 0l3-6 3 6z" fill="#34353b"/></g>
+              <g transform="translate(238 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="3" fill="#30d158"/></g>
+              <g transform="translate(260 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><path d="M2 0c0-4 2-7 3-8 1 1 3 4 3 8z" fill="#16171a"/></g>
+            </g>
+          </svg>
+        </div>
+        <div class="tile-text">
+          <h3>Crop and mark up</h3>
+          <p>Click a thumbnail to crop, turn, and draw on it with pens, a highlighter, pencil, crayon, and an ink brush.</p>
+        </div>
+      </article>
+
+      <article class="tile tile-saved" data-reveal data-window>
+        <div class="tile-media">
+          <div class="mini-screen">
+            <i class="mini-win a"></i><i class="mini-win b"></i><i class="mini-flash"></i>
+            <i class="mini-shot"><i class="mini-win a"></i><i class="mini-win b"></i></i>
+          </div>
+          <div class="saved-lines">
+            <div class="saved-line l1"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Pictures\Screenshots\Screenshot 2026-12-12 102412.png</span></div>
+            <div class="saved-line l2"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Clipboard</span></div>
+          </div>
+        </div>
+        <div class="tile-text">
+          <h3>Saved and copied</h3>
+          <p>By the time the thumbnail lands, the PNG is in Pictures\Screenshots and the image is on your clipboard.</p>
+        </div>
+      </article>
+
+      <article class="tile tile-update" data-reveal data-window>
+        <div class="tile-media">
+          <div class="ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-opacity=".1" stroke-width="5"/><circle class="ring-fill" cx="60" cy="60" r="52" fill="none" stroke="#2342ff" stroke-width="5" stroke-linecap="round" pathLength="1" transform="rotate(-90 60 60)"/></svg>
+            <span class="odo">v1.<span class="odo-col"><span>0</span><span>1</span></span>.0</span>
+          </div>
+        </div>
+        <div class="tile-text">
+          <h3>Keeps itself current</h3>
+          <p>Updates install while you're away from the keyboard. There is nothing to click and no administrator prompt.</p>
+        </div>
+      </article>
+
+      <article class="tile tile-native" data-reveal data-window>
+        <div class="tile-media">
+          <dl class="stats">
+            <div><dt>1</dt><dd>program</dd></div>
+            <div><dt>0</dt><dd>dependencies</dd></div>
+            <div><dt><em>C++20</em></dt><dd>Win32</dd></div>
+          </dl>
+        </div>
+        <div class="tile-text">
+          <h3>Small and native</h3>
+          <p>One program for Windows, written in C++20, with no third-party dependencies. Open source under Apache 2.0.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="install" id="install" data-theme="dark" data-region>
+    <div class="install-grid">
+      <div class="install-text">
+        <h2 data-split>Three steps, <em>then PrtSc.</em></h2>
+        <ol class="steps" data-reveal>
+          <li><span class="n">1</span><div><h3>Download</h3><p>Get <code>ScreenshotToolkit-<span data-version>1.1.0</span>.exe</code> from the latest release.</p></div></li>
+          <li><span class="n">2</span><div><h3>Run Quick Install</h3><p>Windows asks for administrator approval once. Releases are self-signed, so if SmartScreen calls the publisher unknown, choose More info, then Run anyway.</p></div></li>
+          <li><span class="n">3</span><div><h3>Press PrtSc</h3><p>It keeps itself up to date. Settings › Apps removes it again, and your screenshots stay where they are.</p></div></li>
+        </ol>
+        <div class="install-cta" data-reveal>
+          <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download for Windows<span class="ver" data-version>1.1.0</span></a>
+          <span class="req">64-bit Windows 11, or Windows 10 version 2004 or later</span>
+        </div>
+      </div>
+      <div class="install-shot" data-reveal data-window>
+        <div class="setup" data-frame="../../docs/media/source/setup.html?theme=dark" data-size="920 500" data-crop="0 0 466 480"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="finale" data-theme="light" data-region>
+    <button class="key key-xxl" type="button" data-press aria-label="Press PrtSc to capture this page">
+      <span class="key-face">
+        <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
+        <span>PrtSc</span>
+      </span>
+    </button>
+    <h2 data-split>The next screenshot <em>is one key away.</em></h2>
+    <div class="finale-cta" data-reveal>
+      <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download for Windows<span class="ver" data-version>1.1.0</span></a>
+      <a class="btn btn-line btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot" data-theme="dark">
+  <div class="foot-top">
+    <a class="foot-brand" href="./"><img src="assets/logo.svg" width="44" height="44" alt=""><span>Screenshot <i>Toolkit</i></span></a>
+    <div class="foot-cols">
+      <div><h4>Product</h4><a data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a></div>
+      <div><h4>Learn</h4><a href="wiki/">Wiki</a><a href="developers/">Developers</a></div>
+      <div><h4>Project</h4><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">GitHub</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">Apache License 2.0</a></div>
+    </div>
+  </div>
+  <div class="foot-mark" data-fit aria-hidden="true"><span>Screenshot <i>Toolkit</i></span></div>
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Made for Windows 10 and 11</span></div>
+</footer>
+
+<script src="assets/sensor.js"></script>
+<script src="assets/capture.js"></script>
+<script src="assets/site.js"></script>
+</body>
+</html>

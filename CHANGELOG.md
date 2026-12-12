@@ -4,6 +4,10 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 ## Unreleased
 
+### Added
+
+- A website in `wiki/web/` for people deciding whether to download Screenshot Toolkit. Its home page plays the program's own overlay, the replica in `docs/media/source` driven by the program's springs, sizes, and colors, and scrolling the page scrubs through the demos frame by frame: a capture narrowed to the browser window and dragged into a chat, and a scrolling screenshot of an article with a see-through header, a floating button, and a fixed background. The long image that scroll produces is shown beside a frame-by-frame stitch of the same scroll, which repeats the button and breaks the background at every seam. A burst of shots, the rubbish bin, and a swipe loop in the features. Pressing PrtSc, or one of the keycaps on the page, takes a screenshot of the page itself with the program's flash, thumbnail flight, deck, region bar (← and →), hover hold, swipe, and three-second dwell. The hero's backdrop is a WebGL field of sensor dots that follows the pointer and ripples on each capture. The download buttons take the newest release's installer from GitHub. The Wiki and Developers pages are left empty for now.
+
 ### Changed
 
 - Screenshot Toolkit has a brand color, cobalt (#2342FF), used in only three places so that the rest stays graphite and porcelain. The main button of the setup and About windows, Quick Install or Check for Updates, is cobalt with white text, and so is the progress bar it turns into. The editor's Done button is cobalt with a white tick. The + badge that shows a drop will land is cobalt instead of the lighter system blue, so the interface has one blue. In the dark theme, the buttons use a lighter cobalt (#3D5AFF). The icon, the region bar's chosen option, the editor's other controls, the chosen width, the crop frame, the markup colors, and the deep red of the rubbish bin and Uninstall are unchanged.

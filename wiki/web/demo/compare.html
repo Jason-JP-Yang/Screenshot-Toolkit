@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrolling screenshot comparison</title>
+<link rel="stylesheet" href="../../../docs/media/source/stage.css">
+<style>
+  html, body { background: transparent; }
+  #root { position: absolute; left: 0; top: 0; width: 628px; overflow: hidden; background: #fff; }
+  .chunk { position: absolute; left: 0; width: 640px; overflow: hidden; }
+  .view { position: absolute; left: 0; width: 640px; height: 644px; overflow: hidden; }
+  .flaw { position: absolute; border: 2px dashed #ff453a; border-radius: 26px; z-index: 9; }
+  .seam { position: absolute; left: 0; width: 628px; height: 2px; z-index: 9;
+    background: repeating-linear-gradient(90deg, #ff453a 0 12px, transparent 12px 20px); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="../../../docs/media/source/photos.js"></script>
+<script src="../../../docs/media/source/desktop.js"></script>
+<script>
+  // The long image of the scrolling demo, as Screenshot Toolkit stitches it (`ours`) and as a frame-by-frame
+  // stitcher would: each frame's new rows appended below the last, fixed layers and all (`naive`).
+  const STOPS = [0, 440, 960, 1480];
+  const ROWS = VIEW_H + STOPS[STOPS.length - 1];
+
+  function viewAt(y) {
+    const view = document.createElement('div');
+    view.className = 'view';
+    view.innerHTML = `<div class="pagebg" style="background-image:url(${PHOTOS.topo})"></div>`;
+    const page = document.createElement('div');
+    page.className = 'page';
+    page.innerHTML = `<div style="height:56px"></div>${articleHTML()}`;
+    page.style.transform = `translateY(${-y}px)`;
+    view.appendChild(page);
+    view.insertAdjacentHTML('beforeend', siteBar() + LISTEN);
+    return view;
+  }
+
+  function naive(root) {
+    const marks = [];
+    STOPS.forEach((y, k) => {
+      const top = k ? STOPS[k - 1] + VIEW_H : 0;
+      const height = y + VIEW_H - top;
+      const chunk = document.createElement('div');
+      chunk.className = 'chunk';
+      chunk.style.cssText = `top:${top}px;height:${height}px`;
+      const view = viewAt(y);
+      view.style.top = `${height - VIEW_H}px`;
+      chunk.appendChild(view);
+      root.appendChild(chunk);
+      if (k) marks.push({ seam: top });
+      if (k < STOPS.length - 1) marks.push({ pill: view.querySelector('.listen') });
+    });
+    for (const m of marks) {
+      const e = document.createElement('div');
+      if (m.seam != null) {
+        e.className = 'seam';
+        e.style.top = `${m.seam - 1}px`;
+      } else {
+        const r = m.pill.getBoundingClientRect();
+        e.className = 'flaw';
+        Object.assign(e.style, { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
+      }
+      root.appendChild(e);
+    }
+  }
+
+  function ours(root) {
+    const long = buildLongPage();
+    long.setRows(ROWS);
+    root.appendChild(long.el);
+  }
+
+  window.ready = document.fonts.ready.then(() => {
+    makePhotos();
+    const root = document.getElementById('root');
+    root.style.height = `${ROWS}px`;
+    (new URLSearchParams(location.search).get('mode') === 'naive' ? naive : ours)(root);
+    return true;
+  });
+</script>
+</body>
+</html>
