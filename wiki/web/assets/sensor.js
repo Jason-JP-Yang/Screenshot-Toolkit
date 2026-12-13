@@ -2,7 +2,7 @@
 // capture sends a shutter wave across them.
 const Sensor = (() => {
   const canvas = document.querySelector('[data-sensor]');
-  const none = { ripple() {}, capture() { return null; }, setFade() {} };
+  const none = { ripple() {}, paint() {}, setFade() {} };
   if (!canvas) return none;
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power' });
   if (!gl) return none;
@@ -162,9 +162,9 @@ void main() {
       nextRipple = (nextRipple + 1) % 4;
       wake();
     },
-    capture() {
+    paint(ctx) {
       draw();
-      return canvas.toDataURL('image/png');
+      ctx.drawImage(canvas, 0, 0);
     },
     setFade(value) { fade = value; },
   };

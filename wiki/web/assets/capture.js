@@ -1,8 +1,8 @@
 // Screenshots of this page, taken the way Screenshot Toolkit takes them: PrtSc (or a keycap on the page) flashes the
 // screen, and the screen itself shrinks into a thumbnail in the bottom-left corner. Thumbnails stack into a deck,
 // the region bar picks Fullscreen, No Menu Bar, or the window under view (← and →), hovering keeps them, a swipe
-// left dismisses one, a click opens it, and each slides away after three seconds. Springs, sizes, and timings are
-// the program's own, from include/sstk/config and docs/media/source/engine.js.
+// left dismisses one, and each slides away after three seconds. Springs, sizes, and timings are the program's own,
+// from include/sstk/config and docs/media/source/engine.js.
 const Capture = (() => {
   const TAU = Math.PI * 2;
   const K = {
@@ -110,18 +110,24 @@ const Capture = (() => {
     Object.assign(copy.style, { position: 'absolute', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0' });
     const pins = node.querySelectorAll('.pin'), pinCopies = copy.querySelectorAll('.pin');
     pins.forEach((pin, i) => {
+      const scaled = pin.style.transform;
+      pin.style.transform = 'none';
       const p = pin.getBoundingClientRect();
+      pin.style.transform = scaled;
       Object.assign(pinCopies[i].style, { position: 'absolute', left: `${p.left - r.left}px`, top: `${p.top - r.top}px`, width: `${p.width}px`, height: `${p.height}px` });
     });
     const canvases = node.querySelectorAll('canvas'), canvasCopies = copy.querySelectorAll('canvas');
     canvases.forEach((canvas, i) => {
-      let url = null;
-      try { url = canvas.matches('[data-sensor]') ? Sensor.capture() : canvas.toDataURL(); } catch { url = null; }
-      const img = document.createElement('img');
-      img.className = canvas.className;
-      img.alt = '';
-      if (url) img.src = url;
-      canvasCopies[i].replaceWith(img);
+      const c = document.createElement('canvas');
+      c.className = canvas.className;
+      c.width = canvas.width;
+      c.height = canvas.height;
+      try {
+        const ctx = c.getContext('2d');
+        if (canvas.matches('[data-sensor]')) Sensor.paint(ctx);
+        else ctx.drawImage(canvas, 0, 0);
+      } catch { /* the copy stays blank */ }
+      canvasCopies[i].replaceWith(c);
     });
     const frames = node.querySelectorAll('iframe'), frameCopies = copy.querySelectorAll('iframe');
     frames.forEach((frame, i) => {
@@ -131,7 +137,8 @@ const Capture = (() => {
       c.setAttribute('loading', 'eager');
       if (src) c.dataset.deferSrc = src;
     });
-    const marks = ['id', 'data-nav', 'data-window', 'data-press', 'data-player', 'data-story', 'data-compare', 'data-region', 'data-split', 'data-fit', 'data-marquee', 'data-hero'];
+    const marks = ['id', 'data-nav', 'data-window', 'data-press', 'data-player', 'data-steps', 'data-pan', 'data-chapter', 'data-chapter-src', 'data-rail',
+      'data-flight', 'data-split', 'data-fit', 'data-marquee', 'data-hero', 'data-menu'];
     for (const e of [copy, ...copy.querySelectorAll('*')]) for (const m of marks) e.removeAttribute(m);
     copy.setAttribute('aria-hidden', 'true');
     copy.inert = true;
@@ -146,8 +153,10 @@ const Capture = (() => {
       if (r.bottom <= 0 || r.top >= H) continue;
       snap.appendChild(copyOf(part, r));
     }
-    const nav = document.querySelector('[data-nav]');
-    if (nav) snap.appendChild(copyOf(nav, nav.getBoundingClientRect()));
+    for (const sel of ['.frame-line', '[data-flight]', '[data-rail]', '[data-nav]']) {
+      const part = document.querySelector(sel);
+      if (part && getComputedStyle(part).display !== 'none') snap.appendChild(copyOf(part, part.getBoundingClientRect()));
+    }
     return snap;
   }
 
@@ -187,7 +196,7 @@ const Capture = (() => {
   let layer, shadowLayer, cardLayer, flashEl, capsule;
   let cards = [], exiting = [];
   let flashAt = -10;
-  let hoverCard = null, hoverCapsule = false, gesture = null, viewer = null;
+  let hoverCard = null, hoverCapsule = false, gesture = null;
   const front = () => cards[cards.length - 1];
 
   function thumbSize(rect) {
@@ -266,7 +275,7 @@ const Capture = (() => {
     clip.addEventListener('pointerenter', () => { hoverCard = card; });
     clip.addEventListener('pointerleave', () => { if (hoverCard === card) hoverCard = null; });
     clip.addEventListener('pointerdown', (e) => {
-      if (card !== front() || e.button !== 0 || viewer) return;
+      if (card !== front() || e.button !== 0) return;
       e.preventDefault();
       clip.setPointerCapture(e.pointerId);
       gesture = { card, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, lastX: e.clientX, lastT: performance.now(), vx: 0 };
@@ -286,7 +295,7 @@ const Capture = (() => {
       const g = gesture;
       gesture = null;
       const dx = e.clientX - g.x;
-      if (!g.moved && e.type === 'pointerup') { card.slide.to(0, K.slide); open(card); }
+      if (!g.moved && e.type === 'pointerup') card.slide.to(0, K.slide);
       else if (dx < -60 || g.vx < -700) exit(card, 0.9);
       else card.slide.to(0, K.slide);
       wake();
@@ -501,7 +510,6 @@ const Capture = (() => {
   }
 
   function shoot(origin) {
-    if (viewer) return;
     ensureLayer();
     const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
     const regions = regionsNow(W, H);
@@ -520,62 +528,21 @@ const Capture = (() => {
     return card;
   }
 
-  // ------------------------------------------------------------ opening a shot
-  function cardTransform(card, w) {
-    const cw = Math.max(card.r.value - card.l.value, 1);
-    return { transform: `translate(${card.l.value + card.slide.value}px, ${card.t.value}px) scale(${cw / w})`, radius: 12 * w / cw };
-  }
-
-  function open(card) {
-    if (viewer) return;
-    const [l, t, r, b] = card.source();
-    const w = r - l, h = b - t;
+  // A picture that is already on screen, covering it, taken as a shot: the page's opening uses it.
+  function present(snap, dwell = DWELL) {
+    ensureLayer();
     const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
-    const s = Math.min((W - 96) / w, (H - 150) / h, 1);
-    const dx = (W - w * s) / 2, dy = Math.max((H - h * s) / 2, 74);
-    const root = el('div', 'viewer', document.body);
-    const shot = el('div', 'viewer-shot', root);
-    Object.assign(shot.style, { width: `${w}px`, height: `${h}px` });
-    const copy = card.snap.cloneNode(true);
-    copy.style.transform = `translate(${-l}px, ${-t}px)`;
-    shot.appendChild(copy);
-    loadDeferred(copy);
-    const done = el('button', 'btn btn-cobalt btn-sm viewer-done', root);
-    done.type = 'button';
-    done.textContent = 'Done';
-    const from = cardTransform(card, w);
-    shot.style.transform = from.transform;
-    shot.style.borderRadius = `${from.radius}px`;
-    card.root.style.visibility = 'hidden';
-    card.shadowEl.style.visibility = 'hidden';
-    viewer = { card, root, shot, w };
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      root.classList.add('is-open');
-      shot.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
-      shot.style.borderRadius = `${12 / s}px`;
-    }));
-    root.addEventListener('click', close);
-    done.focus({ preventScroll: true });
+    snap.classList.add('snap');
+    Object.assign(snap.style, { position: 'absolute', left: '0px', top: '0px', width: `${W}px`, height: `${H}px` });
+    flashAt = now;
+    const card = new Card(snap, [{ kind: 'full', name: 'Fullscreen', rect: [0, 0, W, H] }], W, H);
+    card.deadline = now + dwell;
+    cards.push(card);
+    layout(K.reflow, card);
+    capsule.bind(card.regions, 0, W, H);
+    Sensor.ripple(W / 2, H / 2);
     wake();
-  }
-
-  function close() {
-    if (!viewer || viewer.closing) return;
-    const v = viewer;
-    v.closing = true;
-    const to = cardTransform(v.card, v.w);
-    v.shot.style.transition = 'transform .5s cubic-bezier(.16,1,.3,1), border-radius .5s cubic-bezier(.16,1,.3,1)';
-    v.shot.style.transform = to.transform;
-    v.shot.style.borderRadius = `${to.radius}px`;
-    v.root.classList.remove('is-open');
-    setTimeout(() => {
-      v.root.remove();
-      v.card.root.style.visibility = '';
-      v.card.shadowEl.style.visibility = '';
-      v.card.deadline = now + DWELL;
-      viewer = null;
-      wake();
-    }, 500);
+    return card;
   }
 
   // ------------------------------------------------------------ the clock
@@ -594,7 +561,7 @@ const Capture = (() => {
     const due = timers.filter((t) => t.at <= now);
     timers = timers.filter((t) => t.at > now);
     for (const t of due) t.fn();
-    const holding = hoverCard || hoverCapsule || gesture || viewer;
+    const holding = hoverCard || hoverCapsule || gesture;
     if (holding) for (const c of cards) c.deadline += dt;
     else for (const c of [...cards]) if (now >= c.deadline) exit(c, 0.86);
     for (const s of springs) s.step(dt);
@@ -605,17 +572,13 @@ const Capture = (() => {
     if (flashEl) flashEl.style.opacity = flash;
     for (const c of [...cards, ...exiting]) c.render();
     if (capsule) capsule.render();
-    const busy = cards.length || exiting.length || timers.length || viewer || (capsule && capsule.active) || t < 1.5;
+    const busy = cards.length || exiting.length || timers.length || (capsule && capsule.active) || t < 1.5;
     if (busy) requestAnimationFrame(loop);
     else running = false;
   }
 
   // ------------------------------------------------------------ keys
   addEventListener('keydown', (e) => {
-    if (viewer) {
-      if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); }
-      return;
-    }
     if (!cards.length || !capsule.visible || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const target = e.target;
@@ -632,5 +595,5 @@ const Capture = (() => {
     document.dispatchEvent(new CustomEvent('sstk:press'));
   });
 
-  return { shoot };
+  return { shoot, present, warm: ensureLayer, hasShots: () => cards.length > 0 };
 })();

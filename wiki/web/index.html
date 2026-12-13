@@ -1,107 +1,132 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="is-intro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Screenshot Toolkit · Press PrtSc and keep working</title>
-<meta name="description" content="A screenshot tool for Windows that stays out of your way. Press PrtSc and the whole screen is captured at that instant. The PNG is saved, copied, and waiting in the corner.">
-<meta name="theme-color" content="#0e0f11">
+<title>Screenshot Toolkit · Screenshots for Windows on PrtSc</title>
+<meta name="description" content="A screenshot tool for Windows. Press PrtSc and the whole screen is captured at that instant; the region is chosen afterwards, and a page longer than the screen becomes one long image as you scroll.">
+<meta name="theme-color" content="#0c0d0f">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Screenshot Toolkit">
-<meta property="og:description" content="Press PrtSc and keep working. Instant captures, unlimited consecutive shots, regions chosen afterwards, and scrolling screenshots that hold up.">
-<meta property="og:image" content="../../docs/media/hero-dark.png">
+<meta property="og:description" content="Screenshots for Windows on PrtSc: the region chosen after the shot, any number in a row, and scrolling screenshots that keep sticky headers and fixed backgrounds intact.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..600&family=Schibsted+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap">
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
+<div class="intro" data-intro aria-hidden="true">
+  <div class="intro-mark">
+    <div class="intro-logo"><i class="ia tl"></i><i class="ia tr"></i><i class="ia br"></i><i class="ic"></i></div>
+    <div class="intro-word" data-letters>Screenshot <em>Toolkit</em></div>
+  </div>
+</div>
+
 <header class="nav" data-nav>
-  <a class="nav-brand" href="./" aria-label="Screenshot Toolkit">
-    <img src="assets/logo.svg" width="30" height="30" alt="">
+  <a class="nav-brand" href="./" aria-label="Screenshot Toolkit home">
+    <img src="assets/logo.svg" width="26" height="26" alt="">
     <span>Screenshot <i>Toolkit</i></span>
   </a>
-  <nav class="nav-links" aria-label="Sections">
-    <a href="#capture">Capture</a>
-    <a href="#scrolling">Scrolling</a>
-    <a href="#features">Features</a>
-    <a href="#install">Install</a>
-    <a href="wiki/">Wiki</a>
-    <a href="developers/">Developers</a>
+  <nav class="nav-links" aria-label="Site">
+    <a class="nav-link is-on" href="./" aria-current="page">Home</a>
+    <a class="nav-link" href="wiki/">Wiki</a>
+    <a class="nav-link" href="developers/">Developers</a>
+    <div class="nav-menu" data-menu>
+      <button class="nav-link" type="button" aria-expanded="false">Resources<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="nav-drop">
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">License</a>
+      </div>
+    </div>
   </nav>
+  <span class="nav-ver">v<span data-version>1.1.0</span></span>
   <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
-    <svg width="20" height="20" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
   </a>
-  <a class="btn btn-cobalt btn-sm" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a>
 </header>
+
+<aside class="rail" data-rail aria-hidden="true">
+  <div class="rail-index" data-index></div>
+  <div class="rail-scale" data-scale><div class="rail-strip" data-strip></div></div>
+  <div class="rail-mark" data-mark><i></i><span data-pct>000%</span></div>
+</aside>
+<div class="flight" data-flight aria-hidden="true"></div>
+<div class="frame-line" aria-hidden="true"></div>
 
 <main>
 
-  <section class="hero" data-theme="dark" data-region>
-    <canvas class="hero-field" data-sensor aria-hidden="true"></canvas>
-    <div class="finder" aria-hidden="true">
-      <i class="finder-arm tl"></i><i class="finder-arm tr"></i><i class="finder-arm br"></i><i class="finder-card"></i>
-    </div>
-    <div class="hero-inner" data-hero>
-      <h1 class="hero-title">
-        <span class="line"><span class="rise">Press</span>
-          <button class="key key-xl rise" type="button" data-press aria-label="Press PrtSc to capture this page">
-            <span class="key-face">
-              <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
-              <span>PrtSc</span>
-            </span>
-          </button></span>
-        <span class="line"><em class="rise">Keep working.</em></span>
-      </h1>
-      <div class="hero-foot">
-        <p class="hero-lede rise-soft">Screenshot Toolkit captures the whole screen the instant the key goes down. Nothing freezes or dims, and there is no rectangle to draw. By the time the thumbnail lands in the corner, the PNG is saved and on your clipboard.</p>
-        <div class="hero-cta rise-soft">
-          <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
-            <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
-            Download for Windows<span class="ver" data-version>1.1.0</span>
-          </a>
-          <a class="btn btn-ghost btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
+  <section class="hero" data-chapter="Screenshot Toolkit">
+    <div class="pin">
+      <canvas class="hero-field" data-sensor aria-hidden="true"></canvas>
+      <div class="dial" aria-hidden="true">
+        <svg class="dial-ring" viewBox="-500 -500 1000 1000" data-dial>
+          <circle r="470" fill="none" stroke="currentColor" stroke-opacity=".07"/>
+          <circle r="465" fill="none" stroke="currentColor" stroke-opacity=".14" stroke-width="10" stroke-dasharray="1.2 10.97"/>
+          <circle r="459" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="22" stroke-dasharray="1.6 142.6"/>
+          <circle r="360" fill="none" stroke="currentColor" stroke-opacity=".05"/>
+        </svg>
+        <svg class="dial-arc a1" viewBox="-500 -500 1000 1000"><circle r="410" fill="none" stroke="#3d5aff" stroke-width="2" stroke-linecap="round" stroke-dasharray="380 2196"/></svg>
+        <svg class="dial-arc a2" viewBox="-500 -500 1000 1000"><circle r="410" fill="none" stroke="#1c7c43" stroke-width="2" stroke-linecap="round" stroke-dasharray="120 2456"/></svg>
+        <svg class="dial-arc a3" viewBox="-500 -500 1000 1000"><circle r="305" fill="none" stroke="#8e1519" stroke-width="2" stroke-linecap="round" stroke-dasharray="210 1706"/></svg>
+      </div>
+      <div class="finder" aria-hidden="true">
+        <i class="finder-arm tl"></i><i class="finder-arm tr"></i><i class="finder-arm br"></i><i class="finder-card"></i>
+      </div>
+      <div class="hero-inner" data-hero>
+        <a class="badge rise-soft" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><b>v<span data-version>1.1.0</span></b><span data-released>Latest release</span></a>
+        <div class="hero-frame">
+          <i class="hf tl"></i><i class="hf tr"></i><i class="hf bl"></i><i class="hf br"></i>
+          <h1 class="hero-title" data-chapter-src>Screenshot <em>Toolkit</em></h1>
+        </div>
+        <div class="hero-rest" data-hero-rest>
+          <p class="hero-press rise-soft">Press
+            <button class="key key-xl" type="button" data-press aria-label="Press PrtSc to capture this page">
+              <span class="key-face">
+                <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
+                <span>PrtSc</span>
+              </span>
+            </button>
+          </p>
+          <p class="hero-lede rise-soft">A screenshot tool for Windows. The whole screen is captured the moment the key goes down; nothing freezes or dims, and there is no rectangle to draw. By the time the thumbnail lands in the corner, the PNG is saved and on your clipboard.</p>
+          <div class="hero-cta rise-soft">
+            <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
+              <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
+              Download for Windows
+            </a>
+            <a class="btn btn-ghost btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
+          </div>
         </div>
       </div>
+      <dl class="keystrip rise-soft">
+        <div><dt><kbd class="k"><svg viewBox="0 0 15 13"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>PrtSc</kbd></dt><dd>Capture</dd></div>
+        <div><dt><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big">S</kbd></dt><dd>Capture and crop</dd></div>
+        <div><dt><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M17 8H3.5M8.5 3L3.5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd></dt><dd>Change the region</dd></div>
+        <div><dt><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd></dt><dd>Scrolling screenshot</dd></div>
+      </dl>
+      <span class="cue" aria-hidden="true"><i></i></span>
     </div>
   </section>
 
-  <section class="band" data-theme="dark" aria-hidden="true">
-    <div class="band-row" data-marquee="1">
-      <div class="band-track">
-        <span class="band-item"><kbd class="k"><svg viewBox="0 0 15 13"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>PrtSc</kbd><em>Capture</em></span>
-        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big">S</kbd><em>Capture and crop</em></span>
-        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M17 8H3.5M8.5 3L3.5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd><em>Change the region</em></span>
-        <span class="band-item"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd><em>Scrolling screenshot</em></span>
-      </div>
-    </div>
-    <div class="band-row band-row-quiet" data-marquee="-1">
-      <div class="band-track">
-        <span class="band-item"><em>Click to edit</em><i class="dot"></i></span>
-        <span class="band-item"><em>Drag to share</em><i class="dot"></i></span>
-        <span class="band-item"><em>Swipe left to dismiss</em><i class="dot"></i></span>
-        <span class="band-item"><em>Drop on the bin to delete</em><i class="dot"></i></span>
-        <span class="band-item"><em>Hover to keep it</em><i class="dot"></i></span>
-      </div>
-    </div>
-  </section>
-
-  <section class="story" id="capture" data-theme="light" data-region data-story data-range="0.03 0.95" data-tmax="8.1" style="--h: 400vh">
+  <section class="story sheet" id="capture" data-chapter="Capture" data-steps data-tmax="8.1">
     <div class="pin">
-      <div class="story-grid">
-        <div class="story-text">
-          <h2 data-split>Take it now. <em>Decide later.</em></h2>
+      <div class="kicker"><span class="kicker-no">01</span><span class="kicker-sep">/</span><span class="kicker-name">Capture</span></div>
+      <div class="pin-grid">
+        <div class="pin-text" data-fitcol>
+          <h2 data-split>Choose the region <span class="dim">after the shot.</span></h2>
           <ol class="chapters">
-            <li data-at="0">
+            <li class="is-on" data-at="0">
               <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 15 13"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>PrtSc</kbd></div>
-              <h3>Your work keeps going</h3>
-              <p>The capture is taken the moment the key goes down, and nothing on screen stops or waits for you.</p>
+              <h3>The shot is taken first</h3>
+              <p>The screen is captured the moment the key goes down, and nothing on it stops or waits for you.</p>
             </li>
             <li data-at="2.4">
               <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><kbd class="k k-big"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></kbd></div>
-              <h3>Choose the region afterwards</h3>
+              <h3>Then the region</h3>
               <p>Whole screen, screen without the taskbar, the active window, or either side of a Snap layout, one key press apart.</p>
             </li>
             <li data-at="4.6">
@@ -110,22 +135,78 @@
               <p>Drop the thumbnail into a chat, an email, or a folder. Left alone, it slides away after three seconds.</p>
             </li>
           </ol>
+          <div class="tele" aria-hidden="true">
+            <div class="tele-head"><span class="tc" data-tc>00:00.00</span><span class="count" data-count></span><span class="tele-sp">Speed <b data-rate>1.0×</b></span></div>
+            <div class="scrub"><span class="bar"><i></i></span></div>
+            <ol class="tele-log" data-log></ol>
+          </div>
         </div>
-        <div class="story-stage" style="--ar: 1.6">
-          <div class="screen" data-player data-scene="capture" data-duration="9" data-window></div>
-          <div class="scrub" aria-hidden="true"><i></i></div>
+        <div class="pin-band">
+          <div class="story-stage" style="--ar: 1.6">
+            <div class="vf"><i></i><i></i><i></i><i></i>
+              <div class="screen" data-player data-scene="capture" data-mode="chase" data-window></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="story story-dark" id="scrolling" data-theme="dark" data-region data-story data-range="0.03 0.95" data-tmax="9.9" style="--h: 420vh">
+  <section class="regions sheet" id="regions" data-chapter="Regions">
     <div class="pin">
-      <div class="story-grid">
-        <div class="story-text">
-          <h2 data-split>Scroll the way <em>you always do.</em></h2>
+      <div class="kicker"><span class="kicker-no">02</span><span class="kicker-sep">/</span><span class="kicker-name">Regions</span></div>
+      <div class="pin-grid">
+        <div class="pin-text" data-fitcol>
+          <h2 data-split>Four regions, <span class="dim">one key apart.</span></h2>
+          <div class="region-list" data-region-list>
+            <button class="region-row" type="button" data-pick="0">
+              <svg viewBox="0 0 30 21" aria-hidden="true"><rect x=".6" y=".6" width="28.8" height="19.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="3" y="3" width="24" height="15" rx="1" fill="currentColor"/></svg>
+              <span>Whole screen</span><kbd class="mono">Fullscreen</kbd><span class="rr-size">1280 × 800</span>
+            </button>
+            <button class="region-row" type="button" data-pick="1">
+              <svg viewBox="0 0 30 21" aria-hidden="true"><rect x=".6" y=".6" width="28.8" height="19.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="3" y="3" width="24" height="11.5" rx="1" fill="currentColor"/></svg>
+              <span>Without the taskbar</span><kbd class="mono">No Taskbar</kbd><span class="rr-size">1280 × 752</span>
+            </button>
+            <button class="region-row" type="button" data-pick="2">
+              <svg viewBox="0 0 30 21" aria-hidden="true"><rect x=".6" y=".6" width="28.8" height="19.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="3" y="3" width="12" height="11.5" rx="1" fill="currentColor"/></svg>
+              <span>The browser on the left</span><kbd class="mono">Window</kbd><span class="rr-size">640 × 752</span>
+            </button>
+            <button class="region-row" type="button" data-pick="3">
+              <svg viewBox="0 0 30 21" aria-hidden="true"><rect x=".6" y=".6" width="28.8" height="19.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="15" y="3" width="12" height="11.5" rx="1" fill="currentColor"/></svg>
+              <span>The chat on the right</span><kbd class="mono">Window</kbd><span class="rr-size">640 × 752</span>
+            </button>
+          </div>
+          <div class="region-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 14 14"><path d="M7 1.8L1.8 7.2h3v5h4.4v-5h3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Shift</kbd><button class="k k-big" type="button" data-step="-1" aria-label="Previous region"><svg viewBox="0 0 20 16"><path d="M17 8H3.5M8.5 3L3.5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="k k-big" type="button" data-step="1" aria-label="Next region"><svg viewBox="0 0 20 16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+          <ul class="facts">
+            <li>Regions that cover the same area are listed once. With only one left, as in a fullscreen game, the bar doesn't appear.</li>
+            <li>A window is read by itself, so a notification or the taskbar lying over it stays out.</li>
+            <li>The mouse's back and forward buttons work with Win Shift too.</li>
+          </ul>
+        </div>
+        <div class="pin-band">
+          <div class="story-stage" style="--ar: 1.6">
+            <div class="vf"><i></i><i></i><i></i><i></i>
+              <div class="screen" data-player data-scene="still" data-mode="live" data-window>
+                <div class="aim" data-aim aria-hidden="true">
+                  <i class="a1"></i><i class="a2"></i><i class="a3"></i><i class="a4"></i>
+                  <span class="aim-xy" data-aim-xy>0, 0</span><span class="aim-wh" data-aim-wh>1280 × 800</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="story sheet" id="scrolling" data-chapter="Scrolling" data-steps data-tmax="9.9">
+    <div class="pin">
+      <div class="kicker"><span class="kicker-no">03</span><span class="kicker-sep">/</span><span class="kicker-name">Scrolling</span></div>
+      <div class="pin-grid">
+        <div class="pin-text" data-fitcol>
+          <h2 data-split>Scrolling screenshots <span class="dim">of the whole page.</span></h2>
           <ol class="chapters">
-            <li data-at="0">
+            <li class="is-on" data-at="0">
               <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd></div>
               <h3>Start from the region bar</h3>
               <p>When a window has more to scroll through, the bar offers Scrolling Screenshot last. Select it and press Win Enter.</p>
@@ -138,189 +219,247 @@
             <li data-at="7">
               <div class="ch-keys"><kbd class="k"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>Win</kbd><kbd class="k"><svg viewBox="0 0 16 14"><path d="M13.5 2v5.5H3M6.5 4L3 7.5 6.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Enter</kbd></div>
               <h3>Finish whenever you like</h3>
-              <p>Press Win Enter again, or just stop scrolling. The bar turns green once the long image is saved.</p>
+              <p>Press Win Enter again, or stop scrolling for five seconds. The bar turns green once the long image is saved.</p>
             </li>
           </ol>
+          <div class="tele" aria-hidden="true">
+            <div class="tele-head"><span class="tc" data-tc>00:00.00</span><span class="count" data-count></span><span class="tele-sp">Speed <b data-rate>1.0×</b></span></div>
+            <div class="scrub"><span class="bar"><i></i></span></div>
+            <ol class="tele-log" data-log></ol>
+          </div>
         </div>
-        <div class="story-stage" style="--ar: 0.875">
-          <div class="screen" data-player data-scene="scrolling" data-duration="10.4" data-crop="0 0 700 800" data-window></div>
-          <div class="scrub" aria-hidden="true"><i></i></div>
+        <div class="pin-band">
+          <div class="story-stage has-meter" style="--ar: .875">
+            <div class="vf"><i></i><i></i><i></i><i></i>
+              <div class="screen" data-player data-scene="scrolling" data-mode="chase" data-crop="0 0 700 800" data-window></div>
+            </div>
+          </div>
+          <div class="meter" data-meter aria-hidden="true">
+            <span class="mt-track"><i class="mt-fill"></i><b class="mt-val" data-rows>644</b></span>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="compare" data-theme="dark" data-region data-compare>
+  <section class="compare sheet" id="stitching" data-chapter="Stitching" data-pan>
     <div class="pin">
-      <div class="compare-grid">
-        <div class="compare-text">
-          <h2 data-split>Long pages, <em>stitched the way they looked.</em></h2>
-          <ul class="claims" data-reveal>
-            <li><b>Sticky and floating elements appear once.</b> The header stays at the top and the floating button at the bottom, where it was when scrolling stopped.</li>
-            <li><b>Fixed backgrounds are rebuilt, not smeared.</b> A pattern that never moved continues behind the whole image without seams.</li>
-            <li><b>See-through bars don't tint the content.</b> Text that passed under a translucent header is taken from where it was seen clearly.</li>
-            <li><b>Fast or uneven scrolling is fine.</b> Each frame is matched against everything captured so far, so errors don't add up.</li>
-          </ul>
+      <div class="kicker"><span class="kicker-no">04</span><span class="kicker-sep">/</span><span class="kicker-name">Stitching</span></div>
+      <div class="pin-grid">
+        <div class="pin-text" data-fitcol>
+          <h2 data-split>Sticky headers and floating buttons <span class="dim">appear once.</span></h2>
+          <ol class="claims" data-reveal>
+            <li><span class="cl-no">01</span><b>Sticky and floating parts appear once.</b> The header stays at the top of the image and the Listen button at the bottom, where it was when scrolling stopped.</li>
+            <li><span class="cl-no">02</span><b>Fixed backgrounds are rebuilt.</b> The pattern behind the article never moved, so it is pieced together from everywhere it showed.</li>
+            <li><span class="cl-no">03</span><b>See-through bars don't tint the content.</b> Text that passed under the translucent header is taken from where it was seen clearly.</li>
+            <li><span class="cl-no">04</span><b>Hover effects stay out.</b> Whatever sat near the resting pointer is taken from frames where it wasn't affected.</li>
+            <li><span class="cl-no">05</span><b>Fast or uneven scrolling is fine.</b> Each frame is matched against everything captured so far, so errors don't add up.</li>
+            <li><span class="cl-no">06</span><b>Nothing passing over gets in.</b> The window is read by itself, so a notification sliding over it stays out.</li>
+          </ol>
         </div>
-        <div class="compare-cols">
-          <figure class="long">
-            <figcaption>Frame by frame</figcaption>
-            <div class="long-window" data-window><div class="long-strip" data-long="naive"></div></div>
-          </figure>
-          <figure class="long is-ours">
-            <figcaption><i class="dot"></i>Screenshot Toolkit</figcaption>
-            <div class="long-window" data-window><div class="long-strip" data-long="ours"></div></div>
-          </figure>
+        <div class="pin-band">
+          <div class="compare-cols">
+            <figure class="long">
+              <figcaption><span data-scramble>Frame by frame</span></figcaption>
+              <div class="long-window" data-window><div class="long-strip" data-long="naive"></div></div>
+            </figure>
+            <figure class="long is-ours">
+              <figcaption><i class="dot"></i><span data-scramble>Screenshot Toolkit</span></figcaption>
+              <div class="long-window" data-window><div class="long-strip" data-long="ours"></div></div>
+            </figure>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="features" id="features" data-theme="light" data-region>
-    <h2 data-split>Everything after the shot <em>is one gesture away.</em></h2>
-    <div class="bento">
-      <article class="tile tile-wide" data-reveal data-window>
-        <div class="tile-media tile-live" data-player data-scene="bin" data-mode="loop" data-duration="8.6" data-crop="0 280 960 520"></div>
-        <div class="tile-text">
+  <section class="features sheet" id="features" data-chapter="Features">
+    <div class="kicker"><span class="kicker-no">05</span><span class="kicker-sep">/</span><span class="kicker-name">Features</span></div>
+    <div class="features-body">
+      <h2 data-split>Click, drag, swipe, <span class="dim">or drop it on the bin.</span></h2>
+      <div class="bento">
+
+        <article class="tile t-w4" data-reveal data-window>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><rect x="3" y="7" width="12" height="9.5" rx="2"/><path d="M6 4.3h9.2A1.8 1.8 0 0 1 17 6.1v7.4"/></svg></span><span class="tile-no">01</span></div>
+          <div class="tile-vis tile-live" data-player data-scene="bin" data-mode="loop" data-duration="8.6" data-crop="0 280 960 520"></div>
           <h3>As many as you like</h3>
-          <p>Every press is its own screenshot. They stack up in the corner, each saved separately. Swipe one away, or drop it on the rubbish bin.</p>
-        </div>
-      </article>
+          <p>Every press is its own screenshot, saved separately. They stack up in the corner; drop one on the rubbish bin, swipe one away, or leave it to slide away after three seconds.</p>
+        </article>
 
-      <article class="tile tile-markup" data-reveal data-window>
-        <div class="tile-media">
-          <svg class="markup" viewBox="0 0 420 300" aria-hidden="true">
-            <rect x="46" y="22" width="328" height="208" rx="10" fill="#fff"/>
-            <rect x="46.5" y="22.5" width="327" height="207" rx="9.5" fill="none" stroke="#16171a" stroke-opacity=".08"/>
-            <rect x="70" y="48" width="74" height="9" rx="4.5" fill="#16171a" fill-opacity=".85"/>
-            <rect x="70" y="72" width="196" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
-            <rect x="70" y="92" width="150" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
-            <rect x="70" y="118" width="120" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
-            <rect x="70" y="132" width="132" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
-            <rect x="70" y="146" width="104" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
-            <rect x="70" y="174" width="70" height="26" rx="13" fill="#2342ff"/>
-            <rect x="246" y="112" width="104" height="92" rx="8" fill="#d8d6cf"/>
-            <path d="M246 186l26-24 18 16 14-12 46 38v-6H246z" fill="#bdbab1"/>
-            <circle cx="318" cy="136" r="9" fill="#f3f2ef"/>
-            <path class="draw" style="--d:0s" pathLength="1" d="M68 78H270" stroke="#ffd60a" stroke-opacity=".55" stroke-width="18" fill="none"/>
-            <path class="draw" style="--d:.7s" pathLength="1" d="M300 102c34 2 62 26 58 58-4 34-46 56-82 50-34-6-50-34-42-62 7-24 34-44 72-46" stroke="#ff453a" stroke-width="3.4" stroke-linecap="round" fill="none"/>
-            <path class="draw" style="--d:1.4s" pathLength="1" d="M168 236c22 18 58 22 86-4M246 226l10 6-4 12" stroke="#0a84ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-            <path class="draw" style="--d:2.1s" pathLength="1" d="M70 214c18-6 36 5 52-2s30-6 40 0" stroke="#30d158" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-            <g class="crop" stroke="#16171a" stroke-width="4" stroke-linecap="round" fill="none">
-              <path d="M40 46V16h30"/><path d="M350 16h30v30"/><path d="M380 206v30h-30"/><path d="M70 236H40v-30"/>
-            </g>
-            <g class="tools">
-              <rect x="130" y="256" width="160" height="36" rx="18" fill="#fff"/>
-              <rect x="130.5" y="256.5" width="159" height="35" rx="17.5" fill="none" stroke="#16171a" stroke-opacity=".08"/>
-              <g transform="translate(150 266)"><rect width="10" height="22" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="1.5" fill="#ff453a"/></g>
-              <g transform="translate(172 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="1.5" fill="#0a84ff"/></g>
-              <g transform="translate(194 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="1" y="-5" width="8" height="7" rx="1" fill="#ffd60a"/></g>
-              <g transform="translate(216 270)"><rect width="10" height="18" rx="3" fill="#e9c793"/><path d="M2 0l3-6 3 6z" fill="#34353b"/></g>
-              <g transform="translate(238 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><rect x="2" y="-4" width="6" height="6" rx="3" fill="#30d158"/></g>
-              <g transform="translate(260 270)"><rect width="10" height="18" rx="3" fill="#34353b"/><path d="M2 0c0-4 2-7 3-8 1 1 3 4 3 8z" fill="#16171a"/></g>
-            </g>
-          </svg>
-        </div>
-        <div class="tile-text">
+        <article class="tile t-w2 t-r2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><path d="M4 16.2l1-4.1 8.4-8.4a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L8 15.1z"/><path d="M12.2 5l2.9 2.9"/></svg></span><span class="tile-no">02</span></div>
+          <div class="tile-vis">
+            <svg class="markup" viewBox="0 0 420 300" aria-hidden="true">
+              <rect x="46" y="22" width="328" height="208" rx="10" fill="#fff"/>
+              <rect x="70" y="48" width="74" height="9" rx="4.5" fill="#16171a" fill-opacity=".85"/>
+              <rect x="70" y="72" width="196" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
+              <rect x="70" y="92" width="150" height="12" rx="3" fill="#16171a" fill-opacity=".72"/>
+              <rect x="70" y="118" width="120" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+              <rect x="70" y="132" width="132" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+              <rect x="70" y="146" width="104" height="6" rx="3" fill="#16171a" fill-opacity=".22"/>
+              <rect x="70" y="174" width="70" height="26" rx="13" fill="#2342ff"/>
+              <rect x="246" y="112" width="104" height="92" rx="8" fill="#d8d6cf"/>
+              <path d="M246 186l26-24 18 16 14-12 46 38v-6H246z" fill="#bdbab1"/>
+              <circle cx="318" cy="136" r="9" fill="#f3f2ef"/>
+              <path class="draw" style="--d:0s" pathLength="1" d="M68 78H270" stroke="#ffd60a" stroke-opacity=".55" stroke-width="18" fill="none"/>
+              <path class="draw" style="--d:.7s" pathLength="1" d="M300 102c34 2 62 26 58 58-4 34-46 56-82 50-34-6-50-34-42-62 7-24 34-44 72-46" stroke="#ff453a" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+              <path class="draw" style="--d:1.4s" pathLength="1" d="M168 236c22 18 58 22 86-4M246 226l10 6-4 12" stroke="#0a84ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+              <path class="draw" style="--d:2.1s" pathLength="1" d="M70 214c18-6 36 5 52-2s30-6 40 0" stroke="#30d158" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+              <g stroke="#f3f2ef" stroke-width="4" stroke-linecap="round" fill="none">
+                <path d="M40 46V16h30"/><path d="M350 16h30v30"/><path d="M380 206v30h-30"/><path d="M70 236H40v-30"/>
+              </g>
+              <g class="tools">
+                <rect x="130" y="256" width="160" height="36" rx="18" fill="#1d1e22"/>
+                <rect x="130.5" y="256.5" width="159" height="35" rx="17.5" fill="none" stroke="#fff" stroke-opacity=".1"/>
+                <g class="tool-up"><rect x="150" y="266" width="10" height="22" rx="3" fill="#4a4b52"/><rect x="152" y="262" width="6" height="6" rx="1.5" fill="#ff453a"/></g>
+                <g><rect x="172" y="270" width="10" height="18" rx="3" fill="#4a4b52"/><rect x="174" y="266" width="6" height="6" rx="1.5" fill="#0a84ff"/></g>
+                <g><rect x="194" y="270" width="10" height="18" rx="3" fill="#4a4b52"/><rect x="195" y="265" width="8" height="7" rx="1" fill="#ffd60a"/></g>
+                <g><rect x="216" y="270" width="10" height="18" rx="3" fill="#e9c793"/><path d="M218 270l3-6 3 6z" fill="#4a4b52"/></g>
+                <g><rect x="238" y="270" width="10" height="18" rx="3" fill="#4a4b52"/><rect x="240" y="266" width="6" height="6" rx="3" fill="#30d158"/></g>
+                <g><rect x="260" y="270" width="10" height="18" rx="3" fill="#4a4b52"/><path d="M262 270c0-4 2-7 3-8 1 1 3 4 3 8z" fill="#f3f2ef"/></g>
+              </g>
+            </svg>
+          </div>
           <h3>Crop and mark up</h3>
-          <p>Click a thumbnail to crop, turn, and draw on it with pens, a highlighter, pencil, crayon, and an ink brush.</p>
-        </div>
-      </article>
+          <p>Click a thumbnail to open the editing panel. Crop the shot, turn it, and draw on it, then press Done.</p>
+          <ul class="chips">
+            <li>Ink pen</li><li>Monoline</li><li>Highlighter</li><li>Pencil</li><li>Crayon</li><li>Ink brush</li><li>Eraser</li><li>Lasso</li><li>Ruler</li>
+          </ul>
+        </article>
 
-      <article class="tile tile-saved" data-reveal data-window>
-        <div class="tile-media">
-          <div class="mini-screen">
-            <i class="mini-win a"></i><i class="mini-win b"></i><i class="mini-flash"></i>
-            <i class="mini-shot"><i class="mini-win a"></i><i class="mini-win b"></i></i>
+        <article class="tile t-w2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6.6 10.2l2.4 2.4 4.5-5.1"/></svg></span><span class="tile-no">03</span></div>
+          <div class="tile-vis tile-saved">
+            <div class="mini-screen">
+              <i class="mini-win a"></i><i class="mini-win b"></i><i class="mini-flash"></i>
+              <i class="mini-shot"><i class="mini-win a"></i><i class="mini-win b"></i></i>
+            </div>
+            <div class="saved-lines">
+              <div class="saved-line l1"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Pictures\Screenshots\Screenshot 2026-12-13 102341.png</span></div>
+              <div class="saved-line l2"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Clipboard</span></div>
+            </div>
           </div>
-          <div class="saved-lines">
-            <div class="saved-line l1"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Pictures\Screenshots\Screenshot 2026-12-12 102412.png</span></div>
-            <div class="saved-line l2"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Clipboard</span></div>
-          </div>
-        </div>
-        <div class="tile-text">
           <h3>Saved and copied</h3>
           <p>By the time the thumbnail lands, the PNG is in Pictures\Screenshots and the image is on your clipboard.</p>
-        </div>
-      </article>
+        </article>
 
-      <article class="tile tile-update" data-reveal data-window>
-        <div class="tile-media">
-          <div class="ring">
-            <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-opacity=".1" stroke-width="5"/><circle class="ring-fill" cx="60" cy="60" r="52" fill="none" stroke="#2342ff" stroke-width="5" stroke-linecap="round" pathLength="1" transform="rotate(-90 60 60)"/></svg>
-            <span class="odo">v1.<span class="odo-col"><span>0</span><span>1</span></span>.0</span>
+        <article class="tile t-w2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><path d="M5 3l10.2 6.1-4.6 1.3-2.2 4.4z"/><path d="M11.2 11l3.6 4.6"/></svg></span><span class="tile-no">04</span></div>
+          <h3>On the thumbnail</h3>
+          <dl class="rows">
+            <div><dt>Hover</dt><dd>Keeps it on screen</dd></div>
+            <div><dt>Click</dt><dd>Opens the editing panel</dd></div>
+            <div><dt>Drag</dt><dd>Drops the PNG into another app</dd></div>
+            <div><dt>Swipe left</dt><dd>Dismisses it early</dd></div>
+            <div><dt>Drop on the bin</dt><dd>Moves it to the Recycle Bin</dd></div>
+            <div><dt>Right-click or Esc</dt><dd>Cancels a drag or swipe</dd></div>
+          </dl>
+        </article>
+
+        <article class="tile t-w2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16.2 3.2v3.3h-3.3"/></svg></span><span class="tile-no">05</span></div>
+          <div class="tile-vis tile-ring">
+            <div class="ring">
+              <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-opacity=".12" stroke-width="5"/><circle class="ring-fill" cx="60" cy="60" r="52" fill="none" stroke="#3d5aff" stroke-width="5" stroke-linecap="round" pathLength="1" transform="rotate(-90 60 60)"/></svg>
+              <span class="odo">v1.<span class="odo-col"><span>1</span><span>2</span></span>.0</span>
+            </div>
           </div>
-        </div>
-        <div class="tile-text">
           <h3>Keeps itself current</h3>
-          <p>Updates install while you're away from the keyboard. There is nothing to click and no administrator prompt.</p>
-        </div>
-      </article>
+          <p>It checks for a new release at every start and every 12 hours, and installs it once the keyboard and mouse have been idle for a minute. There is no administrator prompt.</p>
+        </article>
 
-      <article class="tile tile-native" data-reveal data-window>
-        <div class="tile-media">
+        <article class="tile t-w2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8.2" rx="2"/><path d="M7 9V6.6a3 3 0 0 1 6 0V9"/></svg></span><span class="tile-no">06</span></div>
+          <h3>Privacy</h3>
+          <p>Screenshots never leave your PC. The only network traffic is checking this project's releases for updates, and <code>AutoUpdate=0</code> turns that off.</p>
+        </article>
+
+        <article class="tile t-w2" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.6"/><path d="M8 2.2V5M12 2.2V5M8 15v2.8M12 15v2.8M2.2 8H5M2.2 12H5M15 8h2.8M15 12h2.8"/></svg></span><span class="tile-no">07</span></div>
           <dl class="stats">
             <div><dt>1</dt><dd>program</dd></div>
             <div><dt>0</dt><dd>dependencies</dd></div>
-            <div><dt><em>C++20</em></dt><dd>Win32</dd></div>
+            <div><dt>C++20</dt><dd>Win32</dd></div>
           </dl>
-        </div>
-        <div class="tile-text">
           <h3>Small and native</h3>
-          <p>One program for Windows, written in C++20, with no third-party dependencies. Open source under Apache 2.0.</p>
-        </div>
-      </article>
+          <p>One program for Windows, with no third-party dependencies. Apache License 2.0.</p>
+        </article>
+
+        <article class="tile t-w3" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><path d="M5 2.6h6.6L15.4 6.4v11H5z"/><path d="M11.2 2.6v4.2h4.2M7.6 10h5M7.6 13.2h5"/></svg></span><span class="tile-no">08</span></div>
+          <h3>settings.ini</h3>
+          <pre class="ini"><code><span class="i-c">; %ProgramData%\Screenshot Toolkit\settings.ini</span>
+<span class="i-s">[General]</span>
+<span class="i-k">GalleryFolder</span>=
+<span class="i-k">DwellSeconds</span>=<span class="i-v">3</span>
+<span class="i-k">CaptureIncludesThumbnails</span>=<span class="i-v">0</span>
+<span class="i-k">DeleteToRecycleBin</span>=<span class="i-v">1</span>
+<span class="i-k">AutoUpdate</span>=<span class="i-v">1</span></code></pre>
+        </article>
+
+        <article class="tile t-w3" data-reveal>
+          <div class="tile-head"><span class="tile-ic"><svg viewBox="0 0 20 20"><rect x="2" y="4" width="10" height="7.5" rx="1.4"/><rect x="9" y="9" width="9" height="6.5" rx="1.4"/><path d="M5 15h3M7 11.5V15"/></svg></span><span class="tile-no">09</span></div>
+          <div class="tile-vis tile-monitors">
+            <svg class="monitors" viewBox="0 0 420 170" aria-hidden="true">
+              <rect x="20" y="20" width="200" height="124" rx="8" fill="#1d1e22" stroke="#f3f2ef" stroke-opacity=".25"/>
+              <rect x="240" y="38" width="160" height="106" rx="8" fill="#c9ccd3"/>
+              <rect x="240" y="38" width="160" height="106" rx="8" fill="none" stroke="#3d5aff" stroke-width="3"/>
+              <path d="M110 144v14M320 144v14M86 158h48M296 158h48" stroke="#f3f2ef" stroke-opacity=".25" stroke-width="3" stroke-linecap="round"/>
+              <path d="M318 76l18 11-8 2-4 8z" fill="#fff" stroke="#16171a" stroke-width="1.5" stroke-linejoin="round"/>
+              <rect x="250" y="106" width="44" height="28" rx="4" fill="#fff" stroke="#fff" stroke-width="2"/>
+            </svg>
+          </div>
+          <h3>The monitor under the pointer</h3>
+          <p>With more than one monitor, PrtSc captures the one the pointer is on.</p>
+        </article>
+
+      </div>
     </div>
   </section>
 
-  <section class="install" id="install" data-theme="dark" data-region>
-    <div class="install-grid">
-      <div class="install-text">
-        <h2 data-split>Three steps, <em>then PrtSc.</em></h2>
-        <ol class="steps" data-reveal>
-          <li><span class="n">1</span><div><h3>Download</h3><p>Get <code>ScreenshotToolkit-<span data-version>1.1.0</span>.exe</code> from the latest release.</p></div></li>
-          <li><span class="n">2</span><div><h3>Run Quick Install</h3><p>Windows asks for administrator approval once. Releases are self-signed, so if SmartScreen calls the publisher unknown, choose More info, then Run anyway.</p></div></li>
-          <li><span class="n">3</span><div><h3>Press PrtSc</h3><p>It keeps itself up to date. Settings › Apps removes it again, and your screenshots stay where they are.</p></div></li>
-        </ol>
-        <div class="install-cta" data-reveal>
-          <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download for Windows<span class="ver" data-version>1.1.0</span></a>
-          <span class="req">64-bit Windows 11, or Windows 10 version 2004 or later</span>
-        </div>
+  <section class="finale" id="download" data-chapter="Download">
+    <div class="kicker"><span class="kicker-no">06</span><span class="kicker-sep">/</span><span class="kicker-name">Download</span></div>
+    <div class="finale-body">
+      <button class="key key-xxl" type="button" data-press data-tilt aria-label="Press PrtSc to capture this page">
+        <span class="key-face">
+          <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
+          <span>PrtSc</span>
+        </span>
+      </button>
+      <h2 data-split>Screenshot Toolkit <span class="dim">for Windows 10 and 11.</span></h2>
+      <ol class="steps" data-reveal>
+        <li><span class="st-no">01</span><b>Download</b><span>ScreenshotToolkit-<span data-version>1.1.0</span>.exe from the latest release.</span></li>
+        <li><span class="st-no">02</span><b>Quick Install</b><span>Windows asks for administrator approval once.</span></li>
+        <li><span class="st-no">03</span><b>Press PrtSc</b><span>It starts with Windows and keeps itself up to date.</span></li>
+      </ol>
+      <div class="finale-cta" data-reveal>
+        <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
+          <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
+          Download for Windows<span class="ver" data-version>1.1.0</span>
+        </a>
+        <a class="btn btn-ghost btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
       </div>
-      <div class="install-shot" data-reveal data-window>
-        <div class="setup" data-frame="../../docs/media/source/setup.html?theme=dark" data-size="920 500" data-crop="0 0 466 480"></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="finale" data-theme="light" data-region>
-    <button class="key key-xxl" type="button" data-press aria-label="Press PrtSc to capture this page">
-      <span class="key-face">
-        <svg viewBox="0 0 15 13" aria-hidden="true"><path d="M1.5 4.5V2.8a1.3 1.3 0 0 1 1.3-1.3h1.7M10.5 1.5h1.7a1.3 1.3 0 0 1 1.3 1.3v1.7M13.5 8.5v1.7a1.3 1.3 0 0 1-1.3 1.3h-1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="1.5" y="7" width="6" height="4.5" rx="1.2" fill="currentColor"/></svg>
-        <span>PrtSc</span>
-      </span>
-    </button>
-    <h2 data-split>The next screenshot <em>is one key away.</em></h2>
-    <div class="finale-cta" data-reveal>
-      <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download for Windows<span class="ver" data-version>1.1.0</span></a>
-      <a class="btn btn-line btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
     </div>
   </section>
 
 </main>
 
-<footer class="foot" data-theme="dark">
+<footer class="foot">
   <div class="foot-top">
-    <a class="foot-brand" href="./"><img src="assets/logo.svg" width="44" height="44" alt=""><span>Screenshot <i>Toolkit</i></span></a>
+    <a class="foot-brand" href="./"><img src="assets/logo.svg" width="40" height="40" alt=""><span>Screenshot <i>Toolkit</i></span></a>
     <div class="foot-cols">
-      <div><h4>Product</h4><a data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a></div>
-      <div><h4>Learn</h4><a href="wiki/">Wiki</a><a href="developers/">Developers</a></div>
-      <div><h4>Project</h4><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">GitHub</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">Apache License 2.0</a></div>
+      <div><h4 data-scramble>Product</h4><a data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a></div>
+      <div><h4 data-scramble>Learn</h4><a href="wiki/">Wiki</a><a href="developers/">Developers</a></div>
+      <div><h4 data-scramble>Project</h4><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">GitHub</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">Apache License 2.0</a></div>
     </div>
   </div>
   <div class="foot-mark" data-fit aria-hidden="true"><span>Screenshot <i>Toolkit</i></span></div>
-  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Made for Windows 10 and 11</span></div>
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Windows 10 and 11, 64-bit</span></div>
 </footer>
+
+<div class="cursor" data-cursor aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
+<div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
 
 <script src="assets/sensor.js"></script>
 <script src="assets/capture.js"></script>
