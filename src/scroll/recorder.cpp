@@ -48,6 +48,8 @@ class Session : private Stitcher::Sink {
   void StepLocked(double now, POINT cursor);
   bool FindArea(bool wheel, RECT* area, RECT* frame);
   bool Lock(const RECT& area, const RECT& frame, int after, POINT local, double now);
+  bool Follow(double now);
+  bool chosen() const { return !IsRectEmpty(&request_.area); }
   bool WheelFits(POINT point, double now);
   bool WindowStays() const;
   bool Read(Frame& frame, const RECT& rect);
@@ -77,6 +79,7 @@ class Session : private Stitcher::Sink {
   RECT watch_{};  // The window's visible frame, in monitor pixels: whole when read by itself, or as far as the screen shows it.
   double last_change_ = 0.0;
   double last_scroll_ = 0.0;
+  bool scrolled_ = false;  // Until the area first moves, it is waited for as long as for the first scroll.
   double last_wheel_ = -1e9;
   double last_send_ = -1e9;
   double mismatch_since_ = 0.0;
@@ -119,17 +122,28 @@ Session::Session(ScrollRequest request)
     : request_(std::move(request)), screen_(GetDC(nullptr)), own_process_(GetCurrentProcessId()), started_(NowSeconds()) {
   memory_ = CreateCompatibleDC(screen_);
   last_change_ = started_;
-  GetWindowRect(request_.window, &window_rect_);
-  stream_ = std::make_unique<WindowStream>();
-  if (stream_->Start(device_, request_.window, false) && stream_->Wait(config::kScrollPictureWaitMs)) {
-    watch_ = stream_->frame();
-  } else {
+  watch_ = request_.monitor;
+  if (request_.window != nullptr) {
+    GetWindowRect(request_.window, &window_rect_);
+    stream_ = std::make_unique<WindowStream>();
+    if (stream_->Start(device_, request_.window, false) && stream_->Wait(config::kScrollPictureWaitMs)) {
+      watch_ = stream_->frame();
+    } else {
+      stream_.reset();
+      device_.Close();
+      if (!VisibleFrame(request_.window, request_.monitor, &watch_)) watch_ = request_.monitor;
+    }
+  }
+  OffsetRect(&watch_, -request_.monitor.left, -request_.monitor.top);
+  // A chosen area is read from its window only where the window holds all of it, and from the screen otherwise.
+  RECT held{};
+  if (chosen() && (!stream_ || !IntersectRect(&held, &watch_, &request_.area) || !EqualRect(&held, &request_.area))) {
     stream_.reset();
     device_.Close();
-    if (!VisibleFrame(request_.window, request_.monitor, &watch_)) watch_ = request_.monitor;
+    request_.window = nullptr;
+    watch_ = RECT{0, 0, request_.monitor.right - request_.monitor.left, request_.monitor.bottom - request_.monitor.top};
   }
   Trace("scroll: reading the %s", stream_ ? "window by itself" : "screen");
-  OffsetRect(&watch_, -request_.monitor.left, -request_.monitor.top);
 }
 
 Session::~Session() {
@@ -171,6 +185,8 @@ void Session::Sample(double now) {
   if (locked_) {
     StepLocked(now, cursor);
     Trim();
+  } else if (chosen()) {
+    if (!Follow(now)) End(true);
   } else {
     StepWaiting(now, cursor);
   }
@@ -190,6 +206,7 @@ bool Session::WheelFits(POINT point, double now) {
 }
 
 bool Session::WindowStays() const {
+  if (request_.window == nullptr) return true;
   RECT rect;
   return IsWindow(request_.window) && !IsIconic(request_.window) && GetWindowRect(request_.window, &rect) && EqualRect(&rect, &window_rect_);
 }
@@ -411,6 +428,7 @@ bool Session::Lock(const RECT& area, const RECT& frame, int after, POINT local, 
   if (!stitcher_.Start(first, request_.scale, limit_rows_, this, &workers_)) return false;
   stitcher_.Feed(second, local);
   locked_ = true;
+  scrolled_ = true;
   view_changed_ = true;
   last_scroll_ = now;
   last_change_ = now;
@@ -419,8 +437,35 @@ bool Session::Lock(const RECT& area, const RECT& frame, int after, POINT local, 
   return true;
 }
 
+// Starts following the chosen area as it is now, before anything has moved. Only what moves inside it is followed,
+// and it is the image all the way across, with nothing set on its ends.
+bool Session::Follow(double now) {
+  follow_ = request_.area;
+  const int width = follow_.right - follow_.left;
+  const int height = follow_.bottom - follow_.top;
+  if (width < Tracker::kSegment * 2 || height <= Tracker::kMinOverlap * 2) return false;
+  limit_rows_ = std::max(std::min(config::kScrollMaxHeight, config::kScrollMaxPixels / width), height);
+  head_rect_ = RECT{follow_.left, follow_.top, follow_.right, follow_.top};
+  tail_rect_ = RECT{follow_.left, follow_.bottom, follow_.right, follow_.bottom};
+  head_rows_ = 0;
+  tail_rows_ = 0;
+  const std::shared_ptr<Frame> first = Acquire(width, height);
+  if (!first || !Read(*first, follow_)) return false;
+  thumb_width_ = ThumbnailSize(RECT{0, 0, width, height}, request_.scale).cx;
+  k_ = static_cast<double>(thumb_width_) / width;
+  image_ = std::make_shared<LongImage>(width);
+  if (!stitcher_.Start(first, request_.scale, limit_rows_, this, &workers_)) return false;
+  locked_ = true;
+  view_changed_ = true;
+  last_scroll_ = now;
+  last_change_ = now;
+  Trace("scroll: following the chosen %dx%d at %ld,%ld", width, height, follow_.left, follow_.top);
+  Send(true);
+  return true;
+}
+
 void Session::StepLocked(double now, POINT cursor) {
-  if (now - last_scroll_ >= config::kScrollIdleSeconds) {
+  if (now - last_scroll_ >= (scrolled_ ? config::kScrollIdleSeconds : config::kScrollStartSeconds)) {
     End(false);
     return;
   }
@@ -441,6 +486,7 @@ void Session::StepLocked(double now, POINT cursor) {
       mismatch_since_ = 0.0;
       break;
     case Stitcher::Step::kMoved:
+      scrolled_ = true;
       last_change_ = now;
       last_scroll_ = now;
       mismatch_since_ = 0.0;

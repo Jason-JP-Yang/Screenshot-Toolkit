@@ -304,6 +304,8 @@ std::unique_ptr<Capsule::Segment> Capsule::MakeSegment(const Region& region, con
   const RECT label_ink = InkBounds(label.image);
   segment->label_x = static_cast<float>(ink.right) + std::round(config::kLabelGap * scale_) - static_cast<float>(label_ink.left);
   segment->active_width = segment->label_x + static_cast<float>(label_ink.right + ink.left);
+  segment->label_end = static_cast<float>(label_ink.right);
+  segment->label_baseline = label.baseline;
 
   segment->icon_effect = compositor_.CreateEffectGroup();
   const auto glyph = [&](const Image& image, IDCompositionVisual* layer) {
@@ -383,7 +385,53 @@ void Capsule::BuildRecording() {
   finish_x_.Bind(finish_.visual.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), -finish_.ink_offset);
 }
 
-float Capsule::SegmentWidth(int index) const { return index == selected_ ? segments_[index]->active_width : cell_; }
+float Capsule::SegmentWidth(int index) const {
+  return index == selected_ ? segments_[index]->active_width + segments_[index]->guide_width : cell_;
+}
+
+// Set on the label's baseline, after it, so that it moves and fades with the label.
+void Capsule::ShowGuide(Segment& segment, const wchar_t* text, const TimeBase& now) {
+  IDCompositionDevice* dc = compositor_.device();
+  GuideLine* shown = nullptr;
+  if (text != nullptr) {
+    for (auto& line : segment.guides) {
+      if (line->text == text) shown = line.get();
+    }
+    if (shown == nullptr) {
+      auto line = std::make_unique<GuideLine>();
+      line->text = text;
+      const uint32_t ink = Toward(style_.pill_glyph, style_.pill, 1.0f - config::kShortcutInk);
+      const TextLine image = RenderText(text, static_cast<int>(std::lround(config::kCapsuleFontSize * scale_)), ink);
+      const RECT drawn = InkBounds(image.image);
+      const float gap = std::round(config::kShortcutGap * scale_);
+      line->visual = compositor_.CreateVisual();
+      line->visual->SetContent(compositor_.CreateSurface(image.image, false).Get());
+      line->visual->SetOffsetX(segment.label_end + gap - static_cast<float>(drawn.left));
+      line->visual->SetOffsetY(std::round(segment.label_baseline - image.baseline));
+      line->effect = compositor_.CreateEffectGroup();
+      line->visual->SetEffect(line->effect.Get());
+      segment.label->AddVisual(line->visual.Get(), FALSE, nullptr);
+      line->width = gap + static_cast<float>(drawn.right - drawn.left);
+      line->alpha.Bind(line->effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+      line->alpha.Snap(0.0f);
+      segment.guides.push_back(std::move(line));
+      shown = segment.guides.back().get();
+    }
+  }
+  for (auto& line : segment.guides) {
+    const bool on = line.get() == shown;
+    line->alpha.To(dc, now, on ? 1.0f : 0.0f, on ? config::kFade : config::kQuickFade, on ? config::kLabelDelay : 0.0);
+  }
+  segment.guide_width = shown != nullptr ? shown->width : 0.0f;
+}
+
+void Capsule::Guide(const wchar_t* text, const TimeBase& now) {
+  if (mode_ != Mode::kSelector || segments_.empty()) return;
+  Segment& segment = *segments_[selected_];
+  const float before = segment.guide_width;
+  ShowGuide(segment, text, now);
+  if (segment.guide_width != before) Arrange(now, false);
+}
 
 void Capsule::Arrange(const TimeBase& now, bool immediate) {
   IDCompositionDevice* dc = compositor_.device();
@@ -400,9 +448,8 @@ void Capsule::Arrange(const TimeBase& now, bool immediate) {
     x += SegmentWidth(static_cast<int>(i));
   }
   const float width = x + pad_;
-  const Segment& chosen = *segments_[selected_];
-  const float left = chosen.x.target();
-  const float right = left + chosen.active_width;
+  const float left = segments_[selected_]->x.target();
+  const float right = left + SegmentWidth(selected_);
   if (centered_) {
     // The same spring as the width, so that both ends move as one about the center.
     target_x_ = std::round(center_x_ - width * 0.5f);
@@ -540,6 +587,7 @@ void Capsule::Select(int index, const TimeBase& now) {
   if (mode_ != Mode::kSelector || index < 0 || index >= static_cast<int>(segments_.size()) || index == selected_) return;
   IDCompositionDevice* dc = compositor_.device();
   segments_[selected_]->label_alpha.To(dc, now, 0.0f, config::kQuickFade);
+  ShowGuide(*segments_[selected_], nullptr, now);
   selected_ = index;
   segments_[index]->label_alpha.To(dc, now, 1.0f, config::kFade, config::kLabelDelay);
   Arrange(now, false);

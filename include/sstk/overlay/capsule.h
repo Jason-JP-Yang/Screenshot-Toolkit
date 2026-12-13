@@ -31,6 +31,9 @@ class Capsule {
   void CenterOn(float center_x, float y, const TimeBase& now);
   void Select(int index, const TimeBase& now);
   void SetHover(int index, const TimeBase& now);  // In the recording state any index lights the whole capsule.
+  // A line of guidance after the selected option's label, quieter, widening the pill to hold it. Null takes it away,
+  // as choosing another option does.
+  void Guide(const wchar_t* text, const TimeBase& now);
   void Hide(const TimeBase& now);
 
   // A scrolling screenshot waiting for its first scroll, then capturing, and then its outcome.
@@ -54,6 +57,15 @@ class Capsule {
  private:
   enum class Mode { kSelector, kRecording, kOutcome };
 
+  // Kept once made, so that going back to a line fades it in again.
+  struct GuideLine {
+    const wchar_t* text = nullptr;
+    ComPtr<IDCompositionVisual> visual;
+    ComPtr<IDCompositionEffectGroup> effect;
+    AnimFloat alpha;
+    float width = 0.0f;  // What it adds to the pill.
+  };
+
   // One option: its glyph on the glass and on the pill, and its label, which shows only while it is selected.
   struct Segment {
     RegionKind kind;
@@ -66,6 +78,10 @@ class Capsule {
     AnimFloat x, icon_alpha, label_alpha;
     float label_x = 0.0f;       // From the segment's left edge.
     float active_width = 0.0f;  // With its label showing.
+    float label_end = 0.0f;     // Where the label's ink ends, from the label's left edge.
+    float label_baseline = 0.0f;
+    std::vector<std::unique_ptr<GuideLine>> guides;
+    float guide_width = 0.0f;  // That of the guide showing.
     bool placed = false;
     double retire_at = 0.0;
   };
@@ -82,6 +98,7 @@ class Capsule {
   RECT OnScreen(const RECT& rect) const;
   std::unique_ptr<Segment> MakeSegment(const Region& region, const TaskbarInsets& insets);
   void RemoveSegment(Segment& segment);
+  void ShowGuide(Segment& segment, const wchar_t* text, const TimeBase& now);
   void MakePiece(Piece& piece, const Image& image, float y);
   void PlacePiece(Piece& piece, float ink_x);
   void RemovePiece(Piece& piece);

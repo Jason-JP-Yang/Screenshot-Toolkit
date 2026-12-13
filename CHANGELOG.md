@@ -2,7 +2,13 @@
 
 Built programs are kept per version in the local `release/` folder, created by `scripts\release.cmd`. Each version is also tagged in git as `vMajor.Minor.Patch`.
 
-## Unreleased
+## 1.1.1
+
+### Added
+
+- The editor always offers a scrolling screenshot, whether Win+Shift+S opened it straight away or it was opened from a thumbnail after Print Screen, and whatever the app reports of its scrolling. Pressing the option no longer starts at once: the whole screen shows as shot, without markup or turns, the markup toolbar and the ruler are put away, and the area to scroll is chosen the way a part is chosen when Win+Shift+S opens the editor, by dragging across it or clicking a window, the whole screen where no window is clicked. Its frame then adjusts as a crop does: its handles size it, and a drag moves it over the picture, as with the toolbar folded. In the selector, the option's name is followed by a quieter line of guidance, "Drag to choose the area, or press again to start", and once an area is chosen, "Press again to start", the pill widening and narrowing to hold it. Done is dimmed until then; with an area chosen it widens to the left into a button named Start Screenshot, with its tick at its left end, and the turn buttons give it their place, so it never reads as finishing the picture. Pressing the option again, Win+Enter, Enter, or Start Screenshot starts the scrolling screenshot; Escape or any other option goes back to what was there before. The editor's option shows Win and Enter beside its name, as the thumbnail's does.
+- A chosen area is followed exactly as it is: only what scrolls inside it is read, it is the image all the way across, and nothing above or below it goes on the ends. It is read from the window holding all of it, and from the screen where no one window does. Started without an area chosen, or with Win+Enter from the picture being edited, it finds what scrolls in the app window by what moves, together with the bars above and below it, as the thumbnail's option does.
+- A chosen area waits as long for its first scroll as a found one does, 8 seconds, before 5 seconds without scrolling end it.
 
 ### Added
 
@@ -10,6 +16,8 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 ### Changed
 
+- The editor's scroll option no longer depends on the app's report. The thumbnail's own option is unchanged: it still appears once the app reports content to scroll to, and Win+Enter there still starts it straight away.
+- A key held down from the editor, such as Enter after Win+Enter, no longer repeats into the app being scrolled once the editor has gone.
 - Screenshot Toolkit has a brand color, cobalt (#2342FF), used in only three places so that the rest stays graphite and porcelain. The main button of the setup and About windows, Quick Install or Check for Updates, is cobalt with white text, and so is the progress bar it turns into. The editor's Done button is cobalt with a white tick. The + badge that shows a drop will land is cobalt instead of the lighter system blue, so the interface has one blue. In the dark theme, the buttons use a lighter cobalt (#3D5AFF). The icon, the region bar's chosen option, the editor's other controls, the chosen width, the crop frame, the markup colors, and the deep red of the rubbish bin and Uninstall are unchanged.
 - The documentation is split in two. The README is now a short front page: what Screenshot Toolkit is, what it does well, how to install it, and the keys to start with. Everything in depth moved to a wiki in `wiki/docs/`, with a page for each part of the program (installing, taking screenshots, the editing panel, scrolling screenshots, keys and gestures, updates, and settings) and pages for developers on building, the architecture, how scrolling screenshots and the editing panel work inside, the service and updates, the defaults in code, and how changes are checked and released. The editing panel added in 1.0.0 is documented for the first time, and the descriptions of Win+Shift+S and of clicking a thumbnail, which still told how they worked before 1.0.0, are corrected.
 

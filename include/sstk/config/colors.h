@@ -151,7 +151,7 @@ inline constexpr EditorPalette kEditorDark{
     0x34353B, 0x1B1C1F, 0x4A4B52,
     0xF3F2EF, 0x16171A, 0xF3F2EF,
     0.45f,
-    {0x232428, 0xFFFFFF, 0.10f, 0xFFFFFF, 0.70f, 0xF3F2EF, 0x16171A, 0xFFFFFF, 0.08f, false},
+    {0x232428, 0xFFFFFF, 0.10f, 0xFFFFFF, 0.70f, 0xF3F2EF, 0x16171A, 0xFFFFFF, 0.08f, true},
 };
 
 inline constexpr EditorPalette kEditorLight{
@@ -163,7 +163,7 @@ inline constexpr EditorPalette kEditorLight{
     0xFFFFFF, 0xCFCEC9, 0xBDBCB7,
     0x16171A, 0xF3F2EF, 0x16171A,
     0.25f,
-    {0xE4E3DF, 0x000000, 0.06f, 0x16171A, 0.62f, 0xFFFFFF, 0x16171A, 0x000000, 0.06f, false},
+    {0xE4E3DF, 0x000000, 0.06f, 0x16171A, 0.62f, 0xFFFFFF, 0x16171A, 0x000000, 0.06f, true},
 };
 
 // Markup. The toolbar's five colors; the sixth swatch opens a grid of more.

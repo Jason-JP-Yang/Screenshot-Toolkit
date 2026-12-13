@@ -28,6 +28,10 @@ class EditorChrome {
   void Hover(ChromeAction action, const TimeBase& now);
   void Press(ChromeAction action, const TimeBase& now);
 
+  // Done widens to the left into a button that names what it starts, its tick at its left end, and the turns give it
+  // their place. Narrowed, it is Done again.
+  void ShowStart(bool start, const TimeBase& now);
+
   float bottom() const { return bottom_; }
   float middle() const { return middle_; }
 
@@ -52,7 +56,25 @@ class EditorChrome {
     bool enabled = true;
   };
 
+  // Done, drawn in slices about its middle column so that it can stretch: its width and its left edge on screen move
+  // on the same spring, so that its right edge stays where it is.
+  struct Done {
+    float right = 0.0f;
+    float wide = 0.0f;  // Its width as the start button.
+    ComPtr<IDCompositionScaleTransform> face_stretch;
+    ComPtr<IDCompositionScaleTransform> shadow_stretch;
+    ComPtr<IDCompositionVisual> face_right;
+    ComPtr<IDCompositionVisual> shadow_right;
+    ComPtr<IDCompositionVisual> label;
+    ComPtr<IDCompositionRectangleClip> label_clip;
+    ComPtr<IDCompositionEffectGroup> label_effect;
+    ComPtr<IDCompositionEffectGroup> veil_effect;  // Over the whole start button, under the pointer.
+    AnimFloat width, left, label_alpha, veil;
+    bool start = false;
+  };
+
   void AddGroup(const RECT& rect, uint32_t face);
+  void AddDone(const RECT& rect);
   void AddCell(int group, ChromeAction action, const RECT& rect, int icon, uint32_t ink, uint32_t veil);
   void ShowGroup(Group& group, const TimeBase& now, double delay);
 
@@ -62,6 +84,7 @@ class EditorChrome {
   const config::EditorPalette& palette_;
   std::vector<Group> groups_;
   std::vector<Cell> cells_;
+  Done done_;
   ChromeAction hover_ = ChromeAction::kNone;
   float bottom_ = 0.0f;
   float middle_ = 0.0f;

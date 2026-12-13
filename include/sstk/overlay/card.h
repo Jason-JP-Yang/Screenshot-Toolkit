@@ -106,6 +106,14 @@ class Card {
   const ScrollHints& scroll_hints() const { return scroll_hints_; }
   HWND app() const { return app_; }
 
+  // The scroll option the editing panel started, showing `area` from the screen's picture until the screenshot starts.
+  // A chosen area is followed as it is, read from `window` where it holds all of it. Otherwise the area is found by what
+  // moves in the app window, and an option the app's report already made stays as it is. No app is looked at for one
+  // any longer.
+  void OfferScroll(const RECT& area, bool chosen, HWND window);
+  const RECT& scroll_area() const { return scroll_area_; }
+  HWND scroll_window() const { return scroll_window_; }
+
   // A scrolling screenshot can be had only of the app as the shot saw it. Once it has left that behind, the offer is
   // withdrawn for good, and the option goes unless it is in use. Returns whether the options changed.
   bool scroll_open() const { return app_ != nullptr && !scroll_closed_; }
@@ -289,6 +297,8 @@ class Card {
   int scroll_source_ = -1;
   int before_scroll_ = 0;  // The selection to go back to if the scrolling screenshot fails.
   bool scroll_closed_ = false;
+  RECT scroll_area_{};  // Monitor pixels, when the area was chosen.
+  HWND scroll_window_ = nullptr;
   Long long_;
   SIZE long_size_{};
   std::shared_ptr<const LongImage> long_image_;
