@@ -236,13 +236,12 @@ class Editor {
   int WindowAt(POINT point) const;
   void PreviewChoice(POINT point, const TimeBase& now);
 
-  // Choosing the area of a scrolling screenshot over the whole screen, as a part is chosen: dragged across, or a window
-  // clicked. Pressing the option again starts the screenshot, and so do Win+Enter and, once an area is chosen, Done. With
-  // none chosen, the area is found by what moves instead.
+  // The area of a scrolling screenshot is chosen on the screen's picture, without markup or turns, as a part is chosen,
+  // and then its frame adjusted as a crop is. Pressing the option again starts the screenshot, and so do Win+Enter and,
+  // once an area is chosen, Done. With none chosen, the area is found by what moves instead.
   int ScrollOption() const;
   void EnterScroll(const TimeBase& now);
   void LeaveScroll(const TimeBase& now);
-  void ChooseScrollArea(const RECT& area, const TimeBase& now);  // Empty to have it found.
   void UpdateScrollCues(const TimeBase& now);
   HWND ScrollWindow(const RECT& area) const;  // The window holding all of the area, if one does.
 

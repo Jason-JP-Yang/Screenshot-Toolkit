@@ -164,71 +164,6 @@ void EditorChrome::ShowStart(bool start, const TimeBase& now) {
   Hover(hovered, now);
 }
 
-void EditorChrome::RetireHint(Hint& hint, const TimeBase& now) {
-  hint.alpha.To(compositor_.device(), now, 0.0f, config::kEditorFade);
-  hint.gone_at = std::max(hint.alpha.end_time(), now.seconds + 0.001);
-}
-
-void EditorChrome::ShowHint(const wchar_t* text, float center_x, float top, const TimeBase& now) {
-  hints_.erase(std::remove_if(hints_.begin(), hints_.end(),
-                              [&](const std::unique_ptr<Hint>& hint) {
-                                if (hint->gone_at == 0.0 || now.seconds < hint->gone_at) return false;
-                                layer_->RemoveVisual(hint->root.Get());
-                                return true;
-                              }),
-               hints_.end());
-  const bool replacing = !hints_.empty();
-  if (!hints_.empty() && hints_.back()->gone_at == 0.0) {
-    if (hints_.back()->text == text) return;
-    RetireHint(*hints_.back(), now);
-  }
-  auto hint = std::make_unique<Hint>();
-  hint->text = text;
-  const TextLine line = RenderText(text, static_cast<int>(std::lround(config::kCapsuleFontSize * scale_)), palette_.text);
-  const int height = static_cast<int>(std::lround(config::kEditorHintHeight * scale_));
-  const int pad = static_cast<int>(std::lround(config::kEditorHintPad * scale_));
-  const int width = line.image.width() + pad * 2;
-  const float radius = static_cast<float>(height) * 0.5f;
-  hint->root = compositor_.CreateVisual();
-  hint->effect = compositor_.CreateEffectGroup();
-  hint->root->SetEffect(hint->effect.Get());
-  hint->root->SetOffsetX(std::round(center_x - static_cast<float>(width) * 0.5f));
-
-  const config::ShadowSpec& cast = config::kCapsuleShadow;
-  const ShadowLayer layers[] = {{cast.sigma * scale_, cast.alpha, cast.offset * scale_}};
-  const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale_ + cast.offset * scale_);
-  ComPtr<IDCompositionVisual> shadow = compositor_.CreateVisual();
-  shadow->SetContent(compositor_.CreateSurface(RenderShadow(width, height, radius, shadow_pad, layers, 1), false).Get());
-  shadow->SetOffsetX(-shadow_pad);
-  shadow->SetOffsetY(-shadow_pad);
-  hint->root->AddVisual(shadow.Get(), FALSE, nullptr);
-  ComPtr<IDCompositionVisual> face = compositor_.CreateVisual();
-  face->SetContent(compositor_.CreateSurface(RenderPanel(width, height, radius, palette_.panel, palette_.hairline, palette_.hairline_alpha), false).Get());
-  hint->root->AddVisual(face.Get(), FALSE, nullptr);
-  ComPtr<IDCompositionVisual> label = compositor_.CreateVisual();
-  label->SetContent(compositor_.CreateSurface(line.image, false).Get());
-  label->SetOffsetX(static_cast<float>(pad));
-  label->SetOffsetY(std::round(radius - (line.baseline - line.cap_height * 0.5f)));
-  hint->root->AddVisual(label.Get(), FALSE, nullptr);
-  layer_->AddVisual(hint->root.Get(), FALSE, nullptr);
-
-  IDCompositionDevice* dc = compositor_.device();
-  const double delay = replacing ? 0.06 : 0.0;
-  hint->alpha.Bind(hint->effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
-  hint->rise.Bind(hint->root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY), top);
-  hint->alpha.Snap(0.0f);
-  hint->alpha.To(dc, now, 1.0f, config::kEditorFade, delay);
-  hint->rise.Snap(-config::kEditorChromeRise * scale_);
-  hint->rise.To(dc, now, 0.0f, config::kEditorToolbar, delay);
-  hints_.push_back(std::move(hint));
-}
-
-void EditorChrome::HideHint(const TimeBase& now) {
-  for (auto& hint : hints_) {
-    if (hint->gone_at == 0.0) RetireHint(*hint, now);
-  }
-}
-
 void EditorChrome::AddGroup(const RECT& rect, uint32_t face) {
   Group group;
   group.rect = rect;
@@ -332,7 +267,6 @@ void EditorChrome::Hide(const TimeBase& now) {
     group.shown = false;
     group.alpha.To(dc, now, 0.0f, config::kEditorFade);
   }
-  HideHint(now);
   Hover(ChromeAction::kNone, now);
   Press(ChromeAction::kNone, now);
 }
