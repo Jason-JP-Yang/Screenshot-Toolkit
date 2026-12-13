@@ -4,8 +4,16 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 ## Unreleased
 
+### Added
+
+- The editor always offers a scrolling screenshot, whether Win+Shift+S opened it straight away or it was opened from a thumbnail after Print Screen, and whatever the app reports of its scrolling. Pressing the option no longer starts at once: the picture turns back to the screen as shot, without markup or turns, the markup toolbar and the ruler are put away, and the crop frame becomes the area to scroll, starting as the app window. Its handles size it, and dragged from inside, it moves over the picture. Pressing the option again, Win+Enter, Enter, or Done starts the scrolling screenshot; Escape or any other option goes back to the picture as it was, and the area is remembered until the editor closes. The editor's option shows Win and Enter beside its name, as the thumbnail's does.
+- An area the frame was moved to is followed exactly as it is: only what scrolls inside it is read, it is the image all the way across, and nothing above or below it goes on the ends. It is read from the window holding all of it, and from the screen where no one window does. An area never edited, or Win+Enter pressed in the editor without choosing one, finds what scrolls in the app window by what moves, together with the bars above and below it, as the thumbnail's option does.
+- A chosen area waits as long for its first scroll as a found one does, 8 seconds, before 5 seconds without scrolling end it.
+
 ### Changed
 
+- The editor's scroll option no longer depends on the app's report. The thumbnail's own option is unchanged: it still appears once the app reports content to scroll to, and Win+Enter there still starts it straight away.
+- A key held down from the editor, such as Enter after Win+Enter, no longer repeats into the app being scrolled once the editor has gone.
 - Screenshot Toolkit has a brand color, cobalt (#2342FF), used in only three places so that the rest stays graphite and porcelain. The main button of the setup and About windows, Quick Install or Check for Updates, is cobalt with white text, and so is the progress bar it turns into. The editor's Done button is cobalt with a white tick. The + badge that shows a drop will land is cobalt instead of the lighter system blue, so the interface has one blue. In the dark theme, the buttons use a lighter cobalt (#3D5AFF). The icon, the region bar's chosen option, the editor's other controls, the chosen width, the crop frame, the markup colors, and the deep red of the rubbish bin and Uninstall are unchanged.
 
 ## 1.1.0

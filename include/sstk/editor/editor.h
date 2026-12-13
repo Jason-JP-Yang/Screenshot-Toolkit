@@ -58,6 +58,11 @@ struct EditorOutcome {
   std::shared_ptr<EditDocument> document;  // Null when the picture is one of the regions as it is.
   int region = 0;                          // That region, then.
   SIZE size{};                             // The edited picture's pixels.
+  // A scrolling screenshot: the area shown for it in monitor pixels, whether it was chosen to be followed as it is
+  // rather than found by what moves in the app window, and then the window holding all of it, if one does.
+  RECT scroll_area{};
+  bool scroll_chosen = false;
+  HWND scroll_window = nullptr;
 };
 
 // Where the card waits: its rectangle on the monitor, the part of the plane it shows, and the edit it shows.
@@ -103,6 +108,7 @@ class Editor {
   // What a card made from the panel's capture needs.
   std::unique_ptr<CaptureResult> TakeCapture() { return std::move(capture_); }
   std::vector<WindowShot> TakeWindowShots() { return std::move(window_shots_); }
+  // What an app reported of its scrolling, for the card made from the panel's capture.
   const ScrollHints& scroll_hints() const { return hints_; }
   bool scroll_offered() const { return scroll_offered_; }
 
@@ -221,6 +227,7 @@ class Editor {
   void Rotate(int direction, const TimeBase& now);
   void ChooseOption(int option, const TimeBase& now);
   int OptionFor(const RECT& crop, int source) const;
+  void SetCrop(const RECT& crop, const EditDocument& before, const TimeBase& now);
   void UpdateChrome(const TimeBase& now);
   bool Changed() const;
 
@@ -229,6 +236,14 @@ class Editor {
   void EnterEditing(int option, const RECT& crop, const TimeBase& now);
   int WindowAt(POINT point) const;
   void PreviewChoice(POINT point, const TimeBase& now);
+
+  // Choosing the area of a scrolling screenshot: the screen's picture without markup or turns, its frame alone to edit.
+  // Pressing the option again starts the screenshot, and so do Win+Enter and Done. An area never edited is found by
+  // what moves instead, as is one for Win+Enter pressed without choosing.
+  int ScrollOption() const;
+  void EnterScroll(const TimeBase& now);
+  void LeaveScroll(const TimeBase& now);
+  HWND ScrollWindow(const RECT& area) const;  // The window holding all of the area, if one does.
 
   // Input.
   void Press(const Contact& contact, bool pan);
@@ -398,6 +413,11 @@ class Editor {
   std::vector<WindowShot> window_shots_;
   ScrollHints hints_;
   bool scroll_offered_ = false;
+  bool scroll_mode_ = false;
+  bool scroll_from_choosing_ = false;
+  EditDocument before_scroll_;  // What choosing the area left, to go back to.
+  RECT scroll_crop_{};          // The area as last chosen,
+  bool scroll_edited_ = false;  // once its frame has been moved.
   std::vector<Source> sources_;
   std::vector<Option> options_;
   int active_source_ = -1;

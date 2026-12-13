@@ -434,8 +434,12 @@ void Editor::BuildOptions(const EditorRequest& request) {
   const RECT screen = request.regions.empty() ? RECT{0, 0, size_.cx, size_.cy} : request.regions.front().rect;
   AddSource(request.frame, nullptr, RECT{0, 0, screen.right - screen.left, screen.bottom - screen.top});
   options_.push_back(Option{});
+  bool scrolled = false;
   for (size_t i = 0; i < request.regions.size(); ++i) {
     const Region& region = request.regions[i];
+    // The panel offers its own scrolling screenshot, of an area chosen here.
+    if (region.kind == RegionKind::kScroll) continue;
+    if (region.kind == RegionKind::kLong) scrolled = true;
     Option option;
     option.kind = region.kind;
     option.glyph = region.rect;
@@ -453,10 +457,27 @@ void Editor::BuildOptions(const EditorRequest& request) {
       option.source = 0;
       option.crop = Intersect(region.rect, sources_[0].rect);
     }
-    if (region.kind == RegionKind::kScroll) scroll_offered_ = true;
     if (Empty(option.crop)) continue;
     options_.push_back(option);
   }
+  // A shot already scrolled keeps that one. Otherwise the area starts as the app window, as far as the screen shows it.
+  if (scrolled) return;
+  Option scroll;
+  scroll.kind = RegionKind::kScroll;
+  scroll.crop = sources_[0].rect;
+  int best = 0;
+  for (size_t i = 1; i < options_.size(); ++i) {
+    const Option& option = options_[i];
+    const int rank = app_ != nullptr && option.window == app_ ? 3 : option.kind == RegionKind::kApp ? 2 : option.kind == RegionKind::kNoTaskbar ? 1 : 0;
+    const RECT shown = Intersect(option.glyph, sources_[0].rect);
+    if (rank > best && !Empty(shown)) {
+      best = rank;
+      scroll.crop = shown;
+    }
+  }
+  scroll.glyph = scroll.crop;
+  scroll_crop_ = scroll.crop;
+  options_.push_back(scroll);
 }
 
 bool Editor::LoadSource(int index) {
@@ -1063,9 +1084,11 @@ bool Editor::Changed() const {
 }
 
 void Editor::UpdateChrome(const TimeBase& now) {
-  chrome_->Enable(ChromeAction::kUndo, !undo_.empty(), now);
-  chrome_->Enable(ChromeAction::kRedo, !redo_.empty(), now);
-  chrome_->Enable(ChromeAction::kReset, Changed(), now);
+  chrome_->Enable(ChromeAction::kUndo, !scroll_mode_ && !undo_.empty(), now);
+  chrome_->Enable(ChromeAction::kRedo, !scroll_mode_ && !redo_.empty(), now);
+  chrome_->Enable(ChromeAction::kReset, !scroll_mode_ && Changed(), now);
+  chrome_->Enable(ChromeAction::kRotateLeft, !scroll_mode_, now);
+  chrome_->Enable(ChromeAction::kRotateRight, !scroll_mode_, now);
 }
 
 void Editor::ApplyDocument(const EditDocument& target, const TimeBase& now) {
@@ -1104,7 +1127,7 @@ void Editor::ApplyDocument(const EditDocument& target, const TimeBase& now) {
 }
 
 void Editor::Undo(const TimeBase& now) {
-  if (undo_.empty() || live_) return;
+  if (undo_.empty() || live_ || scroll_mode_) return;
   const EditDocument target = undo_.back();
   undo_.pop_back();
   redo_.push_back(doc_);
@@ -1112,7 +1135,7 @@ void Editor::Undo(const TimeBase& now) {
 }
 
 void Editor::Redo(const TimeBase& now) {
-  if (redo_.empty() || live_) return;
+  if (redo_.empty() || live_ || scroll_mode_) return;
   const EditDocument target = redo_.back();
   redo_.pop_back();
   undo_.push_back(doc_);
@@ -1120,13 +1143,14 @@ void Editor::Redo(const TimeBase& now) {
 }
 
 void Editor::Reset(const TimeBase& now) {
-  if (!Changed()) return;
+  if (!Changed() || scroll_mode_) return;
   const EditDocument before = doc_;
   ApplyDocument(original_, now);
   Commit(before, now);
 }
 
 void Editor::Rotate(int direction, const TimeBase& now) {
+  if (scroll_mode_) return;
   const EditDocument before = doc_;
   doc_.turns = ((doc_.turns + direction) % 4 + 4) % 4;
   Commit(before, now);
@@ -1145,9 +1169,14 @@ void Editor::ChooseOption(int option, const TimeBase& now) {
   if (option < 0 || option >= static_cast<int>(options_.size())) return;
   const Option& chosen = options_[static_cast<size_t>(option)];
   if (chosen.kind == RegionKind::kScroll) {
-    Land(EditorEnd::kScroll, now);
+    if (scroll_mode_) {
+      Land(EditorEnd::kScroll, now);
+    } else {
+      EnterScroll(now);
+    }
     return;
   }
+  if (scroll_mode_) LeaveScroll(now);
   if (phase_ == Phase::kChoosing) {
     if (option != 0) EnterEditing(option, chosen.crop, now);
     return;
@@ -1230,6 +1259,84 @@ void Editor::EnterEditing(int option, const RECT& crop, const TimeBase& now) {
   capsule_->Select(CapsuleIndex(option), now);
   UpdateChrome(now);
   input_from_ = now.seconds + 0.12;
+}
+
+int Editor::ScrollOption() const {
+  return !options_.empty() && options_.back().kind == RegionKind::kScroll ? static_cast<int>(options_.size()) - 1 : -1;
+}
+
+void Editor::EnterScroll(const TimeBase& now) {
+  const int option = ScrollOption();
+  if (scroll_mode_ || option < 0 || (phase_ != Phase::kEditing && phase_ != Phase::kChoosing) || !LoadSource(0)) return;
+  if (crop_gesture_) CommitCropGesture(now);
+  ClearSelection();
+  IDCompositionDevice* dc = compositor_.device();
+  scroll_from_choosing_ = phase_ == Phase::kChoosing;
+  before_scroll_ = doc_;
+  choose_hover_ = -1;
+  EditDocument target;
+  target.option = option;
+  target.source = 0;
+  target.crop = scroll_crop_;
+  scroll_mode_ = true;
+  phase_ = Phase::kEditing;
+  // Put away first, so that the picture is fitted to the room it leaves.
+  toolbar_->Hide(now);
+  ShowRuler(false, now);
+  ApplyDocument(target, now);
+  if (before_scroll_.turns == 0) Refit(config::kEditorView, now);
+  outside_alpha_.To(dc, now, 1.0f, config::kEditorFade);
+  line_alpha_.To(dc, now, 1.0f, config::kEditorFade);
+  handles_alpha_.To(dc, now, 1.0f, config::kEditorFade, 0.08);
+  chrome_->Show(true, now, 0.04);
+  UpdateChrome(now);
+  if (scroll_from_choosing_) input_from_ = now.seconds + 0.12;
+}
+
+// Back to what was there before the area was chosen: the picture being edited, or the screen to choose a part of.
+void Editor::LeaveScroll(const TimeBase& now) {
+  if (!scroll_mode_) return;
+  if (crop_gesture_) CommitCropGesture(now);
+  scroll_mode_ = false;
+  IDCompositionDevice* dc = compositor_.device();
+  if (scroll_from_choosing_) {
+    phase_ = Phase::kChoosing;
+    ApplyDocument(before_scroll_, now);
+    handles_alpha_.To(dc, now, 0.0f, config::kEditorFade);
+    outside_alpha_.To(dc, now, 0.0f, config::kEditorFade);
+    line_alpha_.To(dc, now, 0.0f, config::kEditorFade);
+    if (!choosing_again_) {
+      chrome_->Hide(now);
+      chrome_->Show(false, now, 0.0);
+    }
+    const RECT whole = sources_[static_cast<size_t>(std::max(active_source_, 0))].rect;
+    const EditorView fit = Fit(whole, doc_.turns, Area());
+    ApplyView(fit, FrameOf(fit, whole, doc_.turns), &config::kEditorView, now);
+    capsule_->Select(0, now);
+  } else {
+    toolbar_->Show(now, 0.0);
+    if (toolbar_->ruler()) ShowRuler(true, now);
+    ApplyDocument(before_scroll_, now);
+    if (before_scroll_.turns == 0) Refit(config::kEditorView, now);
+  }
+  UpdateChrome(now);
+}
+
+HWND Editor::ScrollWindow(const RECT& area) const {
+  HWND best = nullptr;
+  long best_area = 0;
+  for (size_t i = 1; i < options_.size(); ++i) {
+    const Option& option = options_[i];
+    if (option.window == nullptr || (option.kind != RegionKind::kApp && option.kind != RegionKind::kZone)) continue;
+    const RECT& rect = option.glyph;
+    if (rect.left > area.left || rect.top > area.top || rect.right < area.right || rect.bottom < area.bottom) continue;
+    const long size = (rect.right - rect.left) * (rect.bottom - rect.top);
+    if (best == nullptr || size < best_area) {
+      best = option.window;
+      best_area = size;
+    }
+  }
+  return best;
 }
 
 int Editor::WindowAt(POINT point) const {
@@ -1581,6 +1688,16 @@ void Editor::Press(const Contact& contact, bool pan) {
     BeginCrop(edges, point, now);
     return;
   }
+  // Nothing is drawn on the area of a scrolling screenshot. Dragged from inside, it moves over the picture.
+  if (scroll_mode_) {
+    const bool inside = contact.x >= frame_.left && contact.x < frame_.right && contact.y >= frame_.top && contact.y < frame_.bottom;
+    drag_ = inside ? Drag::kPanCrop : Drag::kSwallow;
+    if (inside && !crop_gesture_) {
+      crop_before_ = doc_;
+      crop_gesture_ = true;
+    }
+    return;
+  }
   if (OnRuler(point)) {
     drag_ = Drag::kRuler;
     return;
@@ -1900,7 +2017,7 @@ void Editor::Act(ChromeAction action, const TimeBase& now) {
     case ChromeAction::kRedo: Redo(now); break;
     case ChromeAction::kRotateRight: Rotate(1, now); break;
     case ChromeAction::kRotateLeft: Rotate(-1, now); break;
-    case ChromeAction::kDone: Land(EditorEnd::kKeep, now); break;
+    case ChromeAction::kDone: Land(scroll_mode_ ? EditorEnd::kScroll : EditorEnd::kKeep, now); break;
     case ChromeAction::kNone: break;
   }
 }
@@ -2066,7 +2183,7 @@ void Editor::UpdateCursor(POINT point) {
       }
     } else if (OnRuler(point)) {
       cursor = LoadCursorW(nullptr, IDC_SIZEALL);
-    } else if (toolbar_->folded()) {
+    } else if (toolbar_->folded() || scroll_mode_) {
       const float x = static_cast<float>(point.x);
       const float y = static_cast<float>(point.y);
       if (x >= frame_.left && x < frame_.right && y >= frame_.top && y < frame_.bottom) cursor = LoadCursorW(nullptr, IDC_SIZEALL);
@@ -2205,20 +2322,28 @@ void Editor::DragCrop(POINT point) {
 void Editor::EndCrop(const TimeBase& now) {
   drag_ = Drag::kNone;
   const RECT turned{std::lround(crop_turned_.left), std::lround(crop_turned_.top), std::lround(crop_turned_.right), std::lround(crop_turned_.bottom)};
-  RECT crop = Intersect(TurnRect(turned, 4 - doc_.turns), sources_[static_cast<size_t>(std::max(active_source_, 0))].rect);
-  if (!Empty(crop) && !Same(crop, doc_.crop)) {
-    doc_.crop = crop;
-    doc_.option = OptionFor(crop, doc_.source);
-    if (doc_.option == 0) {
-      custom_crop_ = crop;
-      custom_source_ = doc_.source;
-    }
-    Commit(crop_before_, now);
-    capsule_->Select(CapsuleIndex(doc_.option), now);
-  }
+  SetCrop(Intersect(TurnRect(turned, 4 - doc_.turns), sources_[static_cast<size_t>(std::max(active_source_, 0))].rect), crop_before_, now);
   ApplyView(view_, FrameOf(view_, doc_.crop, doc_.turns), nullptr, now);
   refit_at_ = now.seconds + config::kEditorRefitDelay;
   WantFrames();
+}
+
+// The area of a scrolling screenshot is no edit, and is only kept.
+void Editor::SetCrop(const RECT& crop, const EditDocument& before, const TimeBase& now) {
+  if (Empty(crop) || Same(crop, doc_.crop)) return;
+  doc_.crop = crop;
+  if (scroll_mode_) {
+    scroll_crop_ = crop;
+    scroll_edited_ = true;
+    return;
+  }
+  doc_.option = OptionFor(crop, doc_.source);
+  if (doc_.option == 0) {
+    custom_crop_ = crop;
+    custom_source_ = doc_.source;
+  }
+  Commit(before, now);
+  capsule_->Select(CapsuleIndex(doc_.option), now);
 }
 
 void Editor::PanCrop(float dx, float dy) {
@@ -2264,17 +2389,7 @@ void Editor::CommitCropGesture(const TimeBase& now) {
   const RectF turned{(frame_.left - view_.x) / view_.scale, (frame_.top - view_.y) / view_.scale, (frame_.right - view_.x) / view_.scale,
                      (frame_.bottom - view_.y) / view_.scale};
   const RECT rounded{std::lround(turned.left), std::lround(turned.top), std::lround(turned.right), std::lround(turned.bottom)};
-  const RECT crop = Intersect(TurnRect(rounded, 4 - doc_.turns), sources_[static_cast<size_t>(std::max(active_source_, 0))].rect);
-  if (!Empty(crop) && !Same(crop, doc_.crop)) {
-    doc_.crop = crop;
-    doc_.option = OptionFor(crop, doc_.source);
-    if (doc_.option == 0) {
-      custom_crop_ = crop;
-      custom_source_ = doc_.source;
-    }
-    Commit(crop_before_, now);
-    capsule_->Select(CapsuleIndex(doc_.option), now);
-  }
+  SetCrop(Intersect(TurnRect(rounded, 4 - doc_.turns), sources_[static_cast<size_t>(std::max(active_source_, 0))].rect), crop_before_, now);
   ApplyView(view_, FrameOf(view_, doc_.crop, doc_.turns), nullptr, now);
 }
 
@@ -2942,6 +3057,8 @@ void Editor::OnKey(UINT key, LPARAM flags) {
         if (GetCapture() == window_) ReleaseCapture();
       } else if (!selection_.empty()) {
         ClearSelection();
+      } else if (scroll_mode_) {
+        if (drag_ == Drag::kNone) LeaveScroll(now);
       } else if (phase_ == Phase::kChoosing) {
         if (choosing_again_) {
           const EditDocument back = before_choosing_;
@@ -2961,7 +3078,12 @@ void Editor::OnKey(UINT key, LPARAM flags) {
       }
       break;
     case VK_RETURN:
-      if (phase_ == Phase::kEditing) Land(EditorEnd::kKeep, now);
+      // Win+Enter starts a scrolling screenshot at once, of the area if one was chosen and found by what moves if not.
+      if ((scroll_mode_ || (flags & kEditorKeyWin) != 0) && ScrollOption() >= 0) {
+        Land(EditorEnd::kScroll, now);
+      } else if (phase_ == Phase::kEditing) {
+        Land(EditorEnd::kKeep, now);
+      }
       break;
     case 'Z':
       if (control && phase_ == Phase::kEditing) {
@@ -3091,27 +3213,7 @@ void Editor::AttachWindows(WindowShots& shots) {
 
 void Editor::OfferScroll(const ScrollHints& hints) {
   hints_ = hints;
-  if (scroll_offered_ || (phase_ != Phase::kEditing && phase_ != Phase::kChoosing)) return;
-  int source_option = -1;
-  for (size_t i = 1; i < options_.size() && source_option < 0; ++i) {
-    if (app_ != nullptr && options_[i].window == app_) source_option = static_cast<int>(i);
-  }
-  for (size_t i = 1; i < options_.size() && source_option < 0; ++i) {
-    const RECT& rect = options_[i].glyph;
-    if (options_[i].window == nullptr && std::abs(rect.left - app_rect_.left) <= config::kSameRectTolerance &&
-        std::abs(rect.top - app_rect_.top) <= config::kSameRectTolerance && std::abs(rect.right - app_rect_.right) <= config::kSameRectTolerance &&
-        std::abs(rect.bottom - app_rect_.bottom) <= config::kSameRectTolerance) {
-      source_option = static_cast<int>(i);
-    }
-  }
-  if (source_option < 0) return;
-  Option scroll = options_[static_cast<size_t>(source_option)];
-  scroll.kind = RegionKind::kScroll;
-  scroll.region = -1;
-  options_.push_back(scroll);
   scroll_offered_ = true;
-  BindCapsule(compositor_.Now());
-  compositor_.Commit();
 }
 
 void Editor::Land(EditorEnd end, const TimeBase& now) {
@@ -3125,21 +3227,20 @@ void Editor::Land(EditorEnd end, const TimeBase& now) {
   EditorOutcome outcome;
   outcome.end = end;
   if (end == EditorEnd::kScroll) {
-    int index = -1;
-    for (size_t i = 1; i < options_.size(); ++i) {
-      if (options_[i].kind == RegionKind::kScroll) index = static_cast<int>(i);
-    }
-    if (index < 0) return;
-    const Option& scroll = options_[static_cast<size_t>(index)];
-    outcome.region = scroll.region;
-    doc_.crop = scroll.crop;
+    const int index = ScrollOption();
+    if (index < 0 || !LoadSource(0)) return;
+    outcome.region = -1;
+    outcome.scroll_area = scroll_crop_;
+    outcome.scroll_chosen = scroll_edited_;
+    if (scroll_edited_) outcome.scroll_window = ScrollWindow(scroll_crop_);
+    scroll_mode_ = false;
+    // What flies to the card is the area as the screen showed it, without markup.
     doc_.turns = 0;
     SetTurns(0);
-    if (scroll.source != active_source_ && LoadSource(scroll.source)) {
-      MakeCanvas(scroll.source);
-      ShowSource(scroll.source, now, false);
-    }
-    doc_.source = scroll.source;
+    EditDocument shown;
+    shown.option = index;
+    shown.crop = scroll_crop_;
+    ApplyDocument(shown, now);
   } else {
     const Option& option = options_[static_cast<size_t>(doc_.option)];
     const bool edited = !doc_.strokes.empty() || doc_.turns != 0 || doc_.option == 0 || option.source != doc_.source || !Same(doc_.crop, option.crop);
