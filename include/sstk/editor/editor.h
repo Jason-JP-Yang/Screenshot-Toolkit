@@ -227,7 +227,6 @@ class Editor {
   void Rotate(int direction, const TimeBase& now);
   void ChooseOption(int option, const TimeBase& now);
   int OptionFor(const RECT& crop, int source) const;
-  void SetCrop(const RECT& crop, const EditDocument& before, const TimeBase& now);
   void UpdateChrome(const TimeBase& now);
   bool Changed() const;
 
@@ -237,12 +236,14 @@ class Editor {
   int WindowAt(POINT point) const;
   void PreviewChoice(POINT point, const TimeBase& now);
 
-  // Choosing the area of a scrolling screenshot: the screen's picture without markup or turns, its frame alone to edit.
-  // Pressing the option again starts the screenshot, and so do Win+Enter and Done. An area never edited is found by
-  // what moves instead, as is one for Win+Enter pressed without choosing.
+  // Choosing the area of a scrolling screenshot over the whole screen, as a part is chosen: dragged across, or a window
+  // clicked. Pressing the option again starts the screenshot, and so do Win+Enter and, once an area is chosen, Done. With
+  // none chosen, the area is found by what moves instead.
   int ScrollOption() const;
   void EnterScroll(const TimeBase& now);
   void LeaveScroll(const TimeBase& now);
+  void ChooseScrollArea(const RECT& area, const TimeBase& now);  // Empty to have it found.
+  void UpdateScrollCues(const TimeBase& now);
   HWND ScrollWindow(const RECT& area) const;  // The window holding all of the area, if one does.
 
   // Input.
@@ -417,7 +418,7 @@ class Editor {
   bool scroll_from_choosing_ = false;
   EditDocument before_scroll_;  // What choosing the area left, to go back to.
   RECT scroll_crop_{};          // The area as last chosen,
-  bool scroll_edited_ = false;  // once its frame has been moved.
+  bool scroll_edited_ = false;  // once one is chosen.
   std::vector<Source> sources_;
   std::vector<Option> options_;
   int active_source_ = -1;

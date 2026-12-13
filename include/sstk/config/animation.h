@@ -121,6 +121,7 @@ inline constexpr SpringSpec kEditorView{0.42f, 1.0f};
 inline constexpr SpringSpec kEditorZoom{0.20f, 1.0f};
 inline constexpr SpringSpec kEditorFade{0.24f, 1.0f};
 inline constexpr SpringSpec kEditorPress{0.16f, 0.90f};
+inline constexpr SpringSpec kEditorDoneMorph{0.36f, 0.88f};  // Done widening into the button that starts a scrolling screenshot.
 inline constexpr float kEditorPressScale = 0.92f;
 inline constexpr double kEditorChromeDelay = 0.12;
 inline constexpr double kEditorOutsideDelay = 0.10;

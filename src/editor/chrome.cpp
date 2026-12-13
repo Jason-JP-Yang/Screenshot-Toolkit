@@ -9,6 +9,13 @@
 
 namespace sstk {
 
+namespace {
+
+constexpr size_t kTurnGroup = 2;
+constexpr size_t kDoneGroup = 3;
+
+}  // namespace
+
 EditorChrome::EditorChrome(Compositor& compositor, IDCompositionVisual* parent, float scale, SIZE monitor, const config::EditorPalette& palette)
     : compositor_(compositor), scale_(scale), palette_(palette) {
   layer_ = compositor_.CreateVisual();
@@ -40,8 +47,186 @@ EditorChrome::EditorChrome(Compositor& compositor, IDCompositionVisual* parent, 
   AddCell(2, ChromeAction::kRotateRight, cell(turns), static_cast<int>(EditorIcon::kRotateRight), ink, veil);
   AddCell(2, ChromeAction::kRotateLeft, cell(turns + button), static_cast<int>(EditorIcon::kRotateLeft), ink, veil);
 
-  AddGroup(cell(done), palette.done);
+  AddDone(cell(done));
   AddCell(3, ChromeAction::kDone, cell(done), static_cast<int>(EditorIcon::kDone), palette.done_ink, palette.done_ink);
+}
+
+void EditorChrome::AddDone(const RECT& rect) {
+  const int height = rect.bottom - rect.top;
+  const int middle = height / 2;
+  Group group;
+  group.rect = rect;
+  group.root = compositor_.CreateVisual();
+  group.effect = compositor_.CreateEffectGroup();
+  group.root->SetEffect(group.effect.Get());
+
+  const config::ShadowSpec& cast = config::kCapsuleShadow;
+  const ShadowLayer layers[] = {{cast.sigma * scale_, cast.alpha, cast.offset * scale_}};
+  const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale_ + cast.offset * scale_);
+  const int pad = static_cast<int>(shadow_pad);
+  const Image shadow = RenderShadow(height, height, static_cast<float>(height) * 0.5f, shadow_pad, layers, 1);
+  const Image face = RenderPanel(height, height, static_cast<float>(height) * 0.5f, palette_.done, palette_.hairline, palette_.hairline_alpha);
+  const auto slice = [&](const Image& image, int x, int width, float at, float top) {
+    ComPtr<IDCompositionVisual> visual = compositor_.CreateVisual();
+    visual->SetContent(compositor_.CreateSurface(CopyRect(image, x, 0, width, image.height()), false).Get());
+    visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
+    visual->SetOffsetX(at);
+    visual->SetOffsetY(top);
+    group.root->AddVisual(visual.Get(), FALSE, nullptr);
+    return visual;
+  };
+  const float split = static_cast<float>(middle);
+  slice(shadow, 0, pad + middle, -shadow_pad, -shadow_pad);
+  ComPtr<IDCompositionVisual> shadow_middle = slice(shadow, pad + middle, 1, split, -shadow_pad);
+  done_.shadow_right = slice(shadow, pad + middle, shadow.width() - pad - middle, split, -shadow_pad);
+  slice(face, 0, middle, 0.0f, 0.0f);
+  ComPtr<IDCompositionVisual> face_middle = slice(face, middle, 1, split, 0.0f);
+  done_.face_right = slice(face, middle, height - middle, split, 0.0f);
+  done_.shadow_stretch = compositor_.CreateScale();
+  shadow_middle->SetTransform(done_.shadow_stretch.Get());
+  done_.face_stretch = compositor_.CreateScale();
+  face_middle->SetTransform(done_.face_stretch.Get());
+
+  // The start button's label beside the tick, and its veil.
+  const TextLine label = RenderText(config::kEditorStartLabel, static_cast<int>(std::lround(config::kCapsuleFontSize * scale_)), palette_.done_ink);
+  const float icon_size = std::round(config::kEditorIcon * scale_);
+  const float icon_at = std::round((static_cast<float>(height) - icon_size) * 0.5f);
+  const float label_x = icon_at + icon_size + std::round(config::kEditorStartGap * scale_);
+  done_.wide = label_x + static_cast<float>(label.image.width()) + std::round(config::kEditorStartPad * scale_);
+  const int veil_inset = static_cast<int>(std::lround(3.0f * scale_));
+  const int veil_height = height - veil_inset * 2;
+  ComPtr<IDCompositionVisual> veil = compositor_.CreateVisual();
+  veil->SetContent(compositor_.CreateSurface(RenderBox(static_cast<int>(done_.wide) - veil_inset * 2, veil_height, static_cast<float>(veil_height) * 0.5f, palette_.done_ink, 1.0f), false).Get());
+  veil->SetOffsetX(static_cast<float>(veil_inset));
+  veil->SetOffsetY(static_cast<float>(veil_inset));
+  done_.veil_effect = compositor_.CreateEffectGroup();
+  veil->SetEffect(done_.veil_effect.Get());
+  group.root->AddVisual(veil.Get(), FALSE, nullptr);
+  done_.label = compositor_.CreateVisual();
+  done_.label->SetContent(compositor_.CreateSurface(label.image, false).Get());
+  done_.label->SetOffsetX(label_x);
+  done_.label->SetOffsetY(std::round(static_cast<float>(height) * 0.5f - (label.baseline - label.cap_height * 0.5f)));
+  done_.label_effect = compositor_.CreateEffectGroup();
+  done_.label->SetEffect(done_.label_effect.Get());
+  // Cut at the button's end while it narrows, so that the label never shows past it.
+  done_.label_clip = compositor_.CreateClip();
+  done_.label_clip->SetLeft(0.0f);
+  done_.label_clip->SetTop(0.0f);
+  done_.label_clip->SetBottom(static_cast<float>(label.image.height()));
+  done_.label->SetClip(done_.label_clip.Get());
+  group.root->AddVisual(done_.label.Get(), FALSE, nullptr);
+
+  layer_->AddVisual(group.root.Get(), FALSE, nullptr);
+  groups_.push_back(std::move(group));
+  Group& added = groups_.back();
+  added.alpha.Bind(added.effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  added.rise.Bind(added.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY), static_cast<float>(rect.top));
+  added.alpha.Snap(0.0f);
+  added.rise.Snap(0.0f);
+  const float h = static_cast<float>(height);
+  done_.right = static_cast<float>(rect.right);
+  done_.left.Bind(added.root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX));
+  done_.width.Bind(done_.shadow_stretch.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX), -h);
+  done_.width.Bind(done_.face_stretch.Get(), SSTK_SETTER(IDCompositionScaleTransform, SetScaleX), -h);
+  done_.width.Bind(done_.shadow_right.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), split - h);
+  done_.width.Bind(done_.face_right.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetX), split - h);
+  done_.width.Bind(done_.label_clip.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight), -label_x - std::round(config::kEditorStartPad * scale_ * 0.5f));
+  done_.label_alpha.Bind(done_.label_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  done_.veil.Bind(done_.veil_effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  done_.left.Snap(static_cast<float>(rect.left));
+  done_.width.Snap(h);
+  done_.label_alpha.Snap(0.0f);
+  done_.veil.Snap(0.0f);
+}
+
+void EditorChrome::ShowStart(bool start, const TimeBase& now) {
+  if (done_.start == start) return;
+  done_.start = start;
+  IDCompositionDevice* dc = compositor_.device();
+  Group& done = groups_[kDoneGroup];
+  const float width = start ? done_.wide : static_cast<float>(done.rect.bottom - done.rect.top);
+  done_.width.To(dc, now, width, config::kEditorDoneMorph);
+  done_.left.To(dc, now, done_.right - width, config::kEditorDoneMorph);
+  done_.label_alpha.To(dc, now, start ? 1.0f : 0.0f, config::kEditorFade, start ? 0.08 : 0.0);
+  done.rect.left = std::lround(done_.right - width);
+  for (Cell& cell : cells_) {
+    if (cell.action == ChromeAction::kDone) cell.rect.left = done.rect.left;
+  }
+  Group& turns = groups_[kTurnGroup];
+  if (start) {
+    turns.shown = false;
+    turns.alpha.To(dc, now, 0.0f, config::kEditorFade);
+  } else if (done.shown) {
+    ShowGroup(turns, now, 0.0);
+  }
+  const ChromeAction hovered = hover_;
+  hover_ = ChromeAction::kNone;
+  Hover(hovered, now);
+}
+
+void EditorChrome::RetireHint(Hint& hint, const TimeBase& now) {
+  hint.alpha.To(compositor_.device(), now, 0.0f, config::kEditorFade);
+  hint.gone_at = std::max(hint.alpha.end_time(), now.seconds + 0.001);
+}
+
+void EditorChrome::ShowHint(const wchar_t* text, float center_x, float top, const TimeBase& now) {
+  hints_.erase(std::remove_if(hints_.begin(), hints_.end(),
+                              [&](const std::unique_ptr<Hint>& hint) {
+                                if (hint->gone_at == 0.0 || now.seconds < hint->gone_at) return false;
+                                layer_->RemoveVisual(hint->root.Get());
+                                return true;
+                              }),
+               hints_.end());
+  const bool replacing = !hints_.empty();
+  if (!hints_.empty() && hints_.back()->gone_at == 0.0) {
+    if (hints_.back()->text == text) return;
+    RetireHint(*hints_.back(), now);
+  }
+  auto hint = std::make_unique<Hint>();
+  hint->text = text;
+  const TextLine line = RenderText(text, static_cast<int>(std::lround(config::kCapsuleFontSize * scale_)), palette_.text);
+  const int height = static_cast<int>(std::lround(config::kEditorHintHeight * scale_));
+  const int pad = static_cast<int>(std::lround(config::kEditorHintPad * scale_));
+  const int width = line.image.width() + pad * 2;
+  const float radius = static_cast<float>(height) * 0.5f;
+  hint->root = compositor_.CreateVisual();
+  hint->effect = compositor_.CreateEffectGroup();
+  hint->root->SetEffect(hint->effect.Get());
+  hint->root->SetOffsetX(std::round(center_x - static_cast<float>(width) * 0.5f));
+
+  const config::ShadowSpec& cast = config::kCapsuleShadow;
+  const ShadowLayer layers[] = {{cast.sigma * scale_, cast.alpha, cast.offset * scale_}};
+  const float shadow_pad = std::ceil(cast.sigma * 3.0f * scale_ + cast.offset * scale_);
+  ComPtr<IDCompositionVisual> shadow = compositor_.CreateVisual();
+  shadow->SetContent(compositor_.CreateSurface(RenderShadow(width, height, radius, shadow_pad, layers, 1), false).Get());
+  shadow->SetOffsetX(-shadow_pad);
+  shadow->SetOffsetY(-shadow_pad);
+  hint->root->AddVisual(shadow.Get(), FALSE, nullptr);
+  ComPtr<IDCompositionVisual> face = compositor_.CreateVisual();
+  face->SetContent(compositor_.CreateSurface(RenderPanel(width, height, radius, palette_.panel, palette_.hairline, palette_.hairline_alpha), false).Get());
+  hint->root->AddVisual(face.Get(), FALSE, nullptr);
+  ComPtr<IDCompositionVisual> label = compositor_.CreateVisual();
+  label->SetContent(compositor_.CreateSurface(line.image, false).Get());
+  label->SetOffsetX(static_cast<float>(pad));
+  label->SetOffsetY(std::round(radius - (line.baseline - line.cap_height * 0.5f)));
+  hint->root->AddVisual(label.Get(), FALSE, nullptr);
+  layer_->AddVisual(hint->root.Get(), FALSE, nullptr);
+
+  IDCompositionDevice* dc = compositor_.device();
+  const double delay = replacing ? 0.06 : 0.0;
+  hint->alpha.Bind(hint->effect.Get(), SSTK_SETTER(IDCompositionEffectGroup, SetOpacity));
+  hint->rise.Bind(hint->root.Get(), SSTK_SETTER(IDCompositionVisual, SetOffsetY), top);
+  hint->alpha.Snap(0.0f);
+  hint->alpha.To(dc, now, 1.0f, config::kEditorFade, delay);
+  hint->rise.Snap(-config::kEditorChromeRise * scale_);
+  hint->rise.To(dc, now, 0.0f, config::kEditorToolbar, delay);
+  hints_.push_back(std::move(hint));
+}
+
+void EditorChrome::HideHint(const TimeBase& now) {
+  for (auto& hint : hints_) {
+    if (hint->gone_at == 0.0) RetireHint(*hint, now);
+  }
 }
 
 void EditorChrome::AddGroup(const RECT& rect, uint32_t face) {
@@ -135,7 +320,10 @@ void EditorChrome::ShowGroup(Group& group, const TimeBase& now, double delay) {
 void EditorChrome::Show(bool everything, const TimeBase& now, double delay) {
   ShowGroup(groups_[0], now, delay);
   if (!everything) return;
-  for (size_t i = 1; i < groups_.size(); ++i) ShowGroup(groups_[i], now, delay + 0.03 * static_cast<double>(i));
+  for (size_t i = 1; i < groups_.size(); ++i) {
+    if (i == kTurnGroup && done_.start) continue;
+    ShowGroup(groups_[i], now, delay + 0.03 * static_cast<double>(i));
+  }
 }
 
 void EditorChrome::Hide(const TimeBase& now) {
@@ -144,6 +332,7 @@ void EditorChrome::Hide(const TimeBase& now) {
     group.shown = false;
     group.alpha.To(dc, now, 0.0f, config::kEditorFade);
   }
+  HideHint(now);
   Hover(ChromeAction::kNone, now);
   Press(ChromeAction::kNone, now);
 }
@@ -171,9 +360,12 @@ bool EditorChrome::Contains(POINT point) const {
 void EditorChrome::Hover(ChromeAction action, const TimeBase& now) {
   if (action == hover_) return;
   hover_ = action;
+  IDCompositionDevice* dc = compositor_.device();
   for (Cell& cell : cells_) {
-    const float strength = cell.action == ChromeAction::kDone ? 0.10f : palette_.hover_alpha;
-    cell.veil.To(compositor_.device(), now, cell.action == action && cell.enabled ? strength : 0.0f, config::kQuickFade);
+    const bool done = cell.action == ChromeAction::kDone;
+    const bool lit = cell.action == action && cell.enabled;
+    cell.veil.To(dc, now, lit && !(done && done_.start) ? (done ? 0.10f : palette_.hover_alpha) : 0.0f, config::kQuickFade);
+    if (done) done_.veil.To(dc, now, lit && done_.start ? 0.10f : 0.0f, config::kQuickFade);
   }
 }
 
