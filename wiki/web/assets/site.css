@@ -465,13 +465,27 @@ main > section { position: relative; background: var(--night); }
 .foot-mark i { font-style: italic; }
 .foot-bottom { margin-top: 28px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font: 500 11px/1.4 var(--mono); letter-spacing: .08em; color: var(--mute); }
 
-/* The pointer: a viewfinder in place of the system cursor. It closes around the word, the selection, or the control
-   under it, reads coordinates over a demo screen and the target over the ruler, and flashes when a selection is copied. */
+/* The pointer: a viewfinder in place of the system cursor. It closes around the word under it with a caret where a
+   drag would start, lays type guides along a heading's line, frames the selection or the control under it, and reads
+   coordinates over a demo screen and the target over the ruler. */
 .has-cursor, .has-cursor * { cursor: none !important; }
-.cursor, .cursor-dot, .cursor-tag { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
+.cursor, .cursor-dot, .cursor-tag, .cursor-caret, .cursor-guide { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
 .cursor { width: 0; height: 0; mix-blend-mode: difference; }
 .cursor-dot { width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; mix-blend-mode: difference; }
-.has-cursor .cursor.on, .has-cursor .cursor-dot.on, .has-cursor .cursor-tag.on { opacity: 1; }
+.has-cursor .cursor.on, .has-cursor .cursor-dot.on, .has-cursor .cursor-tag.on, .has-cursor .cursor-caret.on, .has-cursor .cursor-guide.on { opacity: 1; }
+.cursor-caret { width: 2px; height: 0; margin-left: -1px; border-radius: 1px; background: #fff; mix-blend-mode: difference; transition-duration: .16s; }
+.cursor-caret.is-type::before, .cursor-caret.is-type::after { content: ''; position: absolute; left: -3px; width: 8px; height: 1.5px; background: #fff; }
+.cursor-caret.is-type::before { top: 0; }
+.cursor-caret.is-type::after { bottom: 0; }
+.cursor-guide { width: 0; height: 0; mix-blend-mode: difference; transition-duration: .2s; }
+.cursor-guide i { position: absolute; left: 0; right: 0; height: 0; }
+.cursor-guide .g-cap { top: 0; border-top: 1px dashed #fff; }
+.cursor-guide .g-base { bottom: 0; border-top: 1px solid #fff; }
+.cursor-guide i::before, .cursor-guide i::after { content: ''; position: absolute; top: -4px; width: 1px; height: 7px; background: #fff; }
+.cursor-guide i::before { left: 0; }
+.cursor-guide i::after { right: 0; }
+html.is-dragsel body { -webkit-user-select: none; user-select: none; }
+html.is-dragsel .sel-block { -webkit-user-select: text; user-select: text; }
 .cursor i { position: absolute; width: var(--arm, 8px); height: var(--arm, 8px); border: 0 solid #fff; transition: width .3s var(--ease-out), height .3s var(--ease-out); }
 .cursor i:nth-child(1) { left: 0; top: 0; border-left-width: 1.5px; border-top-width: 1.5px; border-top-left-radius: 3px; }
 .cursor i:nth-child(2) { right: 0; top: 0; border-right-width: 1.5px; border-top-width: 1.5px; border-top-right-radius: 3px; }
@@ -483,11 +497,8 @@ main > section { position: relative; background: var(--night); }
 .cursor.is-hit i:nth-child(2) { border-right-width: 2px; border-top-width: 2px; }
 .cursor.is-hit i:nth-child(3) { border-right-width: 2px; border-bottom-width: 2px; }
 .cursor.is-hit i:nth-child(4) { border-left-width: 2px; border-bottom-width: 2px; }
-.cursor::after { content: ''; position: absolute; inset: 0; border-radius: 3px; background: #fff; opacity: 0; }
-.cursor.is-flash::after { animation: cursor-flash .55s var(--ease-out); }
-@keyframes cursor-flash { 0% { opacity: .9; } 100% { opacity: 0; } }
 .cursor-tag { padding: 5px 8px; border-radius: 4px; background: var(--cobalt); color: #fff; white-space: nowrap; font: 600 10.5px/1 var(--mono); letter-spacing: .05em; font-variant-numeric: tabular-nums; }
-@media (hover: none) { .cursor, .cursor-dot, .cursor-tag { display: none; } }
+@media (hover: none) { .cursor, .cursor-dot, .cursor-tag, .cursor-caret, .cursor-guide { display: none; } }
 
 /* Screenshots of this page, taken with PrtSc or the keycaps: the same flash, flight, deck, and selector as the program. */
 .shots { position: fixed; inset: 0; z-index: 97; pointer-events: none; }
@@ -499,6 +510,7 @@ main > section { position: relative; background: var(--night); }
 .snap { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .snap * { animation-play-state: paused !important; transition: none !important; }
 .snap iframe { opacity: 1 !important; }
+.frame-host .frame-still { position: absolute; left: 0; top: 0; display: block; overflow: hidden; transform-origin: 0 0; pointer-events: none; }
 .flash { position: fixed; inset: 0; z-index: 98; background: #fff; opacity: 0; pointer-events: none; will-change: opacity; }
 .cap { position: absolute; left: 0; top: 0; height: 34px; pointer-events: auto; cursor: pointer; }
 .cap-shadow { position: absolute; left: 0; top: 0; height: 34px; border-radius: 17px; box-shadow: 0 4px 18px rgba(0, 0, 0, .34); }

@@ -39,7 +39,7 @@ const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 
 
 // Paints with `shade(x, y) -> [r, g, b]`, then adds grain and a soft vignette, as a camera would.
 function paint(w, h, seed, shade, { grain = 7, vignette = 0.18 } = {}) {
-  const canvas = document.createElement('canvas');
+  const canvas = typeof document === 'undefined' ? new OffscreenCanvas(w, h) : document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(w, h);
@@ -223,12 +223,30 @@ function topoTile(size, seed = 17) {
 }
 
 const PHOTOS = {};
+const PHOTO_LIST = [
+  ['lake', () => photoLake(1120, 620), 'image/jpeg'],
+  ['forest', () => photoForest(560, 400), 'image/jpeg'],
+  ['dunes', () => photoDunes(560, 400), 'image/jpeg'],
+  ['bokeh', () => photoBokeh(560, 400), 'image/jpeg'],
+  ['sea', () => photoSea(560, 400), 'image/jpeg'],
+  ['topo', () => topoTile(320), 'image/png'],
+];
+const PHOTO_QUALITY = 0.92;
+
 function makePhotos() {
-  const url = (canvas) => canvas.toDataURL('image/jpeg', 0.92);
-  PHOTOS.lake = url(photoLake(1120, 620));
-  PHOTOS.forest = url(photoForest(560, 400));
-  PHOTOS.dunes = url(photoDunes(560, 400));
-  PHOTOS.bokeh = url(photoBokeh(560, 400));
-  PHOTOS.sea = url(photoSea(560, 400));
-  PHOTOS.topo = topoTile(320).toDataURL('image/png');
+  for (const [name, make, type] of PHOTO_LIST) PHOTOS[name] = make().toDataURL(type, PHOTO_QUALITY);
+}
+
+// A page that embeds several demos paints the photos once, off its main thread, and lends them to every frame.
+async function loadPhotos() {
+  let host = null, shared = null;
+  try {
+    if (window.parent !== window && window.parent.SSTK) host = window.parent.SSTK;
+    if (host && host.photos) shared = await host.photos;
+  } catch {
+    host = shared = null;
+  }
+  if (shared) { Object.assign(PHOTOS, shared); return; }
+  makePhotos();
+  if (host) host.photos = Promise.resolve({ ...PHOTOS });
 }

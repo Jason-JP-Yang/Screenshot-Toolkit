@@ -929,7 +929,7 @@ window.frame = (t) => {
 
 window.ready = window.ready || (async () => {
   await document.fonts.ready;
-  makePhotos();
+  await loadPhotos();
   if (document.getElementById('root')) window.frame(0);
   await new Promise((r) => setTimeout(r, 300));
   return true;

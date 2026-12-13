@@ -105,6 +105,48 @@ const Capture = (() => {
   }
 
   // ------------------------------------------------------------ the copy of the page
+  // A demo is copied as its replica stands, in a shadow root with the frame's own styles, so a shot never loads and
+  // rebuilds the demo. A frame that can't be read falls back to a frozen copy loaded after the flight.
+  const stillSheets = new Map();
+  const adopt = 'adoptedStyleSheets' in Document.prototype && 'replaceSync' in CSSStyleSheet.prototype;
+
+  function stillSheet(doc) {
+    const key = doc.location.pathname;
+    if (stillSheets.has(key)) return stillSheets.get(key);
+    const host = (selector) => selector.split(',').map((s) => s.trim().replace(/^(:root|html|body)(?=$|[\s.:#[>+~])/, ':host')).join(', ');
+    let css = ':host { all: initial; }\n';
+    for (const sheet of doc.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      for (const rule of rules) css += rule.type === 1 ? `${host(rule.selectorText)} { ${rule.style.cssText} }\n` : `${rule.cssText}\n`;
+    }
+    css += '* { animation-play-state: paused !important; transition: none !important; }\n';
+    let out = css;
+    if (adopt) {
+      out = new CSSStyleSheet();
+      out.replaceSync(css);
+    }
+    stillSheets.set(key, out);
+    return out;
+  }
+
+  function stillOf(frame) {
+    let doc;
+    try { doc = frame.contentDocument; } catch { return null; }
+    if (!doc) return null;
+    const still = document.createElement('div');
+    still.className = 'frame-still';
+    still.style.cssText = frame.style.cssText;
+    const root = frame.classList.contains('is-ready') && doc.getElementById('root');
+    if (!root) return still;
+    const shadow = still.attachShadow({ mode: 'open' });
+    const sheet = stillSheet(doc);
+    if (typeof sheet === 'string') el('style', '', shadow).textContent = sheet;
+    else shadow.adoptedStyleSheets = [sheet];
+    shadow.appendChild(document.importNode(root, true));
+    return still;
+  }
+
   function copyOf(node, r) {
     const copy = node.cloneNode(true);
     Object.assign(copy.style, { position: 'absolute', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0' });
@@ -132,6 +174,8 @@ const Capture = (() => {
     const frames = node.querySelectorAll('iframe'), frameCopies = copy.querySelectorAll('iframe');
     frames.forEach((frame, i) => {
       const c = frameCopies[i];
+      const still = stillOf(frame);
+      if (still) { c.replaceWith(still); return; }
       const src = (window.SSTK && window.SSTK.frameState && window.SSTK.frameState(frame)) || frame.getAttribute('src');
       c.removeAttribute('src');
       c.setAttribute('loading', 'eager');
@@ -217,6 +261,7 @@ const Capture = (() => {
       this.root = el('div', 'shot', cardLayer);
       this.clip = el('div', 'shot-clip', this.root);
       this.plane = el('div', 'shot-plane', this.clip);
+      Object.assign(this.plane.style, { width: `${W}px`, height: `${H}px` });
       this.plane.appendChild(snap);
       this.ringEl = el('div', 'shot-ring', this.clip);
       this.deadline = now + DWELL;

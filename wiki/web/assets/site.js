@@ -16,6 +16,7 @@
   const maxY = () => Math.max(html.scrollHeight - html.clientHeight, 0);
   const docTop = (el) => el.getBoundingClientRect().top + scrollY;
   const SSTK = (window.SSTK = window.SSTK || {});
+  const SCRIPT_SRC = document.currentScript ? document.currentScript.src : location.href;
   const TAU = Math.PI * 2;
   const NAV_H = parseFloat(getComputedStyle(html).getPropertyValue('--nav-h')) || 60;
 
@@ -161,6 +162,16 @@
   $$('.tile').forEach((t) => t.insertAdjacentHTML('beforeend', '<span class="brk" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'));
 
   // ------------------------------------------------------------ embedded frames
+  if ($('[data-player], [data-long]')) SSTK.photos = new Promise((resolve) => {
+    try {
+      const worker = new Worker(new URL('photos.worker.js', SCRIPT_SRC));
+      worker.onmessage = (e) => { resolve(e.data); worker.terminate(); };
+      worker.onerror = () => { resolve(null); worker.terminate(); };
+    } catch {
+      resolve(null);
+    }
+  });
+
   const byIframe = new WeakMap();
   const frames = [];
 
@@ -977,16 +988,29 @@
   }));
 
   // ------------------------------------------------------------ the pointer
-  // A viewfinder replaces the system cursor. Over text it closes around the word under it; dragging across text
-  // frames the selection, and letting go copies it and flashes the frame like a shot. Over a control it closes around
-  // the control, over a demo it reads the replica's own coordinates, over a long image the row, and over the ruler
-  // the place a drag would take the page to.
+  // A viewfinder replaces the system cursor. Over text it closes around the word under it, with a caret at the exact
+  // point a drag would start from; over a heading it lays type guides along the line, its cap height and baseline,
+  // and the caret becomes an I-beam between them. A drag frames the selection and stays inside its paragraph; nothing
+  // is copied until asked. Over a control it closes around the control, over a demo it reads the replica's own
+  // coordinates, over a long image the row, and over the ruler the place a drag would take the page to.
   const cursorEl = $('[data-cursor]'), dotEl = $('[data-cursor-dot]'), tagEl = $('[data-cursor-tag]');
   const cursorOn = !!(cursorEl && dotEl && tagEl) && fine;
   const ptr = { x: -100, y: -100, in: false, down: false, from: null, selecting: false, dirty: false, sy: 0 };
   const box = { x: -100, y: -100, w: 26, h: 26, tx: -100, ty: -100, tw: 26, th: 26, mode: 'point', tag: '' };
-  let copiedUntil = 0;
+  const caret = { x: 0, t: 0, b: 0, tx: 0, tt: 0, tb: 0, on: false };
+  const guide = { l: 0, r: 0, c: 0, b: 0, tl: 0, tr: 0, tc: 0, tb: 0 };
   const HIT = 'a, button, [data-press], .ix, kbd.k, .region-row, .shot-clip, .cap';
+  const HEADING = 'h1, h2, h3, h4, h5, h6';
+  const BLOCK = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, figcaption, blockquote, pre, td, th, div, section, article, header, footer';
+  let caretEl = null, guideEl = null;
+  if (cursorOn) {
+    caretEl = document.createElement('div');
+    caretEl.className = 'cursor-caret';
+    guideEl = document.createElement('div');
+    guideEl.className = 'cursor-guide';
+    guideEl.innerHTML = '<i class="g-cap"></i><i class="g-base"></i>';
+    for (const e of [guideEl, caretEl]) { e.setAttribute('aria-hidden', 'true'); document.body.appendChild(e); }
+  }
 
   const grow = (r, dx, dy = dx) => ({ left: r.left - dx, top: r.top - dy, width: r.width + dx * 2, height: r.height + dy * 2 });
   const union = (rs) => {
@@ -995,24 +1019,41 @@
     return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
   };
 
-  function wordAt(x, y) {
-    let node = null, offset = 0;
+  function caretAt(x, y) {
     if (document.caretPositionFromPoint) {
       const p = document.caretPositionFromPoint(x, y);
-      if (p) { node = p.offsetNode; offset = p.offset; }
-    } else if (document.caretRangeFromPoint) {
-      const r = document.caretRangeFromPoint(x, y);
-      if (r) { node = r.startContainer; offset = r.startOffset; }
+      return p ? [p.offsetNode, p.offset] : null;
     }
-    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    if (document.caretRangeFromPoint) {
+      const r = document.caretRangeFromPoint(x, y);
+      return r ? [r.startContainer, r.startOffset] : null;
+    }
+    return null;
+  }
+
+  const probe = document.createRange();
+  function charRect(node, a, b, y) {
+    if (a < 0 || b > node.textContent.length) return null;
+    probe.setStart(node, a);
+    probe.setEnd(node, b);
+    for (const q of probe.getClientRects()) if (q.width > 0 && y >= q.top - 6 && y <= q.bottom + 6) return q;
+    return null;
+  }
+
+  // The word under the pointer and the caret position in it: before the character the pointer is on, or after the
+  // last one.
+  function textAt(x, y) {
+    const hit = caretAt(x, y);
+    if (!hit || !hit[0] || hit[0].nodeType !== Node.TEXT_NODE) return null;
+    const [node, offset] = hit;
     const parent = node.parentElement;
-    if (!parent || parent.closest('.rail, .flight, .shots, svg, [data-cursor-tag]')) return null;
-    let rect = null;
+    if (!parent || parent.closest('.rail, .flight, .shots, svg, [data-cursor-tag], .hero-frame.is-flown')) return null;
+    let word = null;
     if (parent.classList.contains('lt')) {
       const run = [parent];
       for (let s = parent.previousSibling; s && s.nodeType === 1 && s.classList.contains('lt'); s = s.previousSibling) run.unshift(s);
       for (let s = parent.nextSibling; s && s.nodeType === 1 && s.classList.contains('lt'); s = s.nextSibling) run.push(s);
-      rect = union(run.map((e) => e.getBoundingClientRect()));
+      word = union(run.map((e) => e.getBoundingClientRect()));
     } else {
       const t = node.textContent;
       let i = Math.min(offset, t.length - 1);
@@ -1022,21 +1063,74 @@
       let a = i, b = i + 1;
       while (a > 0 && !/\s/.test(t[a - 1])) a--;
       while (b < t.length && !/\s/.test(t[b])) b++;
-      const range = document.createRange();
-      range.setStart(node, a);
-      range.setEnd(node, b);
-      rect = [...range.getClientRects()].find((r) => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) || null;
+      word = charRect(node, a, b, y);
     }
-    if (!rect || rect.width < 1) return null;
-    if (x < rect.left - 6 || x > rect.right + 6 || y < rect.top - 6 || y > rect.bottom + 6) return null;
-    return rect;
+    if (!word || word.width < 1) return null;
+    if (x < word.left - 6 || x > word.right + 6 || y < word.top - 6 || y > word.bottom + 6) return null;
+    let at = charRect(node, offset, offset + 1, y), cx = at && at.left;
+    if (!at) { at = charRect(node, offset - 1, offset, y); cx = at && at.right; }
+    if (!at) return null;
+    return { parent, word, cx: clamp(cx, word.left, word.right), top: at.top, bottom: at.bottom };
+  }
+
+  // The left and right ends of the heading's line that runs through top..bottom.
+  function lineOf(h, top, bottom) {
+    let l = Infinity, r = -Infinity;
+    const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      probe.selectNodeContents(n);
+      for (const q of probe.getClientRects()) {
+        if (q.width <= 0 || Math.min(q.bottom, bottom) - Math.max(q.top, top) < (bottom - top) * 0.5) continue;
+        l = Math.min(l, q.left);
+        r = Math.max(r, q.right);
+      }
+    }
+    return l < r ? [l, r] : null;
+  }
+
+  let measureCtx = null;
+  const metrics = new Map();
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => metrics.clear());
+  function metricsOf(el) {
+    const cs = getComputedStyle(el);
+    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    let m = metrics.get(font);
+    if (!m) {
+      measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
+      measureCtx.font = font;
+      const q = measureCtx.measureText('H'), size = parseFloat(cs.fontSize);
+      m = { asc: q.fontBoundingBoxAscent || size * 0.9, desc: q.fontBoundingBoxDescent || size * 0.22, cap: q.actualBoundingBoxAscent || size * 0.7 };
+      metrics.set(font, m);
+    }
+    return m;
+  }
+
+  // A drag selects within the paragraph it starts in.
+  let selBlock = null;
+  function release() {
+    if (selBlock) selBlock.classList.remove('sel-block');
+    html.classList.remove('is-dragsel');
+    selBlock = null;
+  }
+  function holdSelection() {
+    if (!selBlock || !ptr.down) return;
+    const sel = getSelection();
+    if (!sel || !sel.rangeCount || !sel.anchorNode || !sel.focusNode) return;
+    try {
+      probe.selectNodeContents(selBlock);
+      if (probe.comparePoint(sel.anchorNode, sel.anchorOffset) !== 0) return;
+      const side = probe.comparePoint(sel.focusNode, sel.focusOffset);
+      if (side < 0) sel.setBaseAndExtent(sel.anchorNode, sel.anchorOffset, probe.startContainer, probe.startOffset);
+      else if (side > 0) sel.setBaseAndExtent(sel.anchorNode, sel.anchorOffset, probe.endContainer, probe.endOffset);
+    } catch { /* the selection has moved on */ }
   }
 
   function target() {
     const { x, y } = ptr;
-    let mode = 'point', r = null, tag = '';
+    let mode = 'point', r = null, tag = '', bar = null;
     const sel = getSelection();
-    if ((ptr.selecting || performance.now() < copiedUntil) && sel && !sel.isCollapsed && sel.rangeCount) {
+    if (ptr.selecting && sel && !sel.isCollapsed && sel.rangeCount) {
       const sr = sel.getRangeAt(0).getBoundingClientRect();
       if (sr.width > 0) { mode = 'select'; r = grow(sr, 6, 4); }
     }
@@ -1060,11 +1154,29 @@
         mode = 'screen';
         tag = frame.classList.contains('long-strip') ? `Row ${py}` : `${px}, ${py}`;
       } else if (el) {
-        const w = wordAt(x, y);
-        if (w) { mode = 'word'; r = grow(w, 5, 3); }
+        const w = textAt(x, y);
+        const h = w && w.parent.closest(HEADING);
+        const line = h && lineOf(h, w.top, w.bottom);
+        if (line) {
+          mode = 'type';
+          const m = metricsOf(w.parent), k = (w.bottom - w.top) / (m.asc + m.desc);
+          const base = w.top + m.asc * k, cap = base - m.cap * k, pad = (base - cap) * 0.2;
+          bar = [w.cx, cap - pad, base + pad];
+          if (box.mode !== 'type') Object.assign(guide, { l: w.cx, r: w.cx, c: cap, b: base });
+          Object.assign(guide, { tl: line[0] - 14, tr: line[1] + 14, tc: cap, tb: base });
+          r = { left: w.cx - 6, top: cap, width: 12, height: base - cap };
+        } else if (w) {
+          mode = 'word';
+          r = grow(w.word, 5, 3);
+          const inset = (w.bottom - w.top) * 0.12;
+          bar = [w.cx, w.top + inset, w.bottom - inset];
+        }
       }
     }
-    if (performance.now() < copiedUntil) tag = 'Copied';
+    if (bar) {
+      if (!caret.on) Object.assign(caret, { x: bar[0], t: bar[1], b: bar[2] });
+      Object.assign(caret, { tx: bar[0], tt: bar[1], tb: bar[2], on: true });
+    } else caret.on = false;
     box.mode = mode;
     box.tag = tag;
     if (r) Object.assign(box, { tx: r.left, ty: r.top, tw: r.width, th: r.height });
@@ -1072,16 +1184,6 @@
       const s = mode === 'screen' ? 34 : 26;
       Object.assign(box, { tx: x - s / 2, ty: y - s / 2, tw: s, th: s });
     }
-  }
-
-  function copySelection() {
-    const sel = getSelection();
-    const text = sel ? String(sel).trim() : '';
-    if (!text) return false;
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch { ok = false; }
-    if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
-    return true;
   }
 
   if (cursorOn) {
@@ -1099,25 +1201,35 @@
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
       ptr.down = true; ptr.dirty = true;
       const t = e.target;
-      ptr.from = t && t.closest && !t.closest(`${HIT}, .rail-scale, .shots`) ? [e.clientX, e.clientY] : null;
-    }, true);
-    addEventListener('pointerup', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      const dragged = ptr.selecting;
-      Object.assign(ptr, { down: false, from: null, selecting: false, dirty: true });
-      if (dragged && copySelection()) {
-        copiedUntil = performance.now() + 1400;
-        cursorEl.classList.remove('is-flash');
-        void cursorEl.offsetWidth;
-        cursorEl.classList.add('is-flash');
+      const text = !!(t && t.closest && !t.closest(`${HIT}, .rail-scale, .shots`));
+      ptr.from = text ? [e.clientX, e.clientY] : null;
+      release();
+      if (!text) return;
+      const sel = getSelection();
+      const at = e.shiftKey && sel && sel.anchorNode ? [sel.anchorNode] : caretAt(e.clientX, e.clientY);
+      const node = at && at[0];
+      const from = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+      selBlock = from && from !== document.body && from !== html ? from.closest(BLOCK) : null;
+      if (selBlock) {
+        selBlock.classList.add('sel-block');
+        html.classList.add('is-dragsel');
       }
     }, true);
+    const lift = (e) => {
+      if (e.pointerType !== 'mouse') return;
+      holdSelection();
+      Object.assign(ptr, { down: false, from: null, selecting: false, dirty: true });
+      release();
+    };
+    addEventListener('pointerup', lift, true);
+    addEventListener('pointercancel', lift, true);
+    document.addEventListener('selectionchange', holdSelection);
     html.addEventListener('mouseleave', () => { ptr.in = false; });
   }
 
   function renderCursor(dt) {
     if (!cursorOn) return;
-    if (ptr.in && (ptr.dirty || ptr.sy !== scrollY || ptr.selecting || performance.now() < copiedUntil + 100)) {
+    if (ptr.in && (ptr.dirty || ptr.sy !== scrollY || ptr.selecting)) {
       ptr.dirty = false;
       ptr.sy = scrollY;
       target();
@@ -1130,7 +1242,19 @@
     cursorEl.style.width = `${Math.max(box.w - pinch * 2, 6).toFixed(2)}px`;
     cursorEl.style.height = `${Math.max(box.h - pinch * 2, 6).toFixed(2)}px`;
     cursorEl.classList.toggle('is-hit', box.mode === 'hit' || box.mode === 'select');
-    cursorEl.classList.toggle('on', ptr.in);
+    cursorEl.classList.toggle('on', ptr.in && box.mode !== 'type');
+    const kc = reduce ? 1 : 1 - Math.exp(-dt * 40), kg = reduce ? 1 : 1 - Math.exp(-dt * 14);
+    caret.x += (caret.tx - caret.x) * kc; caret.t += (caret.tt - caret.t) * kc; caret.b += (caret.tb - caret.b) * kc;
+    caretEl.style.transform = `translate3d(${caret.x.toFixed(2)}px, ${caret.t.toFixed(2)}px, 0)`;
+    caretEl.style.height = `${Math.max(caret.b - caret.t, 2).toFixed(2)}px`;
+    caretEl.classList.toggle('on', ptr.in && caret.on);
+    caretEl.classList.toggle('is-type', box.mode === 'type');
+    guide.l += (guide.tl - guide.l) * kg; guide.r += (guide.tr - guide.r) * kg;
+    guide.c += (guide.tc - guide.c) * kc; guide.b += (guide.tb - guide.b) * kc;
+    guideEl.style.transform = `translate3d(${guide.l.toFixed(2)}px, ${guide.c.toFixed(2)}px, 0)`;
+    guideEl.style.width = `${Math.max(guide.r - guide.l, 0).toFixed(2)}px`;
+    guideEl.style.height = `${Math.max(guide.b - guide.c, 0).toFixed(2)}px`;
+    guideEl.classList.toggle('on', ptr.in && box.mode === 'type');
     dotEl.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`;
     dotEl.classList.toggle('on', ptr.in && (box.mode === 'point' || box.mode === 'screen' || box.mode === 'ruler'));
     setText(tagEl, box.tag);

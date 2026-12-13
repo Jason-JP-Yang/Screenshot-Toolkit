@@ -72,8 +72,8 @@
     root.appendChild(long.el);
   }
 
-  window.ready = document.fonts.ready.then(() => {
-    makePhotos();
+  window.ready = document.fonts.ready.then(async () => {
+    await loadPhotos();
     const root = document.getElementById('root');
     root.style.height = `${ROWS}px`;
     (new URLSearchParams(location.search).get('mode') === 'naive' ? naive : ours)(root);
