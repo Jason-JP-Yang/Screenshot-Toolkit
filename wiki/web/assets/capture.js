@@ -105,46 +105,15 @@ const Capture = (() => {
   }
 
   // ------------------------------------------------------------ the copy of the page
-  // A demo is copied as its replica stands, in a shadow root with the frame's own styles, so a shot never loads and
-  // rebuilds the demo. A frame that can't be read falls back to a frozen copy loaded after the flight.
-  const stillSheets = new Map();
-  const adopt = 'adoptedStyleSheets' in Document.prototype && 'replaceSync' in CSSStyleSheet.prototype;
-
-  function stillSheet(doc) {
-    const key = doc.location.pathname;
-    if (stillSheets.has(key)) return stillSheets.get(key);
-    const host = (selector) => selector.split(',').map((s) => s.trim().replace(/^(:root|html|body)(?=$|[\s.:#[>+~])/, ':host')).join(', ');
-    let css = ':host { all: initial; }\n';
-    for (const sheet of doc.styleSheets) {
-      let rules;
-      try { rules = sheet.cssRules; } catch { continue; }
-      for (const rule of rules) css += rule.type === 1 ? `${host(rule.selectorText)} { ${rule.style.cssText} }\n` : `${rule.cssText}\n`;
-    }
-    css += '* { animation-play-state: paused !important; transition: none !important; }\n';
-    let out = css;
-    if (adopt) {
-      out = new CSSStyleSheet();
-      out.replaceSync(css);
-    }
-    stillSheets.set(key, out);
-    return out;
-  }
-
-  function stillOf(frame) {
-    let doc;
-    try { doc = frame.contentDocument; } catch { return null; }
-    if (!doc) return null;
-    const still = document.createElement('div');
-    still.className = 'frame-still';
-    still.style.cssText = frame.style.cssText;
-    const root = frame.classList.contains('is-ready') && doc.getElementById('root');
-    if (!root) return still;
-    const shadow = still.attachShadow({ mode: 'open' });
-    const sheet = stillSheet(doc);
-    if (typeof sheet === 'string') el('style', '', shadow).textContent = sheet;
-    else shadow.adoptedStyleSheets = [sheet];
-    shadow.appendChild(document.importNode(root, true));
-    return still;
+  // A demo's video is copied as the frame it shows, so the shot holds that moment.
+  function frameOf(video) {
+    const c = document.createElement('canvas');
+    c.className = video.className;
+    c.width = video.videoWidth || 1;
+    c.height = video.videoHeight || 1;
+    c.style.cssText = 'display:block;width:100%;height:auto';
+    try { if (video.readyState >= 2) c.getContext('2d').drawImage(video, 0, 0); } catch { /* the copy stays blank */ }
+    return c;
   }
 
   function copyOf(node, r) {
@@ -171,17 +140,9 @@ const Capture = (() => {
       } catch { /* the copy stays blank */ }
       canvasCopies[i].replaceWith(c);
     });
-    const frames = node.querySelectorAll('iframe'), frameCopies = copy.querySelectorAll('iframe');
-    frames.forEach((frame, i) => {
-      const c = frameCopies[i];
-      const still = stillOf(frame);
-      if (still) { c.replaceWith(still); return; }
-      const src = (window.SSTK && window.SSTK.frameState && window.SSTK.frameState(frame)) || frame.getAttribute('src');
-      c.removeAttribute('src');
-      c.setAttribute('loading', 'eager');
-      if (src) c.dataset.deferSrc = src;
-    });
-    const marks = ['id', 'data-nav', 'data-window', 'data-press', 'data-player', 'data-steps', 'data-pan', 'data-chapter', 'data-chapter-src', 'data-rail',
+    const videos = node.querySelectorAll('video'), videoCopies = copy.querySelectorAll('video');
+    videos.forEach((video, i) => videoCopies[i].replaceWith(video.readyState >= 2 ? frameOf(video) : Object.assign(new Image(), { src: video.poster, style: 'display:block;width:100%' })));
+    const marks = ['id', 'data-nav', 'data-window', 'data-press', 'data-scrub', 'data-steps', 'data-pan', 'data-chapter', 'data-chapter-src', 'data-rail',
       'data-flight', 'data-split', 'data-fit', 'data-marquee', 'data-hero', 'data-menu'];
     for (const e of [copy, ...copy.querySelectorAll('*')]) for (const m of marks) e.removeAttribute(m);
     copy.setAttribute('aria-hidden', 'true');
@@ -202,14 +163,6 @@ const Capture = (() => {
       if (part && getComputedStyle(part).display !== 'none') snap.appendChild(copyOf(part, part.getBoundingClientRect()));
     }
     return snap;
-  }
-
-  // Embedded demos are loaded once the thumbnail has landed, so their start-up doesn't cost the flight a frame.
-  function loadDeferred(root) {
-    root.querySelectorAll('iframe[data-defer-src]').forEach((f) => {
-      f.src = f.dataset.deferSrc;
-      delete f.dataset.deferSrc;
-    });
   }
 
   function regionsNow(W, H) {
@@ -568,7 +521,6 @@ const Capture = (() => {
       const r = origin.getBoundingClientRect();
       Sensor.ripple(r.left + r.width / 2, r.top + r.height / 2);
     } else Sensor.ripple(W / 2, H / 2);
-    later(0.8, () => loadDeferred(snap));
     wake();
     return card;
   }

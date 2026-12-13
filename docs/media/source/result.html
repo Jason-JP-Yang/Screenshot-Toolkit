@@ -5,28 +5,58 @@
 <link rel="stylesheet" href="stage.css">
 <style>
   html, body { background: transparent; }
-  .frame { position: absolute; left: 20px; top: 16px; width: 314px; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .1), 0 10px 30px rgba(0, 0, 0, .18); }
-  .inner { position: relative; width: 628px; transform: scale(.5); transform-origin: 0 0; overflow: hidden; }
+  .frame { position: absolute; left: 0; top: 0; overflow: hidden; }
+  .frame.boxed { left: 20px; top: 16px; border-radius: 10px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .1), 0 10px 30px rgba(0, 0, 0, .18); }
+  .inner { position: relative; transform-origin: 0 0; overflow: hidden; }
+  .marks { position: absolute; left: 0; top: 0; overflow: visible; }
+  .measure { position: absolute; left: -4000px; top: 0; width: 1280px; height: 800px; }
 </style>
 </head>
 <body>
 <div class="frame" id="frame"><div class="inner" id="inner"></div></div>
 <script src="photos.js"></script>
 <script src="desktop.js"></script>
+<script src="engine.js"></script>
+<script src="scenes.js"></script>
 <script>
-  // The scrolling screenshot the demo takes: the page from the top of the scrolled area to the last view, as the
-  // stitcher assembles it. The site bar appears once at the top, the floating player once at the bottom, and the
-  // fixed pattern runs on behind the page without seams.
-  window.ready = document.fonts.ready.then(() => {
-    makePhotos();
-    const rows = VIEW_H + 1480;
-    const long = buildLongPage();
-    long.setRows(rows);
-    const inner = document.getElementById('inner');
-    inner.style.height = `${rows}px`;
+  // The long image of the scrolling demo, as Screenshot Toolkit stitches it (?kind=ours) or as a stitcher that
+  // appends each frame's new rows would (?kind=naive, with what went wrong marked). ?scale sets the size, ?boxed adds
+  // a frame and shadow.
+  window.ready = document.fonts.ready.then(async () => {
+    await loadPhotos();
+    const q = new URLSearchParams(location.search);
+    const scale = Number(q.get('scale') || 1);
+    const measure = document.createElement('div');
+    measure.className = 'measure';
+    document.body.appendChild(measure);
+    const desk = buildDesktop();
+    measure.appendChild(desk);
+    const stops = [0, ...scrollPlan({ desk }).map((p) => p[3])];
+    measure.remove();
+    const rows = VIEW_H + stops[stops.length - 1];
+    const width = R.long.rect[2] - R.long.rect[0];
+    const frame = document.getElementById('frame'), inner = document.getElementById('inner');
+    if (q.has('boxed')) frame.classList.add('boxed');
+    Object.assign(frame.style, { width: `${width * scale}px`, height: `${rows * scale}px` });
+    Object.assign(inner.style, { width: `${width}px`, height: `${rows}px`, transform: `scale(${scale})` });
+    const naive = q.get('kind') === 'naive';
+    const long = naive ? buildNaive(stops, [452 - VIEW_LEFT, 470 - VIEW_TOP]) : buildLongPage({ slide: 0 });
     inner.appendChild(long.el);
-    document.getElementById('frame').style.height = `${rows / 2}px`;
-    return new Promise((r) => setTimeout(() => r(true), 300));
+    long.setRows?.(rows);
+    if (naive) {
+      long.settle();
+      const svg = svgEl('svg', { class: 'marks', width, height: rows }, inner);
+      const m = long.marks;
+      for (const row of stops.slice(1, -1).map((s) => s + VIEW_H)) {
+        svgEl('line', { x1: 0, x2: width, y1: row, y2: row, stroke: '#ff453a', 'stroke-width': 3, 'stroke-dasharray': '12 8' }, svg);
+      }
+      for (const r of [...m.fixed, m.carousel, ...m.hover]) {
+        svgEl('rect', { x: r.x - 6, y: r.y - 6, width: r.w + 12, height: r.h + 12, rx: 10, fill: 'none', stroke: '#ff453a', 'stroke-width': 3, 'stroke-dasharray': '9 6' }, svg);
+      }
+    }
+    document.body.style.height = `${rows * scale + 60}px`;
+    await new Promise((r) => setTimeout(r, 300));
+    return { width: width * scale, height: rows * scale };
   });
 </script>
 </body>

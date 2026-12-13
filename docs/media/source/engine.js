@@ -11,7 +11,10 @@ const K = {
   badgeIn: [0.32, 0.54], badgeOut: [0.15, 1], binPull: [0.42, 0.88], binSwallow: [0.3, 1], binMorph: [0.34, 0.84],
   binLid: [0.26, 0.58], binLidAim: [0.3, 0.62], binLidSlam: [0.18, 0.62], binCan: [0.3, 0.52],
   hudIn: [0.34, 0.8], hudOut: [0.22, 1], keyDown: [0.07, 1], keyUp: [0.24, 0.62], chat: [0.42, 0.9],
+  keyPop: [0.3, 0.7], sayWidth: [0.46, 0.84],
 };
+// The README's demos say in words what is happening; the website's show only the keys.
+const CAPTIONS = new URLSearchParams(location.search).get('cut') === 'readme';
 
 // ---------------------------------------------------------------- clock and springs
 const clock = { now: 0, events: [], springs: [] };
@@ -129,7 +132,13 @@ function glyph(parent, spec, color, alpha) {
   if (fb - ft < 2.2) fb = ft + 2.2;
   const fill = hex(color, alpha);
   svgEl('rect', { x: ox + 0.55, y: oy + 0.55, width: sw - 1.1, height: sh - 1.1, rx: 2.25, fill: 'none', stroke: fill, 'stroke-width': 1.1 }, g);
-  if (spec.scroll) {
+  if (spec.custom) {
+    // A hand-drawn crop: its four corners marked, the rest left open.
+    const ax = Math.max((fr - fl) * 0.31, 1.8), ay = Math.max((fb - ft) * 0.31, 1.8);
+    let d = '';
+    for (const [x, y, sx, sy] of [[fl, ft, 1, 1], [fr, ft, -1, 1], [fr, fb, -1, -1], [fl, fb, 1, -1]]) d += `M${x + sx * ax} ${y}H${x}V${y + sy * ay}`;
+    svgEl('path', { d, fill: 'none', stroke: fill, 'stroke-width': 1.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  } else if (spec.scroll) {
     const id = `m${Math.random().toString(36).slice(2)}`;
     const mask = svgEl('mask', { id }, g);
     svgEl('rect', { x: 0, y: 0, width: 38, height: 28, fill: '#fff' }, mask);
@@ -172,12 +181,12 @@ function statusIcon(parent, kind, x, y, color, alpha) {
 }
 
 // ---------------------------------------------------------------- regions
-const REGION_LABEL = { full: 'Fullscreen', notb: 'No Taskbar', app: 'Window', zone: 'Window', scroll: 'Scrolling Screenshot', long: 'Scrolling Screenshot' };
+const REGION_LABEL = { full: 'Fullscreen', notb: 'No Taskbar', app: 'Window', zone: 'Window', scroll: 'Scrolling Screenshot', long: 'Scrolling Screenshot', custom: 'Custom' };
 function glyphSpec(region) {
   const [l, t, r, b] = region.rect;
   const scroll = region.kind === 'scroll' || region.kind === 'long';
   const notb = l === 0 && t === 0 && r === W && b === BOTTOM;
-  return { aspect: W / H, l: l / W, t: t / H, r: r / W, b: b / H, gap: notb && !scroll ? 'bottom' : null, scroll };
+  return { aspect: W / H, l: l / W, t: t / H, r: r / W, b: b / H, gap: notb && !scroll ? 'bottom' : null, scroll, custom: region.kind === 'custom' };
 }
 function thumbSize(rect) {
   const w = rect[2] - rect[0], h = rect[3] - rect[1];
@@ -218,7 +227,7 @@ class Stage {
       newwrap: this.desk.querySelector('.newwrap'), incoming: this.desk.querySelector('.incoming'),
       typing: this.desk.querySelector('.typing'), dropzone: this.desk.querySelector('.dropzone'), shot: this.desk.querySelector('.attach .shot'),
     };
-    setScroll(this.desk, 0);
+    setScroll(this.desk, 0, 0, null);
   }
 
   snapshot() {
@@ -272,6 +281,7 @@ class Stage {
   removeCard(card) { this.cards = this.cards.filter((c) => c !== card); }
 
   render() {
+    this.editor?.render();
     const t = clock.now - this.flashAt;
     let flash = 0;
     if (t >= 0 && t < 0.06) flash = 0.26 * smooth(t / 0.06);
@@ -291,8 +301,8 @@ class Stage {
     }
     const [ox, oy] = this.cursorKind === 'text' ? [5, 10] : [1.5, 1.5];
     this.cursorEl.style.transform = `translate(${p.x - ox}px, ${p.y - oy}px)`;
-    this.cursorEl.style.opacity = p.hidden ? 0 : 1;
-    setScroll(this.desk, this.scrollY);
+    this.cursorEl.style.opacity = p.hidden || this.cursorKind === 'none' ? 0 : 1;
+    setScroll(this.desk, this.scrollY, clock.now, p);
     const grow = (wrap, spring) => {
       wrap.style.height = `${Math.max(spring.value, 0) * wrap.firstElementChild.offsetHeight}px`;
       wrap.style.opacity = clamp(spring.value * 1.4 - 0.2, 0, 1);
@@ -365,13 +375,13 @@ class Card {
   }
 
   // From here on the card shows the long image: the page from the top of the scrolled area down.
-  beginLong(area) {
+  beginLong(area, options) {
     const size = thumbSize(area);
-    const page = buildLongPage();
+    const page = buildLongPage(options);
     this.long = { area, rows: area[3] - area[1], scale: size[0] / (area[2] - area[0]), page };
     page.setRows(this.long.rows);
     const holder = el('div');
-    holder.style.cssText = `position:absolute;left:0;top:${area[1]}px;width:640px;height:6000px;overflow:hidden`;
+    holder.style.cssText = `position:absolute;left:${area[0]}px;top:${area[1]}px;width:${area[2] - area[0]}px;height:9000px;overflow:hidden`;
     holder.appendChild(page.el);
     this.plane.innerHTML = '';
     this.plane.appendChild(holder);
@@ -837,17 +847,27 @@ const KEY_BIG = {
   Right: '<svg width="20" height="16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="#f3f2ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
+// Keycaps, and in the README's cut a line beside them whose words rise into place and leave upward when the next one
+// comes. Words written *like this* are underlined in cobalt once they have risen.
 class Hud {
   constructor(stage) {
     this.root = el('div', 'hud', stage.fx);
+    this.keysEl = el('div', 'keys', this.root);
+    this.sayEl = el('div', 'say', this.root);
     this.alpha = new Spring(0);
+    this.pop = new Spring(1);
+    this.sayW = new Spring(0);
     this.keys = {};
+    this.lines = [];
+    this.hasKeys = false;
   }
+  showing() { return this.alpha.target > 0.5 && this.alpha.value > 0.3; }
   show(names) {
-    this.root.innerHTML = '';
+    const visible = this.showing();
+    this.keysEl.innerHTML = '';
     this.keys = {};
     for (const name of names) {
-      const key = el('div', 'kc', this.root);
+      const key = el('div', 'kc', this.keysEl);
       el('div', 'depth', key);
       const face = el('div', 'kf', key);
       if (KEY_BIG[name]) face.innerHTML = KEY_BIG[name];
@@ -855,17 +875,65 @@ class Hud {
       else face.innerHTML = `${KEY_ICONS[name] || ''}<span class="lbl">${name}</span>`;
       this.keys[name] = { face, press: new Spring(0) };
     }
+    this.hasKeys = names.length > 0;
+    if (visible && this.hasKeys) { this.pop.snap(0); this.pop.to(1, K.keyPop); } else this.pop.snap(1);
+    if (this.alpha.value < 0.05) this.alpha.snap(0);
+    this.alpha.to(1, K.hudIn);
+  }
+  say(text) {
+    if (!CAPTIONS) return;
+    const visible = this.showing() || this.alpha.target > 0.5;
+    for (const l of this.lines) if (l.out == null) l.out = clock.now;
+    if (!text) { this.sayW.to(0, K.sayWidth); return; }
+    const line = el('div', 'line', this.sayEl);
+    let em = false;
+    line.innerHTML = text.split(' ').map((w) => {
+      const starts = w.startsWith('*'), ends = w.endsWith('*');
+      const mark = em || starts;
+      em = (em || starts) && !ends;
+      return `<span class="wd${mark ? ' em' : ''}">${w.replace(/\*/g, '')}</span>`;
+    }).join(' ');
+    const words = [...line.querySelectorAll('.wd')];
+    for (const w of words) w.style.transform = 'translateY(140%)';
+    this.sayEl.style.display = 'block';
+    this.lines.push({ el: line, words, in: clock.now + (visible ? 0.08 : 0.12), out: null });
+    const width = line.offsetWidth;
+    if (visible && this.sayW.value > 1) this.sayW.to(width, K.sayWidth); else this.sayW.snap(width);
     if (this.alpha.value < 0.05) this.alpha.snap(0);
     this.alpha.to(1, K.hudIn);
   }
   down(...names) { for (const n of names) this.keys[n]?.press.to(1, K.keyDown); }
   up(...names) { for (const n of names) this.keys[n]?.press.to(0, K.keyUp); }
   tap(name, hold = 0.11) { this.down(name); later(hold, () => this.up(name)); }
+  keysOff() { this.show([]); }
   hide() { this.alpha.to(0, K.hudOut); }
   render() {
     const a = this.alpha.value;
+    const now = clock.now;
+    this.lines = this.lines.filter((l) => {
+      if (l.out != null && now - l.out > 0.9) { l.el.remove(); return false; }
+      return true;
+    });
+    const sw = Math.max(this.sayW.value, 0);
+    const saying = sw > 0.5 || this.lines.some((l) => l.out == null);
+    this.sayEl.style.display = saying ? 'block' : 'none';
+    this.sayEl.style.width = `${sw}px`;
+    this.keysEl.style.display = this.hasKeys ? 'flex' : 'none';
+    const p = clamp(this.pop.value, 0, 1.2);
+    this.keysEl.style.opacity = clamp(p * 1.4, 0, 1);
+    this.keysEl.style.transform = `scale(${0.86 + 0.14 * p})`;
+    this.root.classList.toggle('say-only', !this.hasKeys);
+    for (const l of this.lines) {
+      l.words.forEach((w, i) => {
+        const rise = ease(clamp((now - l.in - i * 0.045) / 0.5, 0, 1));
+        const fall = l.out == null ? 0 : ease(clamp((now - l.out - i * 0.03) / 0.34, 0, 1));
+        w.style.transform = `translateY(${((1 - rise) * 140 - fall * 140).toFixed(2)}%)`;
+        w.style.opacity = (Math.min(rise * 1.6, 1) * (1 - fall)).toFixed(3);
+        if (w.classList.contains('em')) w.style.setProperty('--u', ease(clamp((now - l.in - 0.32 - l.words.length * 0.045) / 0.5, 0, 1)).toFixed(3));
+      });
+    }
     this.root.style.opacity = clamp(a, 0, 1);
-    this.root.style.transform = `translate(${-this.root.offsetWidth / 2}px, ${(1 - a) * -8}px) scale(${0.94 + 0.06 * clamp(a, 0, 1.2)})`;
+    this.root.style.transform = `translate(${-this.root.offsetWidth / 2}px, ${(1 - a) * -8}px) scale(${(0.94 + 0.06 * clamp(a, 0, 1.2)) * (this.size || 1)})`;
     for (const k of Object.values(this.keys)) k.face.style.transform = `translateY(${clamp(k.press.value, -0.3, 1.2) * 5}px)`;
   }
 }
@@ -897,7 +965,7 @@ function reset(name) {
   stage = new Stage(document.getElementById('root'));
   scene = SCENES[name || new URLSearchParams(location.search).get('scene') || 'capture']();
   clock.events = scene.events.slice().sort((a, b) => a.t - b.t);
-  stage.pointer = pathAt(scene.path, 0);
+  stage.pointer = scene.pointerAt ? scene.pointerAt(0, stage) : pathAt(scene.path, 0);
   stage.lastPointer = { ...stage.pointer };
   if (scene.hud) Object.assign(stage.hud.root.style, { left: `${scene.hud[0]}px`, top: `${scene.hud[1]}px` });
   scene.setup?.(stage);
@@ -907,7 +975,7 @@ const DT = 1 / 480;
 function advance(to) {
   while (clock.now + DT <= to + 1e-9) {
     clock.now += DT;
-    stage.pointer = pathAt(scene.path, clock.now);
+    stage.pointer = scene.pointerAt ? scene.pointerAt(clock.now, stage) : pathAt(scene.path, clock.now);
     stage.pointerVelocity = { x: (stage.pointer.x - stage.lastPointer.x) / DT, y: (stage.pointer.y - stage.lastPointer.y) / DT };
     stage.lastPointer = { ...stage.pointer };
     if (scene.cursors) for (const [t, kind] of scene.cursors) if (t <= clock.now) stage.cursorKind = kind;
@@ -915,6 +983,7 @@ function advance(to) {
     if (scene.scroll) stage.scrollY = scene.scroll(clock.now);
     if (stage.sprite) stage.sprite.frame(DT, stage.pointer);
     scene.tick?.(stage, DT);
+    stage.editor?.step();
     stage.bin.frame();
     for (const s of clock.springs) s.step(DT);
   }

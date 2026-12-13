@@ -5,7 +5,7 @@
 When the active window has more content than fits on screen, the region bar offers one more option at the end, **Scrolling Screenshot**. Choose it, scroll the way you normally would, and the thumbnail grows as the page is stitched together.
 
 <p align="center">
-  <img src="../../docs/media/demo-scrolling.gif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved." width="420">
+  <img src="../../docs/media/demo-scrolling.gif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved. The long image then appears beside the one a frame-by-frame stitcher would make, with what differs marked: fixed buttons once instead of repeated, the background rebuilt instead of broken at seams, the carousel whole instead of torn, and the hover effect left out." width="560">
 </p>
 
 ## Taking one
@@ -18,19 +18,21 @@ You can also end the capture by pressing the thumbnail. It responds at once, so 
 
 ## What it gets right
 
-Long pages are where scrolling captures usually go wrong: headers repeat every screen, backgrounds smear, and whatever sat under the pointer ends up in the picture. This is the long image from the demo above, shown at half size.
+Long pages are where scrolling captures usually go wrong: floating buttons repeat every screen, backgrounds break at every seam, moving parts are cut in two, and whatever sat under the pointer ends up in the picture. This is the long image from the demo above, shown at half size.
 
 <table>
   <tr>
-    <td width="40%" valign="top"><img src="../../docs/media/scroll-result.png" alt="The stitched article: the site header once at the top, the page content continuous, the topographic background unbroken behind it, and the floating Listen button once at the bottom." width="100%"></td>
+    <td width="40%" valign="top"><img src="../../docs/media/scroll-result.png" alt="The stitched article: the site header and share bar once at the top, the page content continuous, the map background unbroken behind it, the photo carousel whole, and the floating Listen and chat buttons once at the bottom." width="100%"></td>
     <td width="60%" valign="top">
-      <b>Sticky and floating elements appear once.</b> The site header sits at the top of the image, and the floating <i>Listen</i> button sits at the bottom, where it was when scrolling stopped. Neither is repeated down the page.
+      <b>Sticky and floating elements appear once.</b> The site header and the share bar sit at the top of the image, and the floating <i>Listen</i> and chat buttons at the bottom, where they were when scrolling stopped. None of them is repeated down the page.
       <br><br>
-      <b>Fixed backgrounds are rebuilt, not smeared.</b> The topographic pattern behind the article never moved while the page scrolled. It is reconstructed from everywhere it showed between and beside the content, and continues behind the whole image without seams.
+      <b>Fixed backgrounds are rebuilt, not smeared.</b> The map behind the article never moved while the page scrolled. It is reconstructed from everywhere it showed between and beside the content, and continues behind the whole image without seams.
+      <br><br>
+      <b>Moving parts stay whole.</b> The photo carousel kept turning while the page scrolled. Its picture comes from one moment, not from two cut together.
       <br><br>
       <b>See-through bars don't tint the content.</b> Text and photos that passed under the translucent header are taken from where they were seen clearly.
       <br><br>
-      <b>Hover effects stay out.</b> The pointer rested over the article the whole time. Anything near it is taken from frames where it wasn't affected.
+      <b>Hover effects stay out.</b> The pointer rested over the article the whole time, and the links and cards that passed under it lit up. They are taken from frames where they weren't.
       <br><br>
       <b>Fast or uneven scrolling is fine.</b> Each frame is matched against everything captured so far, so errors don't add up. Frames blurred by motion are replaced once the page settles.
       <br><br>

@@ -27,36 +27,26 @@ Screenshot Toolkit is a screenshot tool for Windows that stays out of your way. 
 You can leave it there and carry on. If you want only one window, change the region from the thumbnail. If the shot is meant for someone, drag the thumbnail into the conversation. After three seconds it slides away by itself.
 
 <p align="center">
-  <img src="docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat. Win+Shift+Right twice narrows the shot to the browser window, and the thumbnail is dragged into the chat, where it arrives as an image." width="100%">
+  <img src="docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
 </p>
 
-<br>
+A page longer than the screen becomes one long image while you scroll. Sticky headers and floating buttons appear once, a fixed background is rebuilt instead of broken at every seam, moving parts stay whole, and nothing the pointer lit up on the way gets in.
 
-<table>
-  <tr>
-    <td width="33%" valign="top"><b>Your work keeps going</b><br><br>The capture is taken the moment the key goes down, and nothing on screen stops or waits for you.</td>
-    <td width="33%" valign="top"><b>As many as you like</b><br><br>Every press is its own screenshot. They stack up in the corner, each saved separately.</td>
-    <td width="33%" valign="top"><b>Choose the region afterwards</b><br><br>Whole screen, screen without the taskbar, the active window, or either side of a Snap layout, one key press apart.</td>
-  </tr>
-  <tr>
-    <td valign="top"><b>Scrolling screenshots that hold up</b><br><br>Sticky headers and floating buttons appear once, and fixed backgrounds are rebuilt instead of smeared.</td>
-    <td valign="top"><b>Crop and mark up</b><br><br>Click a thumbnail to crop, turn, and draw on it with pens, a highlighter, pencil, crayon, and an ink brush.</td>
-    <td valign="top"><b>Drag it where it's needed</b><br><br>Drop the thumbnail into a chat, an email, or a folder, or onto the rubbish bin to delete it.</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/media/demo-scrolling.gif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved. The long image then appears beside the one a frame-by-frame stitcher would make, with what differs marked: fixed buttons once instead of repeated, the background rebuilt instead of broken at seams, the carousel whole instead of torn, and the hover effect left out." width="720">
+</p>
+
+Click a thumbnail to crop it, turn it, and mark it up with an ink pen, a monoline pen, a highlighter, a pencil, a crayon, and an ink brush, each with its own width, opacity, and color, along with an eraser, a lasso, and a ruler.
+
+<p align="center">
+  <img src="docs/media/demo-editing.gif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
+</p>
 
 ## Install
 
 1. Download `ScreenshotToolkit-<version>.exe` from the [releases page](https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases), taking the release marked **Latest**.
 2. Run it and choose **Quick Install**. Windows asks for administrator approval once.
 3. Press <kbd>PrtSc</kbd>.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/setup-dark.png">
-    <img alt="The setup window with its Quick Install button, and the uninstall window with a deep red Uninstall button." src="docs/media/setup-light.png" width="720">
-  </picture>
-</p>
 
 It runs on 64-bit Windows 11, or Windows 10 version 2004 or later, and keeps itself up to date. To uninstall, use **Settings › Apps**; your screenshots stay where they are.
 
@@ -69,32 +59,14 @@ It runs on 64-bit Windows 11, or Windows 10 version 2004 or later, and keeps its
 |---|---|
 | <kbd>PrtSc</kbd> | Captures the monitor the pointer is on, saves it to `Pictures\Screenshots`, and copies it |
 | <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Captures, then opens the editing panel to pick the part to keep |
-| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>←</kbd> / <kbd>→</kbd> | Switches the thumbnail between regions |
+| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>←</kbd> / <kbd>→</kbd> | Switches the thumbnail between regions. **Scrolling Screenshot** comes last when the window has more to scroll through |
+| <kbd>Win</kbd> <kbd>Enter</kbd> | Starts a scrolling screenshot once it is selected, and finishes it. Stopping scrolling for five seconds also finishes it |
 
 | On the thumbnail | What happens |
 |---|---|
 | **Click** | Opens it in the editing panel |
 | **Drag** | Drops the PNG into another app, or onto the rubbish bin to delete it |
 | **Swipe left** | Dismisses it early |
-
-<table>
-  <tr>
-    <td width="52%" valign="top">
-      <img src="docs/media/demo-scrolling.gif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved." width="100%">
-    </td>
-    <td width="48%" valign="top">
-      <b>Scrolling screenshots</b>
-      <br><br>
-      When a window has more to scroll through, the region bar offers <b>Scrolling Screenshot</b> last.
-      <br><br>
-      <b>1.</b> Select it and press <kbd>Win</kbd> <kbd>Enter</kbd>.
-      <br>
-      <b>2.</b> Scroll as you normally would.
-      <br>
-      <b>3.</b> Press <kbd>Win</kbd> <kbd>Enter</kbd> again, or just stop scrolling.
-    </td>
-  </tr>
-</table>
 
 Every key, gesture, and setting is in the [wiki](wiki/docs/README.md).
 

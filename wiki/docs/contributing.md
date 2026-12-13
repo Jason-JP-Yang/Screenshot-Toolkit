@@ -56,7 +56,7 @@ Then add the two values it prints as repository secrets named `SIGNING_PFX` and 
 
 ## Images and demos
 
-Everything under `docs/media` is rendered by the pages in [`docs/media/source`](../../docs/media/source). They contain a replica of the overlay that uses the springs, sizes, and colors from `include/sstk/config`, shown over a made-up desktop, and a small script that steps through each animation frame by frame in headless Edge and encodes the result with ffmpeg. If the interface changes visibly, update the replica and run `node render.mjs jobs.json` in that folder. The folder's own README lists every page and output.
+Everything under `docs/media` is rendered by the pages in [`docs/media/source`](../../docs/media/source). They contain replicas of the overlay and the editing panel that use the springs, sizes, and colors from `include/sstk/config`, shown over a made-up desktop, and a script that renders each animation frame by frame in several headless Edge processes at once and encodes the result with ffmpeg. If the interface changes visibly, update the replica and run `node render.mjs jobs.json` in that folder. The folder's own README lists every page and output.
 
 ## Documentation
 

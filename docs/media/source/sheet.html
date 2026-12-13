@@ -20,7 +20,8 @@
 <script>
   // The selector's three outcomes of a scrolling screenshot, each reached the way the program reaches it.
   const settle = (seconds) => { for (let i = 0; i < seconds * 240; i++) { clock.now += 1 / 240; for (const s of clock.springs) s.step(1 / 240); } };
-  window.ready = document.fonts.ready.then(() => {
+  window.ready = document.fonts.ready.then(async () => {
+    await loadPhotos();
     const row = document.getElementById('row');
     const capsules = ['ok', 'partial', 'fail'].map((kind) => {
       const slot = document.createElement('div');
@@ -28,7 +29,7 @@
       row.appendChild(slot);
       const capsule = new Capsule({ fx: slot });
       capsule.moveTo(0, 0);
-      capsule.bind([...WINDOWS, R.scroll], 4);
+      capsule.bind([...WINDOWS, R.scroll], 3);
       return { capsule, kind, slot };
     });
     settle(1.2);

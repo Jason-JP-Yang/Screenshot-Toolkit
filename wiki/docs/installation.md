@@ -12,13 +12,6 @@
 2. Run it and choose **Quick Install**. Windows asks for administrator approval once.
 3. Press <kbd>PrtSc</kbd>.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/media/setup-dark.png">
-    <img alt="The setup window with its Quick Install button, and the uninstall window with a deep red Uninstall button." src="../../docs/media/setup-light.png" width="720">
-  </picture>
-</p>
-
 The setup window and the uninstall window both follow the Windows light or dark app theme. The **Quick Install** button folds into a progress bar that reports each step, then unfolds into **Done** with the version installed.
 
 > [!NOTE]

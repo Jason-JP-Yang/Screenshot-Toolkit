@@ -123,22 +123,22 @@
   } else {
     const FULL = { x: 0, b: 800, h: 800 };
     const SEGS = [
-      { scene: 'capture', dur: 9.0, cams: [{ t: 0, ...FULL }, { t: 1.9, ...FULL }, { t: 2.6, x: 0, b: 748, h: 430 }, { t: 4.4, x: 0, b: 748, h: 430 },
-        { t: 5.05, ...FULL }, { t: 6.2, ...FULL }, { t: 7.2, ...FULL, x: 1 }] },
-      { scene: 'bin', dur: 8.6, cams: [{ t: 0, ...FULL }, { t: 2.2, ...FULL }, { t: 2.9, x: 0, b: 762, h: 520 }] },
-      { scene: 'scrolling', dur: 10.4, cams: [{ t: 0, ...FULL }, { t: 1.3, ...FULL }, { t: 1.9, x: 0, b: 748, h: 430 }, { t: 3.4, x: 0, b: 748, h: 430 },
+      { scene: 'capture', dur: 13.6, cams: [{ t: 0, ...FULL }, { t: 1.9, ...FULL }, { t: 2.6, x: 0, b: 748, h: 430 }, { t: 6.4, x: 0, b: 748, h: 430 },
+        { t: 7.0, ...FULL }, { t: 9.4, ...FULL }, { t: 10.0, x: 0, b: 762, h: 520 }] },
+      { scene: 'scrolling', dur: 9.6, cams: [{ t: 0, ...FULL }, { t: 1.3, ...FULL }, { t: 1.9, x: 0, b: 748, h: 430 }, { t: 3.4, x: 0, b: 748, h: 430 },
         { t: 4.0, x: 0, b: 756, h: 660 }, { t: 7.6, x: 0, b: 756, h: 660 }, { t: 8.3, x: 0, b: 744, h: 470 }] },
       { scene: 'result', dur: 6.0 },
     ];
     let start = 0;
     for (const [i, s] of SEGS.entries()) { s.start = start; s.index = i; start += s.dur; }
     const TOTAL = start;
-    const HEADS = [[-1, 'Your work keeps going'], [2.2, 'Switch the region with one key'], [4.6, 'Drag and drop anywhere'],
-      [9.0, 'Shot after shot, as fast as you press'], [11.7, 'Bin it or swipe it away'], [17.6, 'Scrolling screenshots on 99% of pages'],
-      [28.0, 'Fixed backgrounds and sticky bars, handled']];
+    const HEADS = [[-1, 'Your work keeps going'], [3.3, 'Shot after shot, as fast as you press'], [5.0, 'Switch the region with one key'],
+      [6.9, 'Drag and drop anywhere'], [9.6, 'Bin it or swipe it away'], [13.6, 'Scrolling screenshots on 99% of pages'],
+      [23.2, 'Fixed backgrounds and sticky bars, handled']];
     const heads = [...P.querySelectorAll('.p-head span')];
     const view = document.getElementById('view'), hud = document.getElementById('hud'), result = document.getElementById('result'), doc = document.getElementById('doc');
-    const DOC_W = 300, DOC_SCALE = DOC_W / 628, ROWS = VIEW_H + 1480;
+    const DOC_W = 300, DOC_SCALE = DOC_W / (R.long.rect[2] - R.long.rect[0]);
+    let ROWS = 0;
     let live = null;
 
     const dip = (seg, local) => {
@@ -190,12 +190,18 @@
     };
 
     window.ready = window.ready.then(() => {
-      const long = buildLongPage();
-      long.setRows(ROWS);
+      const desk = buildDesktop();
+      desk.style.cssText = 'position:absolute;left:-4000px;top:0;width:1280px;height:800px';
+      document.body.appendChild(desk);
+      const plan = scrollPlan({ desk });
+      desk.remove();
+      ROWS = VIEW_H + plan[plan.length - 1][3];
+      const long = buildLongPage({ slide: 0 });
       const inner = doc.querySelector('.in');
       inner.style.height = `${ROWS}px`;
       inner.style.transform = `scale(${DOC_SCALE})`;
       inner.appendChild(long.el);
+      long.setRows(ROWS);
       doc.style.height = `${ROWS * DOC_SCALE}px`;
       return new Promise((r) => setTimeout(() => r(true), 200));
     });

@@ -17,7 +17,7 @@ Screenshots are saved as lossless PNGs in `Pictures\Screenshots`, with names lik
 Each press makes a new screenshot, so you can press again as soon as something changes. New thumbnails go on top of the ones still in the corner, each saved separately and each leaving on its own timer. The thumbnails themselves never appear in the next shot.
 
 <p align="center">
-  <img src="../../docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat. Win+Shift+Right twice narrows the shot to the browser window, and the thumbnail is dragged into the chat, where it arrives as an image." width="100%">
+  <img src="../../docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
 </p>
 
 ## Choosing the region
@@ -58,7 +58,3 @@ For any other part of the screen, open the shot in the [editing panel](editing.m
 | **Swipe left** | Dismisses the thumbnail early. The file stays in your screenshots folder |
 
 Left alone, a thumbnail slides away after three seconds. After a drop or a deletion, the thumbnails still in the corner get two more seconds.
-
-<p align="center">
-  <img src="../../docs/media/demo-bin.gif" alt="Three screenshots taken while reading stack up in the corner. The front one is dragged onto the rubbish bin, which opens its lid toward it and draws it in. The next is swiped away, and the last slides out on its own." width="100%">
-</p>

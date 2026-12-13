@@ -1,6 +1,6 @@
-// The page's motion. Scrolling is smoothed and held to a top speed, and inside a demo the speed also waits for the
-// demo: each chapter plays at its own pace, hurries to catch up when the page runs ahead, and replays when the page
-// goes back, so the page never locks. The rail measures the scroll and lists the chapters, whose names travel up it.
+// The page's motion. Scrolling is smoothed and held to a top speed. Each demo is a rendered video whose moment the
+// scroll sets, forwards and backwards, so the page never locks and never waits. The rail measures the scroll and lists
+// the chapters, whose names travel up it.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -15,19 +15,14 @@
   const vh = () => html.clientHeight;
   const maxY = () => Math.max(html.scrollHeight - html.clientHeight, 0);
   const docTop = (el) => el.getBoundingClientRect().top + scrollY;
-  const SSTK = (window.SSTK = window.SSTK || {});
-  const SCRIPT_SRC = document.currentScript ? document.currentScript.src : location.href;
   const TAU = Math.PI * 2;
   const NAV_H = parseFloat(getComputedStyle(html).getPropertyValue('--nav-h')) || 60;
 
-  // Scroll lengths, in viewport heights: one chapter, how early a demo starts, the rest after its last chapter, the
-  // hero, its title's flight, and the comparison's pan. CATCH is how fast a demo plays while it catches up.
-  const STEP = 0.55, ARM = 0.35, HOLD = 0.9, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, CATCH = 2.6;
-  const step = () => Math.round(vh() * STEP);
-  const LONG_ROWS = 2124;
+  // Scroll lengths, in viewport heights: how early a demo starts, the rest after it ends, the hero, its title's
+  // flight, and the comparison's pan. A demo's own pace, in viewport heights a second, is on its section.
+  const ARM = 0.3, HOLD = 0.5, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, FPS = 30;
 
   let introActive = !!$('[data-intro]');
-  let storyLag = 0;
 
   function springStep(x, v, target, spec, dt) {
     const w0 = TAU / spec[0];
@@ -161,152 +156,14 @@
 
   $$('.tile').forEach((t) => t.insertAdjacentHTML('beforeend', '<span class="brk" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'));
 
-  // ------------------------------------------------------------ embedded frames
-  if ($('[data-player], [data-long]')) SSTK.photos = new Promise((resolve) => {
-    try {
-      const worker = new Worker(new URL('photos.worker.js', SCRIPT_SRC));
-      worker.onmessage = (e) => { resolve(e.data); worker.terminate(); };
-      worker.onerror = () => { resolve(null); worker.terminate(); };
-    } catch {
-      resolve(null);
-    }
-  });
-
-  const byIframe = new WeakMap();
-  const frames = [];
-
-  class Frame {
-    constructor(host, src, size, crop) {
-      this.host = host; this.src = src; this.size = size; this.crop = crop; this.loaded = false;
-      host.classList.add('frame-host');
-      host.sstkFrame = this;
-      host.style.aspectRatio = `${crop[2]} / ${crop[3]}`;
-      const iframe = document.createElement('iframe');
-      iframe.setAttribute('aria-hidden', 'true');
-      iframe.setAttribute('tabindex', '-1');
-      iframe.title = '';
-      iframe.style.width = `${size[0]}px`;
-      iframe.style.height = `${size[1]}px`;
-      host.prepend(iframe);
-      this.iframe = iframe;
-      byIframe.set(iframe, this);
-      frames.push(this);
-      new ResizeObserver(() => this.fit()).observe(host);
-      this.fit();
-    }
-    load() {
-      if (this.loaded) return;
-      this.loaded = true;
-      this.iframe.src = this.src;
-    }
-    fit() {
-      const s = this.host.clientWidth / this.crop[2];
-      this.scale = s;
-      this.iframe.style.transform = `translate(${-this.crop[0] * s}px, ${-this.crop[1] * s}px) scale(${s})`;
-    }
-  }
-
-  // A demo in a frame. `chase` plays toward a goal at a rate the page sets, `loop` repeats while in view, and `live`
-  // holds one shot and switches its region on request. Every seek starts a new epoch, so a report of the time sent
-  // before the seek can't be taken for the time after it.
-  const players = new Map();
-  class Player extends Frame {
-    constructor(host) {
-      const id = Math.random().toString(36).slice(2, 10);
-      const mode = host.dataset.mode || 'chase';
-      const crop = (host.dataset.crop || '0 0 1280 800').split(/\s+/).map(Number);
-      const base = `demo/player.html?scene=${encodeURIComponent(host.dataset.scene)}&mode=${mode}&duration=${Number(host.dataset.duration || 9)}`;
-      super(host, `${base}&id=${id}`, [1280, 800], crop);
-      Object.assign(this, { base, id, mode, t: 0, rows: 0, ready: false, playing: false, goal: null, rate: null, epoch: 0, pendingSeek: null, onReady: null });
-      players.set(id, this);
-      host.sstkPlayer = this;
-      if (mode !== 'chase') new IntersectionObserver(([e]) => this.play(e.isIntersecting), { threshold: 0.1 }).observe(host);
-    }
-    send(msg) {
-      const w = this.iframe.contentWindow;
-      if (w && this.loaded) w.postMessage({ sstk: 'host', ...msg }, '*');
-    }
-    play(on) { this.playing = on; this.send({ playing: on }); }
-    drive(goal, rate) {
-      if (!this.ready) return;
-      if (goal === this.goal && Math.abs(rate - this.rate) < 0.02) return;
-      this.goal = goal; this.rate = rate;
-      this.send({ goal, rate });
-    }
-    seek(t) {
-      this.t = t; this.goal = null; this.rate = null; this.epoch++;
-      if (this.ready) this.send({ seek: t, epoch: this.epoch });
-      else this.pendingSeek = t;
-    }
-    receive(d) {
-      if (d.ready) {
-        this.ready = true;
-        this.iframe.classList.add('is-ready');
-        if (this.mode !== 'chase') this.send({ playing: this.playing });
-        if (this.pendingSeek != null) { this.send({ seek: this.pendingSeek, epoch: this.epoch }); this.pendingSeek = null; }
-        if (this.onReady) this.onReady();
-        return;
-      }
-      if (typeof d.t === 'number' && (this.mode !== 'chase' || d.epoch === this.epoch)) {
-        this.t = d.t;
-        if (typeof d.rows === 'number') this.rows = d.rows;
-      }
-    }
-    freezeUrl() { return `${this.base}&freeze=${this.t.toFixed(4)}`; }
-  }
-
-  addEventListener('message', (e) => {
-    const d = e.data;
-    if (!d || d.sstk !== 'player') return;
-    const p = players.get(d.id);
-    if (p && e.source === p.iframe.contentWindow) p.receive(d);
-  });
-
-  SSTK.frameState = (iframe) => {
-    const f = byIframe.get(iframe);
-    if (!f) return null;
-    return f.freezeUrl ? f.freezeUrl() : f.src;
-  };
-
-  $$('[data-player]').forEach((host) => new Player(host));
-  $$('[data-long]').forEach((host) => {
-    const f = new Frame(host, `demo/compare.html?mode=${host.dataset.long}`, [628, 2124], [0, 0, 628, 2124]);
-    f.iframe.addEventListener('load', () => setTimeout(() => f.iframe.classList.add('is-ready'), 500));
-  });
-
-  // The demos are built inside their frames on this page's own thread, so they are never built during the opening.
-  // Once the opening's thumbnail has gone, they load one at a time when the page is idle, nearest first; a demo the
-  // page has almost reached loads straight away.
-  let framesFree = !$('[data-intro]');
-  const idle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 200));
-  function loadFrames() {
-    framesFree = true;
-    const queue = frames.filter((f) => !f.loaded)
-      .sort((a, b) => Math.abs(a.host.getBoundingClientRect().top) - Math.abs(b.host.getBoundingClientRect().top));
-    const next = () => {
-      const f = queue.shift();
-      if (!f) return;
-      if (f.loaded) { next(); return; }
-      f.iframe.addEventListener('load', () => setTimeout(() => idle(next), 250), { once: true });
-      f.load();
-    };
-    idle(next);
-  }
-
   // ------------------------------------------------------------ scrolling with a top speed
-  // The wheel and the keys move a target, and the page follows it critically damped. Its speed is capped, harder
-  // while a demo on screen is behind the chapter the page has reached; the target never runs further ahead than the
-  // page can follow in about half a second, so stopping the wheel stops the page.
+  // The wheel and the keys move a target, and the page follows it critically damped, at a capped speed. The target
+  // never runs further ahead than the page can follow in about half a second, so stopping the wheel stops the page.
   const scroller = {
     on: fine && !reduce,
     pos: 0, target: 0, v: 0, mode: 'free', written: NaN,
     sync() { this.pos = this.target = scrollY; this.v = 0; this.written = NaN; this.mode = 'free'; },
-    cap(dir) {
-      const h = vh();
-      if (this.mode === 'nav') return h * 7;
-      const free = h * 3.4;
-      return dir > 0 ? lerp(free, h * 0.22, sstep(0.15, 1.4, storyLag)) : free;
-    },
+    cap() { return vh() * (this.mode === 'nav' ? 7 : 3.4); },
     input(dy) {
       if (introActive) return;
       if (this.mode === 'nav') { this.mode = 'free'; this.target = this.pos; }
@@ -362,30 +219,62 @@
     });
   }
 
-  // ------------------------------------------------------------ demos that chase the scroll
+  // ------------------------------------------------------------ demos the scroll plays
+  // Each demo is a video rendered from the overlay replica in docs/media/source, with a key frame every few frames,
+  // so any moment decodes quickly. The scroll sets the moment, forwards or backwards; the picture follows it closely,
+  // and a new moment is asked for only once the last one has been drawn, so a fast scroll never queues seeks.
   const LOGS = {
     capture: [
-      [0.66, 'Key', 'PrtSc down'],
-      [0.68, 'Shot', 'Whole screen, 1280 × 800'],
-      [0.73, 'Save', 'Screenshot 2026-12-13 102341.png'],
-      [0.74, 'Copy', 'Image on the clipboard'],
-      [2.05, 'Chat', 'Only the browser window is needed, thanks!'],
-      [2.92, 'Region', 'No Taskbar, 1280 × 752'],
-      [3.42, 'Region', 'Window, 640 × 752'],
-      [3.44, 'Sync', 'File and clipboard updated'],
-      [5.02, 'Drag', 'Thumbnail picked up'],
-      [6.45, 'Drop', 'PNG dropped into Relay'],
+      [0.68, 'Key', 'PrtSc down'],
+      [0.7, 'Shot', 'Whole screen, 1280 × 800'],
+      [0.74, 'Save', 'Screenshot 2026-12-08 094105.png'],
+      [0.75, 'Copy', 'Image on the clipboard'],
+      [3.6, 'Shot', 'Second shot, saved'],
+      [4.14, 'Shot', 'Third shot, saved'],
+      [4.35, 'Chat', 'Just the browser window is enough.'],
+      [5.55, 'Region', 'No Taskbar, 1280 × 752'],
+      [6.05, 'Region', 'Window, 764 × 730'],
+      [6.07, 'Sync', 'File and clipboard updated'],
+      [7.62, 'Drag', 'Thumbnail picked up'],
+      [8.95, 'Drop', 'PNG dropped into Relay'],
+      [10.22, 'Drag', 'Second shot picked up'],
+      [11.3, 'Bin', 'Moved to the Recycle Bin'],
+      [12.58, 'Swipe', 'Third shot dismissed'],
     ],
     scrolling: [
-      [0.66, 'Key', 'PrtSc down'],
-      [0.68, 'Shot', 'Whole screen, 1280 × 800'],
+      [0.64, 'Key', 'PrtSc down'],
+      [0.66, 'Shot', 'Whole screen, 1280 × 800'],
       [1.25, 'Found', 'More to scroll in the article'],
-      [2.12, 'Region', 'Scrolling Screenshot'],
-      [3.2, 'Start', 'Win Enter, scroll to capture'],
-      [4.05, 'Record', 'Recording'],
-      [7.25, 'Stop', 'Win Enter'],
-      [7.3, 'Save', 'Scrolling Screenshot Saved'],
-      [8.75, 'Region', 'The long image, kept as a region'],
+      [2.05, 'Region', 'Scrolling Screenshot'],
+      [2.85, 'Start', 'Win Enter, scroll to capture'],
+      [3.6, 'Record', 'Recording'],
+      [7.6, 'Stop', 'Win Enter'],
+      [7.65, 'Save', 'Scrolling Screenshot Saved, 754 × 2310'],
+      [9.1, 'Region', 'The long image, kept as a region'],
+    ],
+    editing: [
+      [0.85, 'Open', 'Editing panel, Window'],
+      [3.05, 'Crop', 'Custom, 764 × 650'],
+      [4.15, 'Turn', '90°'],
+      [4.95, 'Turn', '0°'],
+      [6.05, 'Pen', 'Caption circled'],
+      [8.05, 'Width', 'Highlighter, 26'],
+      [8.85, 'Highlight', 'The line to keep'],
+      [10.4, 'Pencil', 'Phrase struck'],
+      [11.85, 'Eraser', 'Overshoot trimmed'],
+      [13.25, 'Color', 'Crayon, green'],
+      [13.7, 'Crayon', 'Figures ticked'],
+      [15.1, 'Monoline', 'Arrow to the crop'],
+      [17.15, 'Brush', 'Block braced'],
+      [19.55, 'Lasso', '2 strokes selected'],
+      [19.9, 'Move', 'Arrow set right'],
+      [21.53, 'Color', 'From the grid'],
+      [22.1, 'Ruler', 'On, at 8.0°'],
+      [23.1, 'Ruler', 'Level, 0.0°'],
+      [23.95, 'Monoline', 'Along the ruler'],
+      [24.97, 'Undo', 'The ruled line'],
+      [25.72, 'Redo', 'The ruled line'],
+      [26.75, 'Done', 'Saved and copied'],
     ],
   };
 
@@ -395,18 +284,16 @@
       this.chapters = $$('.chapters li', section).map((li) => ({ li, at: Number(li.dataset.at || 0) }));
       this.n = Math.max(this.chapters.length, 1);
       this.tmax = Number(section.dataset.tmax || 1);
-      this.host = $('[data-player]', section);
-      this.player = this.host && this.host.sstkPlayer;
+      this.pace = Number(section.dataset.pace || 0.2);
+      this.video = $('video[data-scrub]', section);
       this.stage = $('.story-stage', section);
       this.bar = $('.bar', section);
       this.count = $('[data-count]', section);
       this.tc = $('[data-tc]', section);
-      this.rateEl = $('[data-rate]', section);
-      this.meter = $('[data-meter]', section);
-      this.rowsEl = $('[data-rows]', section);
+      this.frameEl = $('[data-frame]', section);
       this.logEl = $('[data-log]', section);
-      this.log = LOGS[this.host && this.host.dataset.scene] || [];
-      Object.assign(this, { shown: -1, r: 1, lag: 0, rewinding: false, logN: -1, se: 0 });
+      this.log = LOGS[section.id] || [];
+      Object.assign(this, { shown: -1, t: 0, logN: -1, se: 0, loading: false, ready: false });
       if (this.bar) for (const c of this.chapters.slice(1)) {
         const tick = document.createElement('b');
         tick.style.left = `${(c.at / this.tmax) * 100}%`;
@@ -414,61 +301,40 @@
       }
       if (this.count) this.count.textContent = `01 / ${String(this.n).padStart(2, '0')}`;
     }
-    top() { return docTop(this.section); }
-    seg(i) { return [this.chapters[i].at, i + 1 < this.n ? this.chapters[i + 1].at : this.tmax]; }
-    at(y) {
-      const top = this.top();
-      if (y < top - vh() * ARM) return -1;
-      return clamp(Math.floor((y - top) / step() + 0.5), 0, this.n - 1);
+    // The whole file is fetched first, so that every moment can be shown without waiting on the network.
+    load() {
+      if (this.loading || !this.video) return;
+      this.loading = true;
+      const v = this.video;
+      v.addEventListener('loadeddata', () => { this.ready = true; v.classList.add('is-ready'); }, { once: true });
+      fetch(v.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
+        .then((blob) => { v.src = URL.createObjectURL(blob); })
+        .catch(() => { v.preload = 'auto'; v.src = v.dataset.src; });
     }
+    run() { return vh() * this.pace * this.tmax; }
+    start() { return docTop(this.section) - vh() * ARM; }
+    seg(i) { return [this.chapters[i].at, i + 1 < this.n ? this.chapters[i + 1].at : this.tmax]; }
     chapterOf(t) {
       let i = 0;
       for (let k = 0; k < this.n; k++) if (this.chapters[k].at <= t) i = k;
       return i;
     }
-    rewind(to) {
-      const p = this.player;
-      this.rewinding = true;
-      p.drive(p.t, 1);
-      this.host.classList.add('is-rewind');
-      setTimeout(() => {
-        p.seek(to);
-        this.r = 1;
-        this.host.classList.remove('is-rewind');
-        this.rewinding = false;
-      }, 190);
-    }
-    frame(now, dt, y) {
+    frame(dt, y) {
       const h = vh();
       const r = this.section.getBoundingClientRect();
       const enter = clamp(1 - r.top / (h * 0.85), 0, 1);
       this.se += (enter - this.se) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
       if (this.stage) this.stage.style.setProperty('--enter', smooth(this.se).toFixed(4));
-      this.lag = 0;
-      const p = this.player;
-      if (!p) return;
-      if (!p.loaded && r.top < h * (framesFree ? 1.6 : 1.05)) p.load();
-      const c = this.at(y);
-      const visible = r.top < h && r.bottom > 0;
-      if (p.ready && !this.rewinding) {
-        if (!visible) {
-          const want = c < 0 ? 0 : this.seg(c)[1];
-          if (Math.abs(p.t - want) > 5e-3) p.seek(want);
-          this.r = 1;
-        } else if (c < 0) {
-          p.drive(p.t, 1);
-        } else {
-          const [start, end] = this.seg(c);
-          if (p.t > end + 5e-3) this.rewind(start);
-          else {
-            const behind = start - p.t;
-            this.r += ((behind > 5e-3 ? CATCH : 1) - this.r) * (1 - Math.exp(-dt * 5));
-            p.drive(end, this.r);
-            this.lag = Math.max(behind, 0);
-          }
-        }
+      if (!this.loading && !introActive && r.top < h * 2.5 && r.bottom > -h) this.load();
+      const target = clamp(((y - this.start()) / this.run()) * this.tmax, 0, this.tmax);
+      this.t += (target - this.t) * (reduce ? 1 : 1 - Math.exp(-dt * 11));
+      if (Math.abs(target - this.t) < 2e-3) this.t = target;
+      const v = this.video;
+      if (this.ready && !v.seeking) {
+        const want = Math.min(this.t, (v.duration || this.tmax) - 0.5 / FPS);
+        if (Math.abs(v.currentTime - want) > 0.5 / FPS) v.currentTime = want;
       }
-      this.render(p.t);
+      this.render(this.t);
     }
     render(t) {
       const shown = this.chapterOf(Math.max(t - 1e-3, 0));
@@ -484,12 +350,7 @@
       });
       if (this.bar) this.bar.style.setProperty('--t', (t / this.tmax).toFixed(4));
       setText(this.tc, stamp(t));
-      setText(this.rateEl, `${this.r.toFixed(1)}×`);
-      if (this.meter) {
-        const rows = this.player.rows || 644;
-        this.meter.style.setProperty('--m', (rows / LONG_ROWS).toFixed(4));
-        setText(this.rowsEl, String(rows));
-      }
+      setText(this.frameEl, `F ${String(Math.round(t * FPS)).padStart(3, '0')}`);
       let n = 0;
       while (n < this.log.length && this.log[n][0] <= t + 1e-3) n++;
       if (n !== this.logN) {
@@ -508,87 +369,6 @@
   }
 
   const stories = $$('[data-steps]').map((s) => new Story(s));
-
-  // ------------------------------------------------------------ the region playground
-  const RECTS = [[0, 0, 1280, 800], [0, 0, 1280, 752], [0, 0, 640, 752], [640, 0, 1280, 752]];
-  const regionsEl = $('#regions');
-  const regions = regionsEl && (() => {
-    const host = $('[data-player]', regionsEl);
-    const player = host.sstkPlayer;
-    const rows = $$('[data-pick]', regionsEl);
-    const corners = $$('[data-aim] i', regionsEl);
-    const xy = $('[data-aim-xy]', regionsEl), wh = $('[data-aim-wh]', regionsEl);
-    const steps = $$('[data-step]', regionsEl);
-    const springs = [0, 0, 1280, 800].map((x) => ({ x, v: 0, t: x }));
-    const state = { sel: 0, touched: -1e9, nextAuto: 0, visible: false, idx: -1 };
-    player.onReady = () => player.send({ select: state.sel });
-    const pressKey = (dir) => {
-      const b = steps.find((s) => Number(s.dataset.step) === dir);
-      if (!b) return;
-      b.classList.add('is-down');
-      setTimeout(() => b.classList.remove('is-down'), 120);
-    };
-    function pick(i, key) {
-      i = (i + RECTS.length) % RECTS.length;
-      if (i === state.sel) return;
-      state.sel = i;
-      rows.forEach((r, k) => r.classList.toggle('is-on', k === i));
-      RECTS[i].forEach((v, k) => { springs[k].t = v; });
-      player.send({ select: i, key });
-    }
-    rows.forEach((r, k) => r.addEventListener('click', () => { state.touched = performance.now(); pick(k, null); }));
-    steps.forEach((b) => b.addEventListener('click', () => {
-      state.touched = performance.now();
-      const dir = Number(b.dataset.step);
-      pick(state.sel + dir, dir > 0 ? 'Right' : 'Left');
-    }));
-    rows[0].classList.add('is-on');
-    addEventListener('keydown', (e) => {
-      if (!state.visible || e.ctrlKey || e.altKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-      if (typeof Capture !== 'undefined' && Capture.hasShots()) return;
-      e.preventDefault();
-      state.touched = performance.now();
-      const dir = e.key === 'ArrowRight' ? 1 : -1;
-      pressKey(dir);
-      pick(state.sel + dir, dir > 0 ? 'Right' : 'Left');
-    });
-    return {
-      frame(now, dt, y) {
-        const h = vh();
-        const r = regionsEl.getBoundingClientRect();
-        state.visible = r.top < h * 0.4 && r.bottom > h * 0.6 && !introActive;
-        if (!player.loaded && r.top < h * (framesFree ? 1.6 : 1.05)) player.load();
-        const top = docTop(regionsEl);
-        const idx = y < top - h * ARM ? 0 : clamp(Math.floor((y - top) / step() + 0.5), 0, RECTS.length - 1);
-        if (idx !== state.idx) {
-          const prev = state.idx;
-          state.idx = idx;
-          if (prev >= 0 && player.ready && idx !== state.sel) {
-            const dir = idx > prev ? 1 : -1;
-            pressKey(dir);
-            pick(idx, dir > 0 ? 'Right' : 'Left');
-            state.touched = now;
-          }
-        }
-        if (state.visible && player.ready && now - state.touched > 6500 && now > state.nextAuto) {
-          if (state.nextAuto) { pressKey(1); pick(state.sel + 1, 'Right'); }
-          state.nextAuto = now + 2600;
-        }
-        if (!state.visible) state.nextAuto = 0;
-        for (const s of springs) [s.x, s.v] = springStep(s.x, s.v, s.t, [0.36, 0.86], dt);
-        const k = player.scale || 0;
-        const inset = 8, size = 40;
-        const [l, t, rr, b] = springs.map((s) => s.x * k);
-        const pos = [[l + inset, t + inset], [rr - inset - size, t + inset], [rr - inset - size, b - inset - size], [l + inset, b - inset - size]];
-        corners.forEach((c, i) => { c.style.transform = `translate(${pos[i][0].toFixed(2)}px, ${pos[i][1].toFixed(2)}px)`; });
-        const [L, T, R, B] = springs.map((s) => Math.round(s.x));
-        setText(xy, `${L}, ${T}`);
-        setText(wh, `${R - L} × ${B - T}`);
-        if (xy) xy.style.transform = `translate(${(l + inset + size + 6).toFixed(2)}px, ${(t + inset).toFixed(2)}px)`;
-        if (wh) wh.style.transform = `translate(${(rr - inset - size - 6 - wh.offsetWidth).toFixed(2)}px, ${(b - inset - wh.offsetHeight).toFixed(2)}px)`;
-      },
-    };
-  })();
 
   // ------------------------------------------------------------ the comparison
   const compareEl = $('[data-pan]');
@@ -610,12 +390,12 @@
   // ------------------------------------------------------------ sizes
   const heroEl = $('main > .hero');
   const sheets = $$('.sheet');
+  // A demo's section is long enough for the whole demo to play while it is pinned, and a little more.
   function size() {
-    const h = vh(), st = step();
+    const h = vh();
     const tail = (section) => (section.nextElementSibling && section.nextElementSibling.classList.contains('sheet') ? h : 0);
     if (heroEl) heroEl.style.height = `${h + Math.round(h * HERO) + tail(heroEl)}px`;
-    for (const s of stories) s.section.style.height = `${h + (s.n - 1) * st + Math.round(st * HOLD) + tail(s.section)}px`;
-    if (regionsEl) regionsEl.style.height = `${h + (RECTS.length - 1) * st + Math.round(st * HOLD) + tail(regionsEl)}px`;
+    for (const s of stories) s.section.style.height = `${h + Math.round(s.run() - h * ARM + h * HOLD) + tail(s.section)}px`;
     if (compareEl) compareEl.style.height = `${h + Math.round(h * PAN) + tail(compareEl)}px`;
     for (const sheet of sheets) sheet.style.marginTop = `${-h}px`;
   }
@@ -999,7 +779,7 @@
   const box = { x: -100, y: -100, w: 26, h: 26, tx: -100, ty: -100, tw: 26, th: 26, mode: 'point', tag: '' };
   const caret = { x: 0, t: 0, b: 0, tx: 0, tt: 0, tb: 0, on: false };
   const guide = { l: 0, r: 0, c: 0, b: 0, tl: 0, tr: 0, tc: 0, tb: 0 };
-  const HIT = 'a, button, [data-press], .ix, kbd.k, .region-row, .shot-clip, .cap';
+  const HIT = 'a, button, [data-press], .ix, kbd.k, .shot-clip, .cap';
   const HEADING = 'h1, h2, h3, h4, h5, h6';
   const BLOCK = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, figcaption, blockquote, pre, td, th, div, section, article, header, footer';
   let caretEl = null, guideEl = null;
@@ -1148,11 +928,14 @@
       } else if (hit) {
         mode = 'hit';
         r = grow(hit.getBoundingClientRect(), 6);
-      } else if (frame && frame.sstkFrame && frame.sstkFrame.scale) {
-        const f = frame.sstkFrame, fr = frame.getBoundingClientRect();
-        const px = Math.round((x - fr.left) / f.scale + f.crop[0]), py = Math.round((y - fr.top) / f.scale + f.crop[1]);
+      } else if (frame) {
+        const fr = frame.getBoundingClientRect();
         mode = 'screen';
-        tag = frame.classList.contains('long-strip') ? `Row ${py}` : `${px}, ${py}`;
+        if (frame.classList.contains('long-strip')) tag = `Row ${Math.round(((y - fr.top) / fr.height) * Number(frame.dataset.rows || 0))}`;
+        else {
+          const [w, hh] = (frame.dataset.size || '1280 800').split(' ').map(Number);
+          tag = `${Math.round(((x - fr.left) / fr.width) * w)}, ${Math.round(((y - fr.top) / fr.height) * hh)}`;
+        }
       } else if (el) {
         const w = textAt(x, y);
         const h = w && w.parent.closest(HEADING);
@@ -1328,7 +1111,6 @@
     html.classList.remove('is-intro');
     document.body.classList.add('is-loaded');
     scroller.sync();
-    setTimeout(loadFrames, intro ? 2600 : 600);
     setTimeout(() => { if (heroFrame) heroFrame.classList.add('is-settled'); }, 2600);
   }
 
@@ -1427,10 +1209,7 @@
     last = now;
     scroller.frame(dt);
     const y = scrollY;
-    let lag = 0;
-    for (const s of stories) { s.frame(now, dt, y); lag = Math.max(lag, s.lag); }
-    storyLag = lag;
-    if (regions) regions.frame(now, dt, y);
+    for (const s of stories) s.frame(dt, y);
     if (compare) compare.frame(dt, y);
     renderSheets();
     renderHero(dt, y);

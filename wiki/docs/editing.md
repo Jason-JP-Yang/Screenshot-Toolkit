@@ -4,6 +4,10 @@
 
 The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else, the other monitors are dimmed, and nothing underneath can be reached while it is open. It follows the Windows light or dark app theme.
 
+<p align="center">
+  <img src="../../docs/media/demo-editing.gif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
+</p>
+
 ## Opening and closing
 
 There are two ways in:
