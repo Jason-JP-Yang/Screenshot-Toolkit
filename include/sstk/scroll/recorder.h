@@ -58,9 +58,10 @@ struct ScrollHints {
 struct ScrollRequest {
   uint64_t session = 0;
   HWND controller = nullptr;
-  HWND window = nullptr;     // The app being scrolled.
+  HWND window = nullptr;     // The app being scrolled, or null to read the screen.
   RECT monitor{};            // Virtual screen coordinates.
   ScrollHints hints;
+  RECT area{};               // Monitor pixels: the area chosen to scroll, followed from the start. Empty to find it by what moves.
   float scale = 1.0f;
 };
 
@@ -72,7 +73,7 @@ class ScrollRecorder {
   ScrollRecorder(const ScrollRecorder&) = delete;
   ScrollRecorder& operator=(const ScrollRecorder&) = delete;
 
-  // A wheel turned, in virtual screen coordinates. Turning it outside the app's window ends the capture early.
+  // A wheel turned, in virtual screen coordinates. Turning it outside the window read ends the capture early.
   void Wheel(POINT point);
 
   // Ends the capture the normal way.

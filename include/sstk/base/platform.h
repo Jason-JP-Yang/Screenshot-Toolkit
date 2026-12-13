@@ -47,6 +47,7 @@ inline constexpr LPARAM kEditorKeyControl = 4;
 inline constexpr LPARAM kEditorKeyShift = 8;
 inline constexpr LPARAM kEditorKeyAlt = 16;
 inline constexpr LPARAM kEditorWheelHorizontal = 32;
+inline constexpr LPARAM kEditorKeyWin = 64;
 
 // Monotonic seconds on the same clock DirectComposition uses for its timeline.
 double NowSeconds();

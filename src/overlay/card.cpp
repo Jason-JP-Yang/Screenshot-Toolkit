@@ -720,6 +720,26 @@ bool Card::OfferScroll(ScrollHints hints) {
   return true;
 }
 
+void Card::OfferScroll(const RECT& area, bool chosen, HWND window) {
+  scroll_closed_ = true;
+  scroll_area_ = chosen ? area : RECT{};
+  scroll_window_ = chosen ? window : nullptr;
+  if (chosen) scroll_hints_ = ScrollHints{};
+  if (regions_.back().kind == RegionKind::kScroll) {
+    if (!chosen) return;
+    regions_.back() = Region{RegionKind::kScroll, area, nullptr};
+    sources_.back() = nullptr;
+    scroll_source_ = 0;
+    return;
+  }
+  scroll_source_ = 0;
+  regions_.push_back(Region{RegionKind::kScroll, area, nullptr});
+  crisp_surfaces_.resize(regions_.size());
+  crisp_sizes_.resize(regions_.size());
+  crisp_pixels_.resize(regions_.size());
+  sources_.push_back(nullptr);
+}
+
 bool Card::AppChanged() const {
   RECT rect{};
   return !IsWindow(app_) || IsIconic(app_) || !GetWindowRect(app_, &rect) || !EqualRect(&rect, &app_bounds_);

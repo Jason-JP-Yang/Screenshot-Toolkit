@@ -131,6 +131,7 @@ LPARAM EditorFlags() {
   if (EditorHeld(VK_CONTROL) || EditorHeld(VK_LCONTROL) || EditorHeld(VK_RCONTROL)) flags |= kEditorKeyControl;
   if (EditorHeld(VK_SHIFT) || EditorHeld(VK_LSHIFT) || EditorHeld(VK_RSHIFT)) flags |= kEditorKeyShift;
   if (EditorHeld(VK_MENU) || EditorHeld(VK_LMENU) || EditorHeld(VK_RMENU)) flags |= kEditorKeyAlt;
+  if (EditorHeld(VK_LWIN) || EditorHeld(VK_RWIN)) flags |= kEditorKeyWin;
   return flags;
 }
 
@@ -143,7 +144,8 @@ bool HandleEditorKey(DWORD virtual_key, bool is_down) {
     PostMessageW(g_controller, kMsgEditorKey, virtual_key, EditorFlags());
     return true;
   }
-  if (!EditorListening()) return false;
+  // A key still held from the panel repeats into nothing once the panel has gone, as when Win+Enter started a recording.
+  if (!EditorListening()) return g_editor_held[virtual_key];
   const bool repeat = g_editor_held[virtual_key];
   g_editor_held[virtual_key] = true;
   PostMessageW(g_controller, kMsgEditorKey, virtual_key, EditorFlags() | kEditorKeyDown | (repeat ? kEditorKeyRepeat : 0));

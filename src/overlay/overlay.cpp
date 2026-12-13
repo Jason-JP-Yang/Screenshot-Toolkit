@@ -746,6 +746,8 @@ bool Deck::BeginScroll(ScrollRequest& request) {
   request.window = top->app();
   request.monitor = bounds_;
   request.hints = top->scroll_hints();
+  request.area = top->scroll_area();
+  if (!IsRectEmpty(&request.area)) request.window = top->scroll_window();
   request.scale = scale_;
 
   const TimeBase now = compositor_.Now();
@@ -2115,9 +2117,10 @@ EditorLanding Overlay::EditorLand(Editor& editor, const EditorOutcome& outcome) 
   }
   int region = outcome.region;
   if (outcome.end == EditorEnd::kScroll) {
-    for (size_t i = 0; i < card->regions().size(); ++i) {
-      if (card->regions()[i].kind == RegionKind::kScroll) region = static_cast<int>(i);
-    }
+    card->OfferScroll(outcome.scroll_area, outcome.scroll_chosen, outcome.scroll_window);
+    region = static_cast<int>(card->regions().size()) - 1;
+    // Already the selection, it shows the chosen area now.
+    if (card->selected() == region) card->Select(region, compositor_.Now());
   }
   if (outcome.document) {
     card->edit = outcome.document;
