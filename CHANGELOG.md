@@ -2,6 +2,18 @@
 
 Built programs are kept per version in the local `release/` folder, created by `scripts\release.cmd`. Each version is also tagged in git as `vMajor.Minor.Patch`.
 
+## Unreleased
+
+### Added
+
+- Screenshot Toolkit can be built from Linux and macOS. `scripts/build.sh Release` (or `Debug`) cross-compiles it with clang-cl, lld-link, and llvm-rc from LLVM 19 or later, through the toolchain file `scripts/clang-cl.cmake`, into `build/cross/<config>`. The MSVC runtime and Windows SDK come from xwin, which the script runs once, after Microsoft's license is accepted, into `~/.xwin` (or `XWIN_DIR`), pinned to SDK 10.0.26100 and runtime 14.44 with its debug libraries; it also gives C++/WinRT's headers the mixed-case names the code includes. The program built this way imports and delay-loads the same DLLs as the MSVC build and carries the same icon, version, and manifest. Releases are still built with MSVC, with link-time code generation, which the cross build leaves out. Clang's warnings for `{sizeof(x)}` initializers and GetProcAddress casts, idioms MSVC accepts at `/W4`, are turned off.
+- A dev container for VS Code and GitHub Codespaces, with LLVM 20, CMake, Ninja, xwin, and clangd reading the cross build's compile commands, so the Windows headers resolve while editing on any system.
+- GitHub Actions builds every push to a branch other than main, and every pull request from a fork, twice: with MSVC on Windows, as releases are, and cross-compiled from Linux. The MSVC build is kept as an artifact named after its commit, for testing. The downloaded SDK is cached until `scripts/build.sh` changes.
+
+### Changed
+
+- The icon is kept baked in `res/app.ico` instead of being baked by `sstk_iconbake` on every build, a step that could only run on Windows. The file is the 1.1.1 icon exactly, byte for byte, taken from the released program. After the logo changes, `scripts\build.cmd Release icon` bakes it again on Windows.
+
 ## 1.1.1
 
 ### Added

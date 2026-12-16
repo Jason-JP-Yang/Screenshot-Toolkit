@@ -1,0 +1,68 @@
+# Builds every branch push other than main, which Release builds, and every pull request from a fork: with MSVC, as
+# releases are, and cross-compiled from Linux with clang-cl, so that both keep working. The MSVC build is kept as an
+# artifact for testing.
+name: Build
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  msvc:
+    name: MSVC
+    # A pull request from a branch of this repository was already built by its push.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenshotToolkit-${{ github.sha }}
+          path: build/ScreenshotToolkit.exe
+
+  cross:
+    name: clang-cl from Linux
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install LLVM and xwin
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-tools-20 lld-20 llvm-20 ninja-build
+          curl -fsSL https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz |
+            sudo tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/xwin'
+
+      # The CRT and SDK versions are pinned in build.sh, so the download is kept until it changes.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.xwin
+          key: xwin-${{ hashFiles('scripts/build.sh') }}
+
+      - name: Build
+        env:
+          XWIN_ACCEPT_LICENSE: true
+        run: scripts/build.sh Release
