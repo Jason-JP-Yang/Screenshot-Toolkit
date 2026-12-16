@@ -14,10 +14,10 @@ The capture is taken the instant the key goes down. Nothing on screen freezes, d
 
 Screenshots are saved as lossless PNGs in `Pictures\Screenshots`, with names like `Screenshot 2026-11-22 102412.png`. The folder can be changed in [settings.ini](settings.md).
 
-Each press makes a new screenshot, so you can press again as soon as something changes. New thumbnails go on top of the ones still in the corner, each saved separately and each leaving on its own timer. The thumbnails themselves never appear in the next shot.
+Each press makes a new screenshot, so you can press again as soon as something changes. New thumbnails go on top of the ones still in the corner, each saved separately and each leaving on its own timer. The thumbnails themselves don't appear in the next shot unless `CaptureIncludesThumbnails` is set.
 
 <p align="center">
-  <img src="../../docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
+  <img src="../media/demo-capture.avif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
 </p>
 
 ## Choosing the region
@@ -42,7 +42,7 @@ These keys only do this while a thumbnail with more than one region is on screen
 
 Choosing a region updates the thumbnail, the saved file, and the clipboard together, and gives the thumbnail its full three seconds again. Regions that cover the same area are listed once. When only one is left, as with a fullscreen game, the bar doesn't appear at all.
 
-A window region holds that window alone, read by itself a moment after the shot. A notification or the taskbar lying over it stays out, any part reaching past the edge of the screen is included, and rounded corners show what the screen showed there.
+A window region holds that window alone, read by itself a moment after the shot. A notification or the taskbar lying over it stays out, any part reaching past the edge of the screen is included, and its rounded corners are filled with what the screen showed behind them.
 
 For any other part of the screen, open the shot in the [editing panel](editing.md) and crop it there.
 

@@ -473,10 +473,17 @@ html.is-dragsel .sel-block { -webkit-user-select: text; user-select: text; }
 .cap-layer { position: absolute; left: -1px; top: -1px; width: 700px; height: 34px; }
 .cap-pill { position: absolute; left: -1px; top: -1px; width: 700px; height: 34px; background: var(--porcelain); }
 
-/* Pages still to be written */
-.page-hero { min-height: 72vh; min-height: 72svh; display: flex; align-items: flex-end; padding: 160px var(--edge-r) clamp(56px, 10vh, 112px) var(--gutter); border-bottom: 1px solid var(--line); }
+/* Wiki and Developers: a list of the guide's pages */
+.page-hero { min-height: 56vh; min-height: 56svh; display: flex; align-items: flex-end; padding: 160px var(--edge-r) clamp(48px, 8vh, 96px) var(--gutter); border-bottom: 1px solid var(--line); }
 .page-hero h1 { width: 100%; font: 800 clamp(64px, 11vw, 200px)/.9 var(--serif); font-variation-settings: 'opsz' 72; letter-spacing: -.04em; }
-.page-body { min-height: 60vh; }
+.page-body { min-height: 44vh; padding: 0 var(--edge-r) clamp(56px, 10vh, 120px) var(--gutter); }
+.doc-list { list-style: none; }
+.doc-list a { display: grid; grid-template-columns: clamp(48px, 6vw, 96px) 1fr auto; align-items: baseline; padding: clamp(18px, 2.6vh, 28px) 0; border-bottom: 1px solid var(--line); color: var(--porcelain); text-decoration: none; transition: color .3s; }
+.doc-no { font: 500 11px/1 var(--mono); letter-spacing: .16em; color: var(--mute); }
+.doc-list b { font: 720 clamp(22px, 2.6vw, 38px)/1.15 var(--display); font-stretch: 110%; }
+.doc-go { font: 500 15px/1 var(--mono); color: var(--mute); transition: color .3s, transform .4s var(--ease-out); }
+.doc-list a:hover { color: #fff; }
+.doc-list a:hover .doc-go { color: var(--cobalt-text); transform: translate(3px, -3px); }
 
 @media (max-width: 1100px) {
   .nav-ver { display: none; }

@@ -1,6 +1,6 @@
 // Renders the pages in this folder to frames in headless Edge over the DevTools protocol, then encodes them with
-// ffmpeg: GIFs for the README, seekable MP4s for the website, and stills. Needs Node 22+, Microsoft Edge, and ffmpeg
-// on PATH.
+// ffmpeg: animated AVIFs for the README, seekable MP4s for the website, and stills. Needs Node 22+, Microsoft Edge, and
+// an ffmpeg with libsvtav1 on PATH.
 //   node render.mjs jobs.json [job-name ...]
 // Every job is cut into runs of frames that many pages render at once, each in an Edge of its own, so that no browser
 // or GPU process is shared, all composited on the graphics card. The scenes run on a simulated clock, so a run can
@@ -102,10 +102,10 @@ class Page {
     await this.evaluate('window.ready');
     this.loaded = this.key(job);
   }
-  // Frames of the website's videos come as near-lossless JPEG, quicker to make and to move than PNG. GIF frames stay
-  // lossless, since JPEG's faint noise would break the GIF's runs of unchanged pixels, and stills may be transparent.
+  // Animation frames come as near-lossless JPEG, quicker to make and to move than PNG. Stills stay PNG, since they may
+  // be transparent.
   async shot(job) {
-    const params = { ...(job.scrub ? { format: 'jpeg', quality: 96 } : { format: 'png' }), optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false };
+    const params = { ...(job.kind === 'still' ? { format: 'png' } : { format: 'jpeg', quality: 96 }), optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false };
     if (job.clip) params.clip = { ...job.clip, scale: 1 };
     return Buffer.from((await this.send('Page.captureScreenshot', params)).data, 'base64');
   }
@@ -127,7 +127,7 @@ function ffmpeg(args) {
 }
 
 const framesOf = (job) => path.join(work, 'frames', job.name);
-const frameFile = (job, f) => path.join(framesOf(job), `f${typeof f === 'number' ? String(f).padStart(4, '0') : f}.${job.scrub ? 'jpg' : 'png'}`);
+const frameFile = (job, f) => path.join(framesOf(job), `f${typeof f === 'number' ? String(f).padStart(4, '0') : f}.jpg`);
 
 async function encode(job) {
   const fade = job.loopFade ?? 0;
@@ -139,8 +139,14 @@ async function encode(job) {
   }
   const out = path.resolve(here, job.out);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const scale = `scale=${job.outWidth}:-2:flags=lanczos`;
-  if (job.scrub) {
+  const scale = job.outWidth ? `scale=${job.outWidth}:-2:flags=lanczos` : 'scale=iw:ih';
+  if (out.endsWith('.avif')) {
+    // For the README: AV1 in full color at the rendered size, looping, every frame lasting exactly one tick.
+    await ffmpeg([...inputs, '-filter_complex', `${graph};[v]${scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p[o]`, '-map', '[o]',
+      '-c:v', 'libsvtav1', '-preset', String(job.preset ?? 4), '-crf', String(job.crf ?? 30), '-g', String(job.fps * 5),
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-color_range', 'tv',
+      '-movie_timescale', String(job.fps), '-loop', '0', out]);
+  } else if (job.scrub) {
     // For the website, where the scroll sets the time: no sound, a key frame every few frames and no frames that refer
     // ahead, so any moment decodes quickly in either direction.
     const codec = H264 === 'libx264'
@@ -151,20 +157,13 @@ async function encode(job) {
         '-g', String(job.gop ?? 6), '-bf', '0', '-profile:v', 'high', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out]),
       job.poster ? ffmpeg(['-i', frameFile(job, 0), '-vf', scale, '-q:v', '3', path.resolve(here, job.poster)]) : null,
     ]);
-  } else if (out.endsWith('.mp4')) {
+  } else {
     // H.264 with a silent stereo track, which Instagram and most players expect.
     const audio = inputs.filter((a) => a === '-i').length;
     await ffmpeg([...inputs, '-f', 'lavfi', '-t', String(job.duration), '-i', 'anullsrc=r=48000:cl=stereo', '-filter_complex',
       `${graph};[v]${scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p[o]`,
       '-map', '[o]', '-map', `${audio}:a`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-profile:v', 'high', '-r', String(job.fps),
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', out]);
-  } else {
-    // The palette's last entry is held for transparency, which a GIF of opaque frames never uses. "keep" puts a color
-    // there that covers too few pixels to win an entry of its own, such as the brand color on a small badge.
-    const keep = job.keep ? `,drawbox=x=15:y=15:w=1:h=1:color=0x${job.keep.replace('#', '')}@1:t=fill:replace=1` : '';
-    await ffmpeg([...inputs, '-filter_complex',
-      `${graph};[v]${job.outFps ? `fps=${job.outFps},` : ''}${scale},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=${job.stats ?? 'full'}${keep}[p];[s1][p]paletteuse=dither=${job.dither ?? 'none'}:diff_mode=rectangle`,
-      '-loop', '0', out]);
   }
   console.log(`${elapsed()}  ${job.name} -> ${job.out} ${(fs.statSync(out).size / 1048576).toFixed(2)} MB`);
 }

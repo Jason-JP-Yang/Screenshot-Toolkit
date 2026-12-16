@@ -1,22 +1,20 @@
 [
   { "name": "hero-dark", "kind": "still", "page": "banner.html", "query": "scene=still&deck=2&named=1&scroll=320&theme=dark", "width": 1280, "height": 560, "dpr": 2, "time": 2.5, "transparent": true, "out": "../hero-dark.png" },
   { "name": "hero-light", "kind": "still", "page": "banner.html", "query": "scene=still&deck=2&named=1&scroll=320&theme=light", "width": 1280, "height": 560, "dpr": 2, "time": 2.5, "transparent": true, "out": "../hero-light.png" },
-  { "name": "outcomes", "kind": "still", "page": "sheet.html", "width": 672, "height": 88, "dpr": 2, "transparent": true, "out": "../scroll-outcomes.png" },
-  { "name": "result", "kind": "still", "page": "result.html", "query": "kind=ours&scale=0.5&boxed=1", "width": 417, "height": 1202, "dpr": 2, "transparent": true, "out": "../scroll-result.png" },
 
-  { "name": "capture", "page": "stage.html", "query": "scene=capture&cut=readme", "width": 1280, "height": 800, "dpr": 1, "fps": 20, "duration": 14.0, "loopFade": 0.5,
-    "outWidth": 960, "stats": "diff", "keep": "#3d5aff", "out": "../demo-capture.gif" },
-  { "name": "scrolling", "page": "stage.html", "query": "scene=scrolling&cut=readme&frame=788", "width": 1280, "height": 800, "dpr": 1, "fps": 20, "duration": 16.9, "loopFade": 0.5,
-    "clip": { "x": 0, "y": 0, "width": 788, "height": 800 }, "outWidth": 720, "stats": "diff", "keep": "#3d5aff", "out": "../demo-scrolling.gif" },
-  { "name": "editing", "page": "stage.html", "query": "scene=editing&cut=readme", "width": 1280, "height": 800, "dpr": 1, "fps": 20, "start": 1.3, "duration": 28.4, "loopFade": 0.5,
-    "outWidth": 960, "stats": "diff", "keep": "#3d5aff", "out": "../demo-editing.gif" },
+  { "name": "capture", "page": "stage.html", "query": "scene=capture&cut=readme", "width": 1280, "height": 800, "dpr": 1.5, "fps": 60, "duration": 14.0, "loopFade": 0.5,
+    "crf": 30, "out": "../demo-capture.avif" },
+  { "name": "scrolling", "page": "stage.html", "query": "scene=scrolling&cut=readme&frame=788", "width": 1280, "height": 800, "dpr": 1.5, "fps": 60, "duration": 16.9, "loopFade": 0.5,
+    "clip": { "x": 0, "y": 0, "width": 788, "height": 800 }, "crf": 30, "out": "../demo-scrolling.avif" },
+  { "name": "editing", "page": "stage.html", "query": "scene=editing&cut=readme", "width": 1280, "height": 800, "dpr": 1.5, "fps": 60, "start": 1.3, "duration": 28.4, "loopFade": 0.5,
+    "crf": 30, "out": "../demo-editing.avif" },
 
   { "name": "web-capture", "page": "stage.html", "query": "scene=capture", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "duration": 13.6,
-    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../../wiki/web/media/capture.mp4", "poster": "../../../wiki/web/media/capture.jpg" },
+    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../web/media/capture.mp4", "poster": "../../web/media/capture.jpg" },
   { "name": "web-scrolling", "page": "stage.html", "query": "scene=scrolling", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "duration": 9.6,
-    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../../wiki/web/media/scrolling.mp4", "poster": "../../../wiki/web/media/scrolling.jpg" },
+    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../web/media/scrolling.mp4", "poster": "../../web/media/scrolling.jpg" },
   { "name": "web-editing", "page": "stage.html", "query": "scene=editing", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "start": 1.3, "duration": 28.0,
-    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../../wiki/web/media/editing.mp4", "poster": "../../../wiki/web/media/editing.jpg" },
-  { "name": "web-naive", "kind": "still", "page": "result.html", "query": "kind=naive", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../../wiki/web/media/stitch-naive.webp" },
-  { "name": "web-ours", "kind": "still", "page": "result.html", "query": "kind=ours", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../../wiki/web/media/stitch-ours.webp" }
+    "scrub": true, "outWidth": 1600, "crf": 30, "out": "../../web/media/editing.mp4", "poster": "../../web/media/editing.jpg" },
+  { "name": "web-naive", "kind": "still", "page": "result.html", "query": "kind=naive", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../web/media/stitch-naive.webp" },
+  { "name": "web-ours", "kind": "still", "page": "result.html", "query": "kind=ours", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../web/media/stitch-ours.webp" }
 ]

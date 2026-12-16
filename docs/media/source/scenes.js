@@ -205,7 +205,7 @@ SCENES.scrolling = () => {
   at(1.86, (S) => S.hud.down('Shift'));
   at(2.05, (S) => { S.hud.tap('Left'); S.select(3); });
   at(2.4, (S) => S.hud.up('Win', 'Shift'));
-  at(2.6, (S) => { S.hud.show(['Win', 'Enter']); say(S, 'Start it, then *scroll*'); });
+  at(2.6, (S) => { S.hud.show(['Win', 'Enter']); say(S, '*Win Enter* starts it'); });
   at(2.75, (S) => S.hud.down('Win'));
   at(2.85, (S) => {
     S.hud.tap('Enter');
@@ -320,7 +320,7 @@ function reveal(S, stops, slide) {
   say(S, '');
   S.hud.hide();
   const beats = [1.6, 3.0, 4.4, 5.8];
-  const captions = ['Fixed parts appear *once*', 'The background is *rebuilt*', 'Moving parts stay *whole*', 'Hover effects are *left out*'];
+  const captions = ['Fixed parts appear *once*', 'The fixed background is *rebuilt*', 'Moving parts stay *whole*', 'Hover effects are *left out*'];
   later(0.5, () => {
     S.hud.root.style.top = '134px';
     if (FRAME_W < 1000) S.hud.size = 0.84;
@@ -501,7 +501,7 @@ SCENES.editing = () => {
   P.move(18.1, 18.4, plane(bracket).bind(null, 0), 20);
   stroke(18.45, 19.1, bracket);
 
-  at(19.3, (S) => say(S, 'The *lasso* sets the arrow right'));
+  at(19.3, (S) => say(S, 'Move the arrow with the *lasso*'));
   tool(19.3, 'lasso');
   const loop = ellipse((tip[0] + shaft[0][0]) / 2 + 4, (shaft[0][1] + tip[1]) / 2 - 6, (shaft[0][0] - tip[0]) / 2 + 30, (shaft[0][1] - tip[1]) / 2 + 40, -1.2, 1.04, 30);
   P.move(19.8, 20.1, plane(loop).bind(null, 0), 20);
@@ -511,7 +511,7 @@ SCENES.editing = () => {
   at(21.2, (S) => { S.hud.down('Left Click'); moving = S.editor.toPlane(S.pointer.x, S.pointer.y); S.editor.dragging = true; });
   P.move(21.25, 21.65, (S) => [grabbed[0] + 24 * E(S).kv, grabbed[1] - 36 * E(S).kv]);
   at(21.7, (S) => { S.hud.up('Left Click'); moving = null; S.editor.dragging = false; });
-  at(21.85, (S) => say(S, 'and gives it *another color*'));
+  at(21.85, (S) => say(S, 'and give it *another color*'));
   P.move(21.85, 22.15, (S) => E(S).swatchAt(5), -20);
   click(22.2, (S) => S.editor.openGrid());
   P.move(22.35, 22.6, (S) => E(S).gridCellAt(6, 5));

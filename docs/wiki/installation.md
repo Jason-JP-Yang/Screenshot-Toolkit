@@ -12,8 +12,6 @@
 2. Run it and choose **Quick Install**. Windows asks for administrator approval once.
 3. Press <kbd>PrtSc</kbd>.
 
-The setup window and the uninstall window both follow the Windows light or dark app theme. The **Quick Install** button folds into a progress bar that reports each step, then unfolds into **Done** with the version installed.
-
 > [!NOTE]
 > Releases are signed with a self-signed certificate, so SmartScreen may describe the publisher as unknown the first time you run a download. Choose **More info**, then **Run anyway**. Each release also lists the file's SHA-256 if you would like to check it first.
 
@@ -40,9 +38,7 @@ A quit lasts until you choose **Quick Restart** or sign in again. A crash or a p
 
 ## Uninstalling
 
-Open **Settings › Apps** and choose **Uninstall** next to Screenshot Toolkit. The window shown above opens with a deep red **Uninstall** button. It removes the service, the program, its settings, its Start menu and Settings entries, any update waiting to be installed, and anything earlier versions left behind. Your screenshots stay where they are.
-
-The About and uninstall windows run from a temporary copy in `%TEMP%` that deletes itself when the window closes, so they never keep the installed file open.
+Open **Settings › Apps** and choose **Uninstall** next to Screenshot Toolkit, then **Uninstall** in the window that opens. This removes the service, the program, its settings, its Start menu and Settings entries, any update waiting to be installed, and anything earlier versions left behind. Your screenshots stay where they are.
 
 ## Command line
 

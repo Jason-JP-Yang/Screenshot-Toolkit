@@ -2,10 +2,10 @@
 
 [Wiki](README.md)
 
-The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else, the other monitors are dimmed, and nothing underneath can be reached while it is open. It follows the Windows light or dark app theme.
+The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are dimmed, and nothing underneath can be reached while it is open. It follows the Windows light or dark app theme.
 
 <p align="center">
-  <img src="../../docs/media/demo-editing.gif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
+  <img src="../media/demo-editing.avif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
 </p>
 
 ## Opening and closing
@@ -18,7 +18,7 @@ There are two ways in:
 There are two ways out:
 
 - **Done**, <kbd>Enter</kbd>, or <kbd>Esc</kbd> settles the result back into the corner as a thumbnail. The edited picture is what gets saved and copied, and clicking that thumbnail again carries on from where you left off.
-- **Close**, the button at the top left, pulls the shot into the rubbish bin. The file goes to the Recycle Bin and the image leaves the clipboard, exactly as a drop on the bin does.
+- **Close**, the button at the top left, deletes the shot. The file goes to the Recycle Bin and the image leaves the clipboard, as with a drop on the rubbish bin.
 
 ## Choosing the part to keep
 
@@ -47,7 +47,7 @@ From left to right:
 
 Drag the crop frame's corners or edges. Changing the crop by hand makes the region **Custom**.
 
-Dragged past the edge of the space, the picture shrinks to bring more of it within reach, in step with the handle, and the crop settles to fill the space a moment after you let go. The picture outside the crop stays visible under a dark layer, so you can see what you are leaving out.
+When a handle is dragged past the edge of the panel, the view zooms out with it, bringing more of the picture within reach. A moment after you let go, the view zooms in again until the crop fills the panel. The picture outside the crop stays visible under a dark layer, so you can see what you are leaving out.
 
 ## Marking up
 
@@ -58,9 +58,9 @@ The markup toolbar holds six tools that lay down color, two erasers, a lasso, an
 | **Ink pen** | A slanted nib. Pressure and tilt shape it; with a mouse it thins a little with speed and narrows where a stroke is flicked |
 | **Monoline** | One even width from end to end |
 | **Highlighter** | A translucent chisel. <kbd>Shift</kbd> with the wheel turns the chisel five degrees a notch |
-| **Pencil** | A fine grain from the paper, fixed to the picture so going over a line finds the same grain |
+| **Pencil** | A fine paper grain. The grain is fixed to the picture, so a second pass over a line lands on the same grain |
 | **Crayon** | A coarser grain and a ragged edge |
-| **Ink brush** | Wet ink. It bleeds when full, soaks in where it rests, dries darker at its edges, and breaks into dry streaks as it runs out |
+| **Ink brush** | Simulated wet ink. It spreads while the brush is full, pools where the brush rests, is darker at its edges, and breaks into dry streaks as the ink runs out |
 | **Eraser** | Rubs out markup pixel by pixel, or with **Object** chosen in its popover, removes whole strokes it touches. A pixel eraser that cuts right across a stroke splits it, so the object eraser then takes only the piece it touches |
 | **Lasso** | Draw around marks to select them. Drag the selection to move it, pick a color to recolor it, or press <kbd>Delete</kbd> to remove it |
 | **Ruler** | Stays on while another tool draws, and strokes near it run along its edge |
@@ -71,7 +71,7 @@ With a pen, the eraser end erases, and pressure sizes the eraser. With a mouse, 
 
 The pointer shows the mark the tool will lay at the current zoom, as a white ring in a soft dark halo, so it reads on light and dark pictures alike.
 
-Strokes look at the picture where they begin. Over a dark background the highlighter lifts the dark toward its color and leaves light text light, so it stays visible on dark themes.
+Each stroke adapts to how light the picture is where it begins. Over a dark background the highlighter lightens the dark toward its color and leaves light text light, so it stays visible on dark themes.
 
 ### The ruler
 
@@ -83,7 +83,7 @@ The ruler has no ends, and its angle reads out beside the pivot to a tenth of a 
 
 ### Placing the toolbar
 
-The toolbar is carried by its grip, the short line in the middle of the edge its tools point to. Let go, it settles on the nearest point of an even grid over the screen, about 96 pixels apart. Let go near a side, it stands along that side. Its tools always point toward the middle of the screen. Against an edge the picture is fitted clear of it; anywhere else it floats over the picture.
+Drag the toolbar by its grip, the short line in the middle of the edge its tools point to. When you let go, it moves to the nearest point of a grid over the screen, about 96 pixels apart, or stands along a side if you let go near one. Its tools always point toward the middle of the screen. Along a side, the picture is fitted so the toolbar doesn't cover it; anywhere else, the toolbar floats over the picture.
 
 The fold button tucks the toolbar into a round button in the nearest corner, and pressing that button brings it back where it was. The toolbar's place and every tool's settings are kept for the next time the panel opens.
 

@@ -56,8 +56,8 @@ Then add the two values it prints as repository secrets named `SIGNING_PFX` and 
 
 ## Images and demos
 
-Everything under `docs/media` is rendered by the pages in [`docs/media/source`](../../docs/media/source). They contain replicas of the overlay and the editing panel that use the springs, sizes, and colors from `include/sstk/config`, shown over a made-up desktop, and a script that renders each animation frame by frame in several headless Edge processes at once and encodes the result with ffmpeg. If the interface changes visibly, update the replica and run `node render.mjs jobs.json` in that folder. The folder's own README lists every page and output.
+The images and demos in `docs/media` and `docs/web/media` are rendered by the pages in [`docs/media/source`](../media/source). They contain replicas of the overlay and the editing panel that use the springs, sizes, and colors from `include/sstk/config`, shown over a made-up desktop, and a script that renders each animation frame by frame in several headless Edge processes at once and encodes the result with ffmpeg. If the interface changes visibly, update the replica and run `node render.mjs jobs.json` in that folder. The folder's own README lists every page and output.
 
 ## Documentation
 
-The [README](../../README.md) is the project's front page: what it is, why it is worth using, and how to install it and start. Everything in depth belongs in this wiki, under `wiki/docs/`. When a change alters what a user sees or how a part works, update the page that describes it in the same commit.
+The [README](../../README.md) is the project's front page: what it is, why it is worth using, and how to install it and start. Everything in depth belongs in this wiki, under `docs/wiki/`. When a change alters what a user sees or how a part works, update the page that describes it in the same commit.

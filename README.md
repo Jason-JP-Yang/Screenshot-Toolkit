@@ -16,30 +16,30 @@
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
-  <a href="wiki/docs/README.md"><b>Wiki</b></a> &nbsp;·&nbsp;
+  <a href="docs/wiki/README.md"><b>Wiki</b></a> &nbsp;·&nbsp;
   <a href="#building-from-source"><b>Build from source</b></a>
 </p>
 
 <br>
 
-Screenshot Toolkit is a screenshot tool for Windows that stays out of your way. Press <kbd>PrtSc</kbd> and the whole screen is captured at that instant. The screen doesn't freeze or dim, and there is no rectangle to draw. A thumbnail of the shot settles into the bottom-left corner, and by the time it lands, the PNG is saved and the image is on your clipboard.
+Screenshot Toolkit is a screenshot tool for Windows. Press <kbd>PrtSc</kbd> and the whole screen is captured at that instant. Nothing freezes or dims, and there is no rectangle to draw, so you can keep scrolling or typing. A thumbnail of the shot appears in the bottom-left corner, and by then the PNG is saved and the image is on your clipboard.
 
-You can leave it there and carry on. If you want only one window, change the region from the thumbnail. If the shot is meant for someone, drag the thumbnail into the conversation. After three seconds it slides away by itself.
+Each press is a separate screenshot, so you can press again as soon as the screen changes; the thumbnails stack in the corner. To keep only one window, switch the front thumbnail's region with <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>→</kbd>. To send it, drag the thumbnail into a chat or an email. Thumbnails you leave alone slide away after three seconds.
 
 <p align="center">
-  <img src="docs/media/demo-capture.gif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
+  <img src="docs/media/demo-capture.avif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
 </p>
 
-A page longer than the screen becomes one long image while you scroll. Sticky headers and floating buttons appear once, a fixed background is rebuilt instead of broken at every seam, moving parts stay whole, and nothing the pointer lit up on the way gets in.
+When the active window has more to scroll through, the region bar also offers **Scrolling Screenshot**. Start it and scroll as usual, and the page is stitched into one long image. Headers and buttons that stay in place on screen appear once, not on every screenful. A fixed background is filled in behind the whole page without seams. A carousel that turns during the scroll is taken from a single moment, and links lit up by the pointer are taken from frames where they weren't.
 
 <p align="center">
-  <img src="docs/media/demo-scrolling.gif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved. The long image then appears beside the one a frame-by-frame stitcher would make, with what differs marked: fixed buttons once instead of repeated, the background rebuilt instead of broken at seams, the carousel whole instead of torn, and the hover effect left out." width="720">
+  <img src="docs/media/demo-scrolling.avif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved. The long image then appears beside the one a frame-by-frame stitcher would make, with what differs marked: fixed buttons once instead of repeated, the background rebuilt instead of broken at seams, the carousel whole instead of torn, and the hover effect left out." width="720">
 </p>
 
-Click a thumbnail to crop it, turn it, and mark it up with an ink pen, a monoline pen, a highlighter, a pencil, a crayon, and an ink brush, each with its own width, opacity, and color, along with an eraser, a lasso, and a ruler.
+Click a thumbnail to open it in the editing panel, where you can crop it, rotate it, and mark it up. Six drawing tools (ink pen, monoline pen, highlighter, pencil, crayon, and ink brush) each keep their own width, opacity, and color. The toolbar also has an eraser, a lasso for moving and recoloring marks, and a ruler for drawing straight lines.
 
 <p align="center">
-  <img src="docs/media/demo-editing.gif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
+  <img src="docs/media/demo-editing.avif" alt="A thumbnail of the article is clicked and grows into the editing panel for a review. The browser's tabs are cropped away and the picture is turned and back. The ink pen circles the rough photo caption, the highlighter is widened to cover the line to keep, the pencil strikes a phrase and the eraser trims its overshoot, a green crayon ticks the figures, the monoline pen points at the photo's crop, and the ink brush braces a block. The lasso sets the arrow right and recolors it from the color grid, and the ruler is levelled with the wheel to underline the headline straight. Ctrl+Z and Ctrl+Y undo and redo the line, and Done lands the result back in the corner." width="100%">
 </p>
 
 ## Install
@@ -68,7 +68,7 @@ It runs on 64-bit Windows 11, or Windows 10 version 2004 or later, and keeps its
 | **Drag** | Drops the PNG into another app, or onto the rubbish bin to delete it |
 | **Swipe left** | Dismisses it early |
 
-Every key, gesture, and setting is in the [wiki](wiki/docs/README.md).
+Every key, gesture, and setting is in the [wiki](docs/wiki/README.md).
 
 ## Documentation
 
@@ -77,24 +77,24 @@ Every key, gesture, and setting is in the [wiki](wiki/docs/README.md).
     <td width="50%" valign="top">
       <b>Using it</b>
       <br><br>
-      <a href="wiki/docs/installation.md">Installing and uninstalling</a><br>
-      <a href="wiki/docs/capturing.md">Taking screenshots</a><br>
-      <a href="wiki/docs/editing.md">The editing panel</a><br>
-      <a href="wiki/docs/scrolling-screenshots.md">Scrolling screenshots</a><br>
-      <a href="wiki/docs/shortcuts.md">Keys and gestures</a><br>
-      <a href="wiki/docs/updates.md">Updates</a><br>
-      <a href="wiki/docs/settings.md">Settings, privacy, and permissions</a>
+      <a href="docs/wiki/installation.md">Installing and uninstalling</a><br>
+      <a href="docs/wiki/capturing.md">Taking screenshots</a><br>
+      <a href="docs/wiki/editing.md">The editing panel</a><br>
+      <a href="docs/wiki/scrolling-screenshots.md">Scrolling screenshots</a><br>
+      <a href="docs/wiki/shortcuts.md">Keys and gestures</a><br>
+      <a href="docs/wiki/updates.md">Updates</a><br>
+      <a href="docs/wiki/settings.md">Settings, privacy, and permissions</a>
     </td>
     <td width="50%" valign="top">
       <b>Developing it</b>
       <br><br>
-      <a href="wiki/docs/building.md">Building and running</a><br>
-      <a href="wiki/docs/architecture.md">Architecture</a><br>
-      <a href="wiki/docs/scrolling-internals.md">How scrolling screenshots work</a><br>
-      <a href="wiki/docs/editor-internals.md">How the editing panel works</a><br>
-      <a href="wiki/docs/service-and-updates.md">The service, installing, and updating</a><br>
-      <a href="wiki/docs/configuration.md">Defaults in code</a><br>
-      <a href="wiki/docs/contributing.md">Checking, committing, and releasing</a>
+      <a href="docs/wiki/building.md">Building and running</a><br>
+      <a href="docs/wiki/architecture.md">Architecture</a><br>
+      <a href="docs/wiki/scrolling-internals.md">How scrolling screenshots work</a><br>
+      <a href="docs/wiki/editor-internals.md">How the editing panel works</a><br>
+      <a href="docs/wiki/service-and-updates.md">The service, installing, and updating</a><br>
+      <a href="docs/wiki/configuration.md">Defaults in code</a><br>
+      <a href="docs/wiki/contributing.md">Checking, committing, and releasing</a>
     </td>
   </tr>
 </table>
@@ -107,11 +107,11 @@ Screenshot Toolkit is a single native Win32 program in C++20 with no third-party
 scripts\build.cmd Release
 ```
 
-The program is written to `build\Release\ScreenshotToolkit.exe`. Running it next to an installed copy is covered in [Building and running](wiki/docs/building.md).
+The program is written to `build\Release\ScreenshotToolkit.exe`. Running it next to an installed copy is covered in [Building and running](docs/wiki/building.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. For anything that adds to the interface, please open an issue first. The [contributing guide](wiki/docs/contributing.md) covers how changes are checked, committed, and released.
+Issues and pull requests are welcome. For anything that adds to the interface, please open an issue first. The [contributing guide](docs/wiki/contributing.md) covers how changes are checked, committed, and released.
 
 ## License
 

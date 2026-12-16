@@ -13,8 +13,10 @@
 ├── src/<module>/             Sources, in the same folders as their headers
 ├── res/                      Application manifest (UI Access) and version resource
 ├── scripts/                  Build, local release, version stamping, signing, release notes
-├── docs/media/               Images used in the README and this wiki, and source/ that renders them
-├── wiki/docs/                This wiki
+├── docs/
+│   ├── wiki/                 This wiki
+│   ├── media/                Demos and images for the README and this wiki, and source/ that renders them
+│   └── web/                  The website, with its own rendered demos in media/
 └── .github/workflows/        The release pipeline
 ```
 
