@@ -8,12 +8,9 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 - On the website's home page the brand in the bar is a PrtScn key. Under the pointer the name "Screenshot Toolkit" rolls up out of sight letter by letter while "PrtScn" rises into its place, a rim draws itself around the mark and the label from the middle of the bottom edge, and the keycap fills in and rises onto its depth. Clicking it sinks the key and takes a screenshot of the page instead of reloading it. On the other pages the brand stays a link home.
 - At the very top of a page, scrolling on upward, or pulling down with a finger, draws a key out from under the bar. Its rim closes as the pull deepens and its reload arrow turns; once whole it fills with cobalt, and letting go reloads the page. At the very bottom, scrolling on downward draws a key with an upward arrow from the foot of the window, and letting go runs the page back to the top. Both take a deliberate pull, since the key's travel grows ever more slowly with the input, and only a scroll that began at that end counts, so momentum carried from further along never triggers either.
-
 - The website's version badge also offers the developer build, the pre-release of `main`'s newest commit. Under the pointer the badge rolls over to that build's version and date in a deeper cobalt, and the download button below it splits along a slash, its second half downloading the developer build. Pressing the badge switches every download on the page to that build: the button reads Download developer build, the bar's version and Download button follow, and pressing it again switches back.
-
 - Clicking a screenshot of the website in the corner doubles it where it lies, growing up and to the right from the corner in one smooth spring while the region bar rises above it. It shrinks back after three seconds, when the page scrolls, when the wheel turns, or when a click lands anywhere but on it or its region bar; clicking it again shrinks it at once.
-
-- The website in `docs/web` is published on Cloudflare Workers as static files, set up by `wrangler.jsonc` at the repository root. `main` goes to the site itself, and every other branch gets a preview of its own.
+- The website in `docs/web` is published by Cloudflare straight from this repository. Cloudflare's own GitHub integration builds every push: `main` goes to the site, and every other branch to a preview of its own. `wrangler.jsonc` at the repository root names the Worker, `screenshot-toolkit-web`, and the folder it serves.
 
 ### Changed
 

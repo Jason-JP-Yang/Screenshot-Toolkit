@@ -17,6 +17,7 @@
 │   ├── wiki/                 This wiki
 │   ├── media/                Demos and images for the README and this wiki, and source/ that renders them
 │   └── web/                  The website, with its own rendered demos in media/
+├── wrangler.jsonc            The website's Cloudflare Worker, built by Cloudflare from each push
 └── .github/workflows/        The release pipeline
 ```
 

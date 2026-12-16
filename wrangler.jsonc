@@ -1,6 +1,11 @@
-// The website in docs/web, served as static files by Cloudflare Workers.
+// The website in docs/web, served as static files. Cloudflare builds it from this repository through its own GitHub
+// integration on every push: `wrangler deploy` for main, and `wrangler preview` for other branches, which needs the
+// `previews` block even when, as here, a preview has no settings of its own.
 {
-  "name": "screenshot-toolkit",
+  "name": "screenshot-toolkit-web",
   "compatibility_date": "2026-12-16",
-  "assets": { "directory": "./docs/web" }
+  "assets": { "directory": "./docs/web" },
+  "workers_dev": true,
+  "preview_urls": true,
+  "previews": {}
 }
