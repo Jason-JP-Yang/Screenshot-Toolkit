@@ -268,9 +268,10 @@ blockquote { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; marg
 .ed-space { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .ed-pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .ed-src { position: absolute; overflow: hidden; background: #fff; }
-.ed-src canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.ed-hi { mix-blend-mode: multiply; }
-.ed-sel { position: absolute; left: 0; top: 0; overflow: visible; }
+.ed-inkhost { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.ed-ink { position: absolute; left: 0; top: 0; }
+.ed-float { position: absolute; display: none; transform-origin: 0 0; }
+.ed-lasso, .ed-ring { position: absolute; left: 0; top: 0; overflow: visible; }
 .ed-scrim, .ed-landring, .ed-shadow { position: absolute; pointer-events: none; }
 .ed-handles { position: absolute; left: 0; top: 0; }
 .ed-frame { position: absolute; box-shadow: 0 0 0 1px rgba(243, 242, 239, .9), 0 0 0 2px rgba(0, 0, 0, .25); }
@@ -293,34 +294,31 @@ blockquote { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; marg
 .ed-capsule { position: absolute; left: 0; top: 0; }
 .ed .capsule .frost { backdrop-filter: none; background: #232428; }
 .ed .capsule .frame { background: rgba(255, 255, 255, .1); }
-.ed-bar { position: absolute; }
-.ed-bar-shadow { position: absolute; inset: 0; border-radius: 34px; box-shadow: 0 4px 18px rgba(0, 0, 0, .34); }
-.ed-bar-panel { position: absolute; inset: 0; border-radius: 34px; overflow: hidden; background: #1d1e22; }
-.ed-bar-panel::after { content: ''; position: absolute; inset: 0; border-radius: 34px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); pointer-events: none; }
-.ed-grip { position: absolute; left: 292.5px; top: 7px; width: 36px; height: 4px; border-radius: 2px; background: rgba(243, 242, 239, .26); }
-.ed-tool { position: absolute; top: 34px; width: 30px; height: 106px; }
-.ed-tool canvas { display: block; width: 30px; height: 106px; }
-.ed-swatch { position: absolute; width: 29px; height: 29px; }
-.ed-fold { position: absolute; left: 567px; top: 36px; width: 34px; height: 34px; border-radius: 17px; background: #232428; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
-.ed-fold .ed-icon { left: 7px; top: 7px; }
-.ed-pop, .ed-grid { position: absolute; display: none; border-radius: 20px; background: #1d1e22; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 4px 18px rgba(0, 0, 0, .4); }
-.ed-wcell { position: absolute; top: 12px; width: 46px; height: 46px; border-radius: 23px; display: grid; place-items: center; }
-.ed-wcell i { border-radius: 50%; background: #f3f2ef; }
-.ed-wcell.on { background: #f3f2ef; }
-.ed-wcell.on i { background: #16171a; }
-.ed-track { position: absolute; left: 12px; top: 68px; width: 230px; height: 28px; }
-.ed-knob { position: absolute; width: 26px; height: 26px; border-radius: 13px; box-shadow: inset 0 0 0 3px #fff, 0 0 0 1px rgba(0, 0, 0, .2), 0 2px 6px rgba(0, 0, 0, .35); }
-.ed-grid canvas { position: absolute; left: 12px; top: 12px; width: 240px; height: 200px; }
-.ed-gsel { position: absolute; width: 20px; height: 20px; border-radius: 3px; box-shadow: inset 0 0 0 1.8px #fff, 0 0 0 1.6px rgba(0, 0, 0, .55); opacity: 0; }
+/* The markup toolbar: one shape that is the toolbar or its round button, a hairline ring around the panel. */
+.tb { position: absolute; left: 0; top: 0; }
+.tb-shape { position: absolute; left: 0; top: 0; }
+.tb-wshadow, .tb-rshadow { position: absolute; left: 0; top: 0; box-shadow: 0 4px 18px rgba(0, 0, 0, .34); }
+.tb-rshadow { width: 65px; height: 65px; border-radius: 50%; }
+.tb-outer { position: absolute; left: 0; top: 0; overflow: hidden; background: rgba(255, 255, 255, .10); }
+.tb-inner { position: absolute; left: 1px; top: 1px; overflow: hidden; background: #1d1e22; }
+.tb-contents, .tb-badge { position: absolute; left: -1px; top: -1px; }
+.tb-tool { position: absolute; }
+.tb-tool canvas { position: absolute; left: 0; top: 0; }
+.tb-swatch { position: absolute; width: 29px; height: 29px; }
+.tb-fold { position: absolute; width: 34px; height: 34px; border-radius: 17px; background: #232428; }
+.tb-fold i { position: absolute; inset: 0; border-radius: 17px; background: #fff; opacity: 0; }
+.tb-fold canvas { position: absolute; left: 7px; top: 7px; width: 20px; height: 20px; }
+.tb-grip { position: absolute; background: #f3f2ef; }
+.tb-badge { width: 65px; height: 65px; }
+.tb-badge canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tb-badge i { position: absolute; inset: 0; border-radius: 50%; background: #fff; opacity: 0; }
+.tb-pop { position: absolute; left: 0; top: 0; display: none; }
+.tb-pop canvas { position: absolute; left: 0; top: 0; }
 .ed-ruler { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
-.ed-ruler-body { position: absolute; left: -1300px; top: -40px; width: 2600px; height: 80px; }
-.ed-pivot { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 7px; box-shadow: inset 0 0 0 1.5px rgba(243, 242, 239, .95); }
-.ed-pivot::after { content: ''; position: absolute; left: 5.2px; top: 5.2px; width: 3.6px; height: 3.6px; border-radius: 50%; background: rgba(243, 242, 239, .95); }
-.ed-angle { position: absolute; left: 48px; top: -10px; font: 600 15px var(--ui-display); color: #f3f2ef; white-space: nowrap; }
-.ed-ring { position: absolute; left: 0; top: 0; opacity: 0; border: 1.4px solid #fff; box-sizing: border-box;
-  box-shadow: 0 0 0 1.3px rgba(0, 0, 0, .38), inset 0 0 0 1.3px rgba(0, 0, 0, .38); }
-.ed-ring.dot::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2.6px; height: 2.6px; margin: -1.3px 0 0 -1.3px; border-radius: 50%; background: #fff;
-  box-shadow: 0 0 0 1.3px rgba(0, 0, 0, .38); }
+.ed-ruler-band { position: absolute; left: 0; top: 0; width: 3200px; height: 80px; transform-origin: 0 0; }
+.ed-pivot { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 8px; opacity: 0; box-shadow: inset 0 0 0 1.5px rgba(243, 242, 239, .95); }
+.ed-pivot::after { content: ''; position: absolute; left: 6.4px; top: 6.4px; width: 3.2px; height: 3.2px; border-radius: 50%; background: rgba(243, 242, 239, .95); }
+.ed-angle { position: absolute; left: 0; top: 0; font: 600 15px var(--ui-display); color: #f3f2ef; white-space: nowrap; }
 
 /* The key overlay: dark keycaps with a porcelain outline, sunk into their depth when pressed, and beside them, in the
    README's demos, the line that says what is happening. */

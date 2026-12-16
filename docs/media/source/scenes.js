@@ -351,8 +351,8 @@ function reveal(S, stops, slide) {
   };
 }
 
-// A pointer that moves between targets that may themselves be moving, and draws along paths given in the picture's
-// own pixels, which the editor maps to the screen as the picture stands at that moment.
+// A pointer that moves between targets that may themselves be moving, and draws along timed paths given in the
+// picture's own pixels, which the editor maps to the screen as the picture stands at that moment.
 function program(start) {
   const segs = [];
   const endOf = (seg, S) => (seg.kind === 'move' ? seg.to(S) : seg.path(1, S));
@@ -361,12 +361,12 @@ function program(start) {
     draw(t0, t1, path) { segs.push({ kind: 'draw', t0, t1, path }); },
     at(t, S) {
       let i = -1;
-      for (let k = 0; k < segs.length; k++) if (segs[k].t0 <= t) i = k;
+      for (let k = 0; k < segs.length && segs[k].t0 <= t; k++) i = k;
       if (i < 0) return { x: start[0], y: start[1] };
       const seg = segs[i];
       if (t >= seg.t1) { const [x, y] = seg.done || (seg.done = endOf(seg, S)); return { x, y }; }
       const u = (t - seg.t0) / (seg.t1 - seg.t0);
-      if (seg.kind === 'draw') { const [x, y] = seg.path(smooth(u) * 0.35 + u * 0.65, S); return { x, y }; }
+      if (seg.kind === 'draw') { const [x, y] = seg.path(u, S); return { x, y }; }
       if (!seg.from) seg.from = i ? (segs[i - 1].done || endOf(segs[i - 1], S)) : start;
       const to = seg.to(S), e = ease(u);
       const dx = to[0] - seg.from[0], dy = to[1] - seg.from[1], len = Math.hypot(dx, dy) || 1, a = seg.arc * Math.sin(Math.PI * e);
@@ -375,205 +375,372 @@ function program(start) {
   };
 }
 
-// Opening a shot of the article in the editing panel to review it: crop away the browser, turn, then every tool on the
-// markup toolbar used for what it is for, with a width popover, a swatch, the color grid, undo and redo, and Done.
+// Where the far right ridge of the article's photograph meets the sky, for each picture pixel across a run of it: the
+// first row down whose color departs from the sky above it.
+function ridgeOf(box, from, to) {
+  const c = photoCanvas(box[2] - box[0], box[3] - box[1]);
+  const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const rows = [];
+  for (let x = from; x <= to; x++) {
+    const cx = Math.round((x + 0.5) * MARK);
+    let ref = null, found = 100;
+    for (let y = 20 * MARK; y < 100 * MARK; y++) {
+      const i = (y * c.width + cx) * 4;
+      if (!ref) { ref = [px[i], px[i + 1], px[i + 2]]; continue; }
+      if (Math.abs(px[i] - ref[0]) + Math.abs(px[i + 1] - ref[1]) + Math.abs(px[i + 2] - ref[2]) > 30) { found = y / MARK; break; }
+      for (let k = 0; k < 3; k++) ref[k] += (px[i + k] - ref[k]) * 0.2;
+    }
+    rows.push(found);
+  }
+  return rows.map((_, i) => {
+    let sum = 0, n = 0;
+    for (let k = -2; k <= 2; k++) if (rows[i + k] !== undefined) { sum += rows[i + k]; n++; }
+    return sum / n;
+  });
+}
+
+// A postcard made of the article's photograph: cropped to it, the toolbar moved to the side, and each tool drawing on it
+// by hand, zooming in where the work is fine; then the toolbar folded away and Done.
 SCENES.editing = () => {
   const { events, at } = scenario();
-  const SCROLL = 60;
-  setScroll(stage.desk, SCROLL, 0, null);
-  const q = (sel) => rectIn(stage.desk, stage.desk.querySelector(`.viewport > .page ${sel}`));
-  // The ink of a line of text, not the box around it.
-  const inked = (node) => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const o = stage.desk.getBoundingClientRect(), r = range.getBoundingClientRect(), k = o.width / 1280;
-    return { x: (r.left - o.left) / k, y: (r.top - o.top) / k, w: r.width / k, h: r.height / k };
-  };
-  // Each line a run of text takes.
-  const lines = (node) => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const o = stage.desk.getBoundingClientRect(), k = o.width / 1280;
-    return [...range.getClientRects()].filter((r) => r.width > 2).map((r) => ({ x: (r.left - o.left) / k, y: (r.top - o.top) / k, w: r.width / k, h: r.height / k }));
-  };
-  const h1 = inked(stage.desk.querySelector('.viewport > .page .hl-body h1')), hero = q('.hl-hero img'), credit = q('.hl-hero .credit'), card = q('.hl-card');
-  const dek = lines(stage.desk.querySelector('.viewport > .page .dek'));
-  const stats = [...stage.desk.querySelectorAll('.viewport > .page .stats b')].map(inked);
+  setScroll(stage.desk, 0, 0, null);
+  const hr = rectIn(stage.desk, stage.desk.querySelector('.viewport > .page .hl-hero img'));
+  const PH = [hr.x, hr.y, hr.x + hr.w, hr.y + hr.h];
+  const E = (S) => S.editor, TB = (S) => S.editor.toolbar;
+  const scr = (x, y) => (S) => E(S).toScreen(PH[0] + x, PH[1] + y);
   const P = program([620, 430]);
-  const E = (S) => S.editor;
-  const plane = (pts) => (u, S) => {
-    const n = pts.length - 1, f = clamp(u, 0, 1) * n, i = Math.min(Math.floor(f), n - 1), w = f - i;
-    const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, n)];
-    const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * w + (2 * a - 5 * b + 4 * c - d) * w * w + (-a + 3 * b - 3 * c + d) * w * w * w);
-    return E(S).toScreen(cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1]));
-  };
-  const ellipse = (cx, cy, rx, ry, from, turns, n = 28) => Array.from({ length: n + 1 }, (_, i) => {
-    const a = from + (i / n) * turns * Math.PI * 2, wob = 1 + 0.03 * Math.sin(i * 1.7);
-    return [cx + Math.cos(a) * rx * wob, cy + Math.sin(a) * ry * wob];
-  });
-  let drawing = null;
-  const stroke = (t0, t1, pts) => {
-    P.draw(t0, t1, plane(pts));
-    at(t0, (S) => { S.editor.begin(t0); drawing = true; S.hud.down('Left Click'); });
-    at(t1, (S) => { S.editor.end(); drawing = false; S.hud.up('Left Click'); });
-  };
-  const click = (t, fn) => at(t, (S) => { S.hud.tap('Left Click', 0.12); fn(S); });
-  const tool = (t0, kind) => { P.move(t0, t0 + 0.35, (S) => E(S).toolAt(kind), -18); click(t0 + 0.4, (S) => E(S).choose(kind)); };
+  // Chapters and a log of what happens when, in seconds of the rendered demos, which start 1.3 seconds in.
+  const marks = {}, logs = [];
+  let T = 0, held = false, zoom = 2, last = null;
+  const now = () => Math.round((T - 1.3) * 100) / 100;
+  const mark = (name) => { marks[name] = now(); };
+  const log = (what, detail) => logs.push([now(), what, detail]);
 
+  // The key overlay: where it stands, the keys it shows, and in the README's cut a line beside them.
+  const HUD_AT = { desk: [640, 66], low: [640, 690], top: [640, 6], band: [588, 712] };
+  let place = 'desk', shown = '';
+  const hud = (keys, text, where = place) => {
+    if (where !== place) { at(T, (S) => { S.hud.hide(); say(S, ''); }); T += 0.24; place = where; shown = ''; }
+    const [x, y] = HUD_AT[where], k = keys ? keys.join() : shown, fresh = k !== shown;
+    shown = k;
+    at(T, (S) => {
+      Object.assign(S.hud.root.style, { left: `${x}px`, top: `${y}px` });
+      if (keys && fresh) S.hud.show(keys);
+      if (text != null) say(S, text);
+    });
+  };
+  const down = (t) => at(t, (S) => { S.hud.down('Left Click'); E(S).press(S.pointer, clock.now); held = true; });
+  const up = (t) => at(t, (S) => { E(S).release(S.pointer, clock.now); held = false; S.hud.up('Left Click'); });
+  const go = (to, d = 0.3, arc = 0) => { P.move(T, T + d, to, arc); T += d; };
+  const click = (to, d = 0.3, arc = 0) => { go(to, d, arc); T += 0.04; down(T); T += 0.08; up(T); T += 0.05; };
+  const drag = (from, to, d, arc = 0) => { go(from, 0.36, 16); T += 0.05; down(T); T += 0.07; go(to, d, arc); T += 0.05; up(T); T += 0.1; };
+  const tool = (kind) => click((S) => TB(S).toolAt(kind), 0.25, -12);
+  const swatch = (i) => click((S) => TB(S).swatchAt(i), 0.21, 10);
+  const pop = (what, ...args) => click((S) => TB(S)[what](...args), 0.23);
+  const spin = (n, gap = 0.085) => {
+    for (let i = 0; i < Math.abs(n); i++) { at(T, (S) => { S.hud.tap('Scroll', 0.05); E(S).wheel(S.pointer, Math.sign(n)); }); T += gap; }
+  };
+  const chord = (mod, key, action) => {
+    T += 0.1; at(T, (S) => S.hud.down(mod));
+    T += 0.1; at(T, (S) => { S.hud.tap(key, 0.1); action(S); });
+    T += 0.26; at(T, (S) => S.hud.up(mod));
+    T += 0.18;
+  };
+  // A stroke along points of the photograph, timed as HAND.timed takes it, reached from where the pointer was.
+  const draw = (pts, timing, lead = null) => {
+    const times = HAND.timed(pts, timing), dur = times[times.length - 1];
+    const dist = last ? Math.hypot(pts[0][0] - last[0], pts[0][1] - last[1]) * zoom : 600;
+    go(scr(pts[0][0], pts[0][1]), lead ?? clamp(0.04 + dist / 1700, 0.05, 0.3), dist > 160 ? 18 : 0);
+    T += 0.015;
+    down(T);
+    const t0 = T;
+    P.draw(t0, t0 + dur, (u, S) => {
+      const tt = u * dur;
+      let lo = 0, hi = times.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (times[m] <= tt) lo = m; else hi = m; }
+      const f = clamp((tt - times[lo]) / Math.max(times[hi] - times[lo], 1e-9), 0, 1);
+      return E(S).toScreen(PH[0] + pts[lo][0] + (pts[hi][0] - pts[lo][0]) * f, PH[1] + pts[lo][1] + (pts[hi][1] - pts[lo][1]) * f);
+    });
+    T += dur;
+    up(T);
+    T += 0.02;
+    last = pts[pts.length - 1];
+  };
+
+  // What gets drawn, in the photograph's own pixels: 500 across, 286 down.
+  const BRUSH = { speed: 320, rise: 0.9, fall: 0.6, turn: 0.22, ease: 4 };
+  const PEN = { speed: 210, rise: 0.4, fall: 0.85, turn: 0.35, ease: 2 };
+  const EVEN = (speed) => ({ speed, rise: 0, fall: 1, turn: 0.1, ease: 1 });
+  const title = HAND.place(HAND.TITLE, { origin: [14, 94], size: 20.5, angle: -3, slant: 0.18, seed: 3, wobble: 0.012, step: 0.06 });
+  const tilt = (-3 * Math.PI) / 180;
+  const below = (u, b) => [14 + u * Math.cos(tilt) - b * Math.sin(tilt), 94 + u * Math.sin(tilt) + b * Math.cos(tilt)];
+  const underline = HAND.spline([below(2, 8), below(107, 8), below(212, 8)], 1);
+  const sun = HAND.spline(Array.from({ length: 49 }, (_, i) => {
+    const f = i / 48, a = Math.PI * (1.15 + 4.8 * f), r = 15 - 12.5 * f;
+    return [458 + r * Math.cos(a), 50 + r * Math.sin(a)];
+  }), 0.8);
+  const rays = [140, 167, 193, 220, 247, 273, 300].map((deg) => {
+    const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+    return HAND.spline([21, 25, 29.5].map((r) => [458 + r * c, 50 + r * s]), 0.5);
+  });
+  // The rubbing out runs a radius below the ridge, so the eraser's edge follows the rock.
+  const ridge = ridgeOf(PH, 430, 486);
+  const ridgeAt = (x) => ridge[clamp(Math.round(x) - 430, 0, ridge.length - 1)];
+  const rub = [];
+  for (let x = 434; x <= 482; x += 2) {
+    const m = (ridgeAt(x + 3) - ridgeAt(x - 3)) / 6, len = Math.hypot(1, m);
+    rub.push([x - (m / len) * 16.2, ridgeAt(x) + 16.2 / len]);
+  }
+  const BIRD = [[-1, 0.15], [-0.62, 0.45], [-0.25, 0.38], [0, 0.02], [0.28, 0.42], [0.62, 0.52], [1.02, 0.22]];
+  const birds = [[360, 44, 10, -4], [382, 32, 8, 6], [400, 48, 7.5, -8], [372, 72, 13, 3]]
+    .map(([x, y, size, a], i) => HAND.place([BIRD], { origin: [x, y], size, angle: a, seed: 11 + i, wobble: 0.03 })[0]);
+  const label = HAND.place(HAND.text('Tre Cime'), { origin: [248, 45], size: 8.2, angle: -1.5, slant: 0.08, seed: 5, wobble: 0.02 });
+  const heightText = HAND.place(HAND.text('2,999 m'), { origin: [258, 62], size: 7.5, angle: -1, slant: 0.08, seed: 9, wobble: 0.02 });
+  const trail = HAND.spline([[102, 159], [128, 160], [160, 157], [196, 152], [228, 144], [254, 134], [276, 123], [293, 111], [302, 99], [309, 87], [314, 78]], 0.5);
+  const dashes = [];
+  {
+    const at0 = [0];
+    for (let i = 1; i < trail.length; i++) at0.push(at0[i - 1] + Math.hypot(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]));
+    const point = (s) => {
+      let i = 1;
+      while (i < trail.length - 1 && at0[i] < s) i++;
+      const f = clamp((s - at0[i - 1]) / Math.max(at0[i] - at0[i - 1], 1e-6), 0, 1);
+      return [trail[i - 1][0] + (trail[i][0] - trail[i - 1][0]) * f, trail[i - 1][1] + (trail[i][1] - trail[i - 1][1]) * f];
+    };
+    for (let s = 0; s + 8 <= at0[at0.length - 1]; s += 13) dashes.push([0, 0.25, 0.5, 0.75, 1].map((f) => point(s + 8 * f)));
+  }
+  const pole = HAND.spline([[316.4, 72.6], [316.3, 64.0], [316.1, 55.8]], 0.5);
+  const pennant = HAND.spline([[316.7, 56.4], [327.4, 59.6], [316.9, 62.6], [316.9, 58.2], [324.2, 59.6], [317.4, 61.0]], 0.5);
+  const highlight = HAND.spline([[255, 57.2], [268, 56.6], [284, 57.1], [301, 56.6]], 0.5);
+  const mist = HAND.spline([[4, 186], [70, 182], [150, 187], [240, 182.5], [330, 187], [420, 183], [496, 186]], 1);
+  const group = [...title.flat(), ...underline];
+  const gx = [Math.min(...group.map((q) => q[0])) - 12, Math.max(...group.map((q) => q[0])) + 6];
+  const gy = [Math.min(...group.map((q) => q[1])) - 10, Math.max(...group.map((q) => q[1])) + 10];
+  const gc = [(gx[0] + gx[1]) / 2, (gy[0] + gy[1]) / 2];
+  const sp = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  const loop = HAND.spline(Array.from({ length: 33 }, (_, i) => {
+    const a = -Math.PI * 0.85 + (i / 32) * Math.PI * 2.08;
+    return [gc[0] + ((gx[1] - gx[0]) / 2) * sp(Math.cos(a), 0.55), gc[1] + ((gy[1] - gy[0]) / 2) * sp(Math.sin(a), 0.55)];
+  }), 1);
+  // The ruler's middle line, a ruler's half width and the stroke's offset below the line to rule.
+  const ruled = below(107, 8);
+  const rulerAt = (S) => {
+    const e = E(S), [mx, my] = e.toScreen(PH[0] + ruled[0], PH[1] + ruled[1]), off = 40 + 3.5 * e.view.s * 0.5 + 1.5;
+    return [mx - Math.sin(tilt) * off, my + Math.cos(tilt) * off];
+  };
+
+  // Open.
   at(0.1, (S) => { S.capture(WINDOWS, 0); S.select(2); });
   at(0.12, (S) => { S.editor = new Editor(S); S.hud.size = 0.84; });
-  at(1.45, (S) => { S.hud.show(['Left Click']); say(S, 'Click a thumbnail to *edit* it'); });
-  P.move(1.45, 2.05, [100, 650], -30);
-  click(2.15, (S) => S.editor.open(S.front()));
+  T = 1.45;
+  hud(['Left Click'], 'Click a thumbnail to *edit* it', 'desk');
+  go([100, 650], 0.6, -30);
+  T += 0.05;
+  at(T, (S) => S.hud.down('Left Click'));
+  T += 0.08;
+  at(T, (S) => { S.hud.up('Left Click'); S.editor.open(S.front(), PH); });
+  log('Open', 'Editing panel, Window');
+  T += 0.75;
 
-  at(2.9, (S) => { S.hud.hide(); say(S, ''); });
-  at(3.05, (S) => { S.hud.root.style.top = '588px'; S.hud.show(['Left Click']); say(S, 'Drag an edge to *crop*'); });
-  P.move(3.0, 3.45, (S) => E(S).edgeAt(1), 20);
-  let cropTo = null, cropping = false;
-  at(3.55, (S) => { S.hud.down('Left Click'); cropping = true; });
-  P.move(3.6, 4.25, (S) => { const e = E(S); if (!cropTo) cropTo = e.toScreen((e.src[0] + e.src[2]) / 2, VIEW_TOP); return cropTo; });
-  at(4.35, (S) => { S.hud.up('Left Click'); cropping = false; S.editor.releaseCrop(); });
-  at(4.75, (S) => { S.hud.hide(); say(S, ''); });
+  // Crop to the photograph by two corners.
+  mark('crop');
+  hud(['Left Click'], 'Drag the corners to *crop*', 'low');
+  drag((S) => [E(S).frame[0], E(S).frame[1]], scr(0, 0), 0.55);
+  T += 0.36;
+  drag((S) => [E(S).frame[2], E(S).frame[3]], scr(500, 286), 0.55);
+  log('Crop', `Custom, ${PH[2] - PH[0]} × ${PH[3] - PH[1]}`);
+  T += 0.32;
 
-  at(4.95, (S) => { S.hud.root.style.top = '66px'; S.hud.show(['Left Click']); say(S, '*Turn* it a quarter at a time'); });
-  P.move(4.9, 5.35, (S) => E(S).buttonAt('rotateRight'), -30);
-  click(5.45, (S) => S.editor.turn(1));
-  P.move(5.9, 6.1, (S) => E(S).buttonAt('rotateLeft'));
-  click(6.25, (S) => S.editor.turn(-1));
+  // The toolbar by its grip to the right side, where it stands up with its tools pointing in.
+  mark('toolbar');
+  hud(['Left Click'], 'Drag the toolbar by its *grip*', 'top');
+  drag((S) => TB(S).gripAt(), [1190, 383], 0.75, -60);
+  log('Toolbar', 'Standing along the right edge');
+  T += 0.4;
 
-  // A review of the page for the team, each mark doing a job: the rough photo caption circled, the line to keep
-  // highlighted, a phrase struck and its overshoot trimmed, the figures checked, the photo's crop pointed at and that
-  // arrow set right, a block bracketed, and the headline underlined straight.
-  at(6.9, (S) => { S.editor.markupMode = true; say(S, 'Circle what needs work with the *ink pen*'); });
-  const pen = ellipse(credit.x + credit.w / 2, credit.y + credit.h / 2, credit.w / 2 + 14, credit.h / 2 + 10, -2.6, 1.08);
-  P.move(6.9, 7.3, plane(pen).bind(null, 0), 30);
-  stroke(7.35, 8.1, pen);
+  // A title in ink brush script.
+  mark('draw');
+  hud(['Left Click'], 'Letter a title with the *ink brush*', 'band');
+  tool('brush');
+  for (const s of title) draw(s, BRUSH);
+  log('Ink brush', 'Alta Via 1');
+  T += 0.1;
 
-  at(8.3, (S) => say(S, 'Widen the *highlighter* to cover a line'));
-  tool(8.3, 'highlighter');
-  click(8.95, (S) => S.editor.choose('highlighter'));
-  P.move(9.05, 9.3, (S) => E(S).widthCellAt(3));
-  click(9.35, (S) => S.editor.setWidth(3));
-  P.move(9.45, 9.65, (S) => E(S).toolAt('highlighter'));
-  click(9.7, (S) => S.editor.choose('highlighter'));
-  const l1 = dek[0], l2 = dek[1];
-  const hl = [[l1.x - 2, l1.y + l1.h / 2 + 0.5], [l1.x + l1.w * 0.4, l1.y + l1.h / 2], [l1.x + l1.w + 3, l1.y + l1.h / 2 + 0.5]];
-  P.move(9.8, 10.1, plane(hl).bind(null, 0));
-  stroke(10.15, 10.65, hl);
+  // A crayon sun, then zoomed in, the part over the rock rubbed out, so it rises behind the ridge.
+  hud(null, 'A sun in yellow *crayon*');
+  tool('crayon');
+  swatch(3);
+  draw(sun, { speed: 280, rise: 0, fall: 1, turn: 0.1, ease: 3 });
+  for (const r of rays) draw(r, EVEN(140));
+  log('Crayon', 'A yellow sun');
+  T += 0.06;
+  mark('erase');
+  hud(null, 'Zoom in and *erase* along the ridge');
+  tool('eraser');
+  tool('eraser');
+  pop('cellAt', 3);
+  tool('eraser');
+  go(scr(458, 50), 0.3);
+  hud(['Scroll'], null);
+  spin(4);
+  zoom = 2 * 1.2 ** 4;
+  log('Zoom', `${Math.round(zoom * 100)}%`);
+  T += 0.22;
+  hud(['Left Click'], null);
+  draw(HAND.spline(rub, 0.6), EVEN(60), 0.26);
+  log('Eraser', `Along the ridge, ${ERASER_WIDTHS[3]} px`);
+  T += 0.1;
+  hud(['Scroll'], null);
+  spin(-4);
+  zoom = 2;
+  T += 0.28;
 
-  at(10.85, (S) => say(S, 'Strike a phrase with the *pencil*'));
-  tool(10.85, 'pencil');
-  const sy = l2.y + l2.h * 0.55, end = l2.x + l2.w;
-  const strike = [[l2.x - 3, sy + 1], [l2.x + l2.w * 0.5, sy - 0.5], [end + 36, sy - 1.5]];
-  P.move(11.35, 11.65, plane(strike).bind(null, 0));
-  stroke(11.7, 12.15, strike);
+  // Birds in a finer pencil; the one too large taken whole by the object eraser.
+  hud(['Left Click'], 'Birds in a fine *pencil*');
+  tool('pencil');
+  tool('pencil');
+  pop('cellAt', 0);
+  tool('pencil');
+  for (const b of birds) draw(b, { speed: 170, rise: 0.5, fall: 0.8, turn: 0.4, ease: 2 });
+  log('Pencil', `${birds.length} birds, ${INKS.pencil.widths[0]} px`);
+  T += 0.08;
+  mark('object');
+  hud(null, 'The *object eraser* takes a whole stroke');
+  tool('eraser');
+  tool('eraser');
+  pop('modeAt', 1);
+  tool('eraser');
+  click(scr(...birds[3][Math.floor(birds[3].length / 2)]), 0.3);
+  log('Object eraser', 'One bird removed whole');
+  T += 0.15;
 
-  at(12.35, (S) => say(S, 'and trim it with the *eraser*'));
-  tool(12.35, 'eraser');
-  const trim = [[end + 12, sy - 10], [end + 20, sy + 9], [end + 29, sy - 10], [end + 38, sy + 9], [end + 46, sy - 8]];
-  P.move(12.85, 13.1, plane(trim).bind(null, 0));
-  stroke(13.15, 13.55, trim);
+  // The peaks named with the ink pen, the trail dashed with the monoline pen.
+  mark('label');
+  hud(null, 'Label the peaks with the *ink pen*');
+  tool('pen');
+  swatch(0);
+  for (const s of label) draw(s, PEN);
+  log('Ink pen', 'Tre Cime');
+  T += 0.06;
+  hud(null, 'Dash the trail with the *monoline* pen');
+  tool('monoline');
+  swatch(4);
+  for (const d of dashes) draw(d, EVEN(190), 0.04);
+  log('Monoline', `The trail, ${dashes.length} dashes`);
+  T += 0.08;
 
-  at(13.75, (S) => say(S, 'Tick the figures with a *crayon*, in green'));
-  tool(13.75, 'crayon');
-  P.move(14.25, 14.5, (S) => E(S).swatchAt(2));
-  click(14.55, (S) => S.editor.pickColor(0x30D158));
-  const ck = [stats[0].x + stats[0].w + 10, stats[0].y + stats[0].h / 2];
-  const check = [[ck[0], ck[1]], [ck[0] + 6, ck[1] + 8], [ck[0] + 20, ck[1] - 12]];
-  P.move(14.65, 14.95, plane(check).bind(null, 0));
-  stroke(15.0, 15.35, check);
+  // Zoomed in on the summit: a flag, the height, and the height highlighted; then Ctrl 0 fits the picture again.
+  mark('zoom');
+  hud(['Scroll'], 'Zoom in for the *flag* and the height');
+  go(scr(316, 70), 0.28);
+  spin(4);
+  zoom = 2 * 1.2 ** 4;
+  log('Zoom', `${Math.round(zoom * 100)}%`);
+  T += 0.22;
+  hud(['Left Click'], null);
+  draw(pole, EVEN(60));
+  draw(pennant, EVEN(80));
+  log('Monoline', 'A flag on the summit');
+  tool('pen');
+  for (const s of heightText) draw(s, { ...PEN, speed: 85 });
+  log('Ink pen', '2,999 m');
+  T += 0.05;
+  hud(null, '*Highlight* the height');
+  tool('highlighter');
+  draw(highlight, EVEN(85));
+  log('Highlighter', `The height, ${Math.round(INKS.highlighter.opacity * 100)}%`);
+  T += 0.1;
+  hud(['Ctrl', '0'], '*Ctrl 0* fits the picture again');
+  chord('Ctrl', '0', (S) => E(S).key('fit'));
+  log('Fit', 'Ctrl 0, 200%');
+  zoom = 2;
+  T += 0.12;
 
-  at(15.55, (S) => say(S, 'Point at the crop with the *monoline* pen'));
-  tool(15.55, 'monoline');
-  const peak = [hero.x + hero.w * 0.62, hero.y + 82];
-  const tip = [peak[0] - 16, peak[1] + 40];
-  const shaft = [[hero.x + hero.w + 50, hero.y + 214], [hero.x + hero.w + 26, hero.y + 150], [tip[0] + 86, tip[1] + 2], tip];
-  const headPts = [[tip[0] + 16, tip[1] - 12], tip, [tip[0] + 18, tip[1] + 13]];
-  P.move(16.05, 16.35, plane(shaft).bind(null, 0));
-  stroke(16.4, 16.9, shaft);
-  P.move(16.95, 17.1, plane(headPts).bind(null, 0));
-  stroke(17.15, 17.4, headPts);
+  // Mist over the water: the brush wider, its opacity lowered, its color white from the grid.
+  mark('mist');
+  hud(['Left Click'], 'Mist in white at a lower *opacity*');
+  tool('brush');
+  tool('brush');
+  pop('cellAt', 3);
+  go((S) => TB(S).knobAt(), 0.26);
+  T += 0.04; down(T); T += 0.07;
+  go((S) => TB(S).trackAt(0.45), 0.4);
+  T += 0.05; up(T);
+  log('Ink brush', `${INKS.brush.widths[3]} px, 45%`);
+  T += 0.08;
+  swatch(5);
+  pop('gridAt', 0, 0);
+  log('Color', 'White, from the grid');
+  swatch(5);
+  draw(mist, { speed: 480, rise: 0, fall: 1, turn: 0.1, ease: 8 });
+  log('Ink brush', 'Mist over the water');
+  T += 0.1;
 
-  at(17.6, (S) => say(S, 'Brace a block with the *ink brush*'));
-  tool(17.6, 'brush');
-  const bx = card.x + card.w + 20, top = stats[0].y - 14, bottom = Math.min(stats[0].y + 118, WIN.browser[3] - 10), mid = (top + bottom) / 2;
-  const bracket = [[bx - 18, top], [bx - 2, top + 14], [bx, mid - 16], [bx + 15, mid], [bx, mid + 16], [bx - 2, bottom - 14], [bx - 18, bottom]];
-  P.move(18.1, 18.4, plane(bracket).bind(null, 0), 20);
-  stroke(18.45, 19.1, bracket);
+  // A line ruled under the title, the ruler turned with the wheel to the title's slant.
+  mark('ruler');
+  hud(null, 'Draw straight along the *ruler*');
+  tool('monoline');
+  tool('ruler');
+  log('Ruler', 'On, level');
+  drag([588, 400], (S) => { const q = rulerAt(S); return [q[0] + 60, q[1]]; }, 0.5);
+  go(rulerAt, 0.22);
+  hud(['Scroll'], null);
+  spin(3, 0.16);
+  log('Ruler', 'Turned to 3.0°');
+  T += 0.25;
+  hud(['Left Click'], null);
+  draw(underline, EVEN(300), 0.28);
+  log('Monoline', 'Along the ruler');
+  T += 0.06;
+  tool('ruler');
 
-  at(19.3, (S) => say(S, 'Move the arrow with the *lasso*'));
-  tool(19.3, 'lasso');
-  const loop = ellipse((tip[0] + shaft[0][0]) / 2 + 4, (shaft[0][1] + tip[1]) / 2 - 6, (shaft[0][0] - tip[0]) / 2 + 30, (shaft[0][1] - tip[1]) / 2 + 40, -1.2, 1.04, 30);
-  P.move(19.8, 20.1, plane(loop).bind(null, 0), 20);
-  stroke(20.15, 20.85, loop);
-  let moving = null, grabbed = null;
-  P.move(20.95, 21.15, (S) => (grabbed = grabbed || E(S).selectionCenter()));
-  at(21.2, (S) => { S.hud.down('Left Click'); moving = S.editor.toPlane(S.pointer.x, S.pointer.y); S.editor.dragging = true; });
-  P.move(21.25, 21.65, (S) => [grabbed[0] + 24 * E(S).kv, grabbed[1] - 36 * E(S).kv]);
-  at(21.7, (S) => { S.hud.up('Left Click'); moving = null; S.editor.dragging = false; });
-  at(21.85, (S) => say(S, 'and give it *another color*'));
-  P.move(21.85, 22.15, (S) => E(S).swatchAt(5), -20);
-  click(22.2, (S) => S.editor.openGrid());
-  P.move(22.35, 22.6, (S) => E(S).gridCellAt(6, 5));
-  click(22.65, (S) => S.editor.pickGrid(6, 5));
+  // The title and its line lassoed, moved up clear of the mountains, and recolored from the grid.
+  mark('lasso');
+  hud(null, '*Lasso* the title to move and recolor it');
+  tool('lasso');
+  draw(loop, { speed: 600, rise: 0, fall: 1, turn: 0.05, ease: 8 });
+  log('Lasso', `${title.length + 1} strokes selected`);
+  drag(scr(gc[0], gc[1]), scr(gc[0] + 10, gc[1] - 24), 0.5, -10);
+  log('Move', 'Up, clear of the mountains');
+  swatch(5);
+  pop('gridAt', 6, 5);
+  log('Color', 'Orange, from the grid');
+  swatch(5);
+  T += 0.12;
 
-  // The ruler comes out tilted from its last use; the wheel levels it under the headline, and the line snaps to it.
-  at(23.0, (S) => say(S, 'Level the *ruler*, then draw straight'));
-  tool(23.0, 'ruler');
-  at(23.4, (S) => {
-    const e = S.editor;
-    e.ruler.x = e.toScreen(h1.x + h1.w / 2, 0)[0];
-    e.ruler.y = e.toScreen(0, h1.y + h1.h + 4)[1] + 42.6;
-    e.ruler.angle.snap(-8);
-  });
-  P.move(23.5, 23.8, (S) => [E(S).ruler.x + 170, E(S).ruler.y + 14]);
-  at(23.85, (S) => S.hud.show(['Scroll']));
-  for (let i = 0; i < 4; i++) at(23.9 + i * 0.12, (S) => { S.hud.tap('Scroll', 0.06); S.editor.ruler.angle.to(-8 + 2 * (i + 1), EDK.ruler); });
-  at(24.45, (S) => S.hud.show(['Left Click']));
-  tool(24.45, 'monoline');
-  // Just outside the ruler's upper edge, where a stroke snaps to it.
-  const along = (from, to) => (u, S) => {
-    const e = E(S).rulerEdge(), half = (h1.w / 2 + 6) * E(S).kv, s = (from + (to - from) * u) * half;
-    return [e.p[0] + e.d[0] * s + e.d[1] * 7, e.p[1] + e.d[1] * s - e.d[0] * 7];
-  };
-  P.move(24.95, 25.2, (S) => along(-1, -1)(0, S));
-  P.draw(25.25, 25.75, along(-1, 1));
-  at(25.25, (S) => { S.editor.begin(25.25); drawing = true; S.hud.down('Left Click'); });
-  at(25.75, (S) => { S.editor.end(); drawing = false; S.hud.up('Left Click'); });
+  mark('undo');
+  hud(['Ctrl', 'Z'], '*Undo* and *redo* to compare');
+  chord('Ctrl', 'Z', (S) => E(S).key('undo'));
+  log('Undo', 'The new color');
+  T += 0.15;
+  hud(['Ctrl', 'Y'], null);
+  chord('Ctrl', 'Y', (S) => E(S).key('redo'));
+  log('Redo', 'The new color');
+  T += 0.12;
 
-  at(26.0, (S) => { S.hud.show(['Ctrl', 'Z']); say(S, '*Undo* and *redo* every step'); });
-  at(26.15, (S) => S.hud.down('Ctrl'));
-  at(26.27, (S) => { S.hud.tap('Z'); S.editor.undo(); });
-  at(26.6, (S) => S.hud.up('Ctrl'));
-  at(26.8, (S) => S.hud.show(['Ctrl', 'Y']));
-  at(26.9, (S) => S.hud.down('Ctrl'));
-  at(27.02, (S) => { S.hud.tap('Y'); S.editor.redoStep(); });
-  at(27.25, (S) => S.hud.up('Ctrl'));
-
-  at(27.55, (S) => { S.hud.show(['Left Click']); say(S, '*Done*. Saved and copied again'); });
-  P.move(27.5, 27.95, (S) => E(S).buttonAt('done'), -24);
-  click(28.05, (S) => S.editor.done());
-  P.move(28.55, 29.15, [560, 420], 30);
-  at(29.15, (S) => { say(S, ''); S.hud.hide(); });
+  // The toolbar folded into its round button, and Done.
+  mark('done');
+  hud(['Left Click'], '*Fold* the toolbar away');
+  click((S) => TB(S).foldAt(), 0.4, 20);
+  log('Fold', 'The toolbar into its button');
+  T += 0.65;
+  hud(null, '*Done* saves and copies it again');
+  click((S) => E(S).buttonAt('done'), 0.5, -24);
+  log('Done', 'Saved and copied');
+  T += 0.2;
+  go([560, 420], 0.55, 30);
+  at(T, (S) => { say(S, ''); S.hud.hide(); });
+  T += 0.5;
+  marks.end = now();
+  window.EDIT_MARKS = { marks, logs };
 
   return {
     events,
     pointerAt: (t, S) => (S.editor && t > 0.15 ? P.at(t, S) : { x: 620, y: 430 }),
     cursors: [[0, 'arrow']],
-    scroll: () => SCROLL,
+    scroll: () => 0,
     hud: [640, 66],
-    tick: (S) => {
-      const e = S.editor;
-      if (!e) return;
-      const p = S.pointer;
-      if (cropping) e.dragEdge(1, p.x, p.y);
-      if (drawing) e.extend(p.x, p.y, clock.now);
-      if (moving) {
-        const now = e.toPlane(p.x, p.y);
-        e.moveSelection(now[0] - moving[0], now[1] - moving[1]);
-        moving = now;
-      }
-    },
+    tick: (S) => { if (held && S.editor?.visible) S.editor.move(S.pointer, clock.now); },
   };
 };
 

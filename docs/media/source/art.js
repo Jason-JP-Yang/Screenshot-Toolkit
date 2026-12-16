@@ -285,6 +285,11 @@ const ART = (() => {
         for (const at of [34.4, 36.8]) ring(at, 0.55, dark, 0.35);
         const rubber = (u, v) => box(u, v, c, 20, 9.2, 12.6, 4.6);
         body(RUBBER, rubber, (u, v) => cylinder(u, c, 9.2) + (v < 11 ? 0.16 : 0) + (artNoise(u * 3, v * 3) > 0.78 ? -0.10 : 0));
+        if (look.cross) {
+          // Where the opacity sits on the others, clear of the clip: the eraser taking whole objects.
+          const arm = 2.7, x = Math.min(c, labelRight - arm - 0.7), y = labelY;
+          pt.fill(look.label ?? 0xF3F2EF, 0.85, (u, v) => Math.min(segment(u, v, x - arm, y - arm, x + arm, y + arm), segment(u, v, x - arm, y + arm, x + arm, y - arm)) - 0.62);
+        }
         break;
       }
       case 'lasso': {
@@ -315,17 +320,38 @@ const ART = (() => {
     }
     const canvas = pt.canvas();
     if (look.percent >= 0 && look.percent < 100) {
+      // Printed turned back from the way the tool will be shown, so that it reads upright.
       const ctx = canvas.getContext('2d');
       ctx.font = `700 ${Math.round(10.5 * scale)}px "Segoe UI Variable Display", "Segoe UI"`;
       const text = String(look.percent);
       const m = ctx.measureText(text);
-      const cx = Math.min(c * unit, labelRight * unit - m.width / 2);
+      const turned = ((4 - (look.labelTurns || 0)) % 4) % 2 === 1;
+      const across = turned ? m.actualBoundingBoxAscent + m.actualBoundingBoxDescent : m.width;
+      const cx = Math.min(c * unit, labelRight * unit - across / 2), cy = labelY * unit;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((((4 - (look.labelTurns || 0)) % 4) * Math.PI) / 2);
       ctx.fillStyle = 'rgba(243,242,239,.85)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, cx, labelY * unit);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
     }
     return canvas;
+  }
+
+  // A canvas turned by quarter turns clockwise.
+  function turn(canvas, turns) {
+    turns = ((turns % 4) + 4) % 4;
+    if (!turns) return canvas;
+    const c = document.createElement('canvas');
+    c.width = turns % 2 ? canvas.height : canvas.width;
+    c.height = turns % 2 ? canvas.width : canvas.height;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate((turns * Math.PI) / 2);
+    ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    return c;
   }
 
   function swatch(size, color, chosen, panel) {
@@ -383,5 +409,5 @@ const ART = (() => {
     return hsl((200 + column * 30) % 360, 0.88, 0.22 + (row - 1) * (0.62 / 8));
   }
 
-  return { icon, tool, swatch, hueSwatch, gridColor, hsl };
+  return { icon, tool, turn, swatch, hueSwatch, gridColor, hsl };
 })();

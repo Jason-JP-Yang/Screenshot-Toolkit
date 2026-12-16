@@ -69,6 +69,7 @@ function topoTile(size, seed = 17) {
 
 const PHOTO_FILES = ['wallpaper', 'lake', 'cabin', 'forest', 'ridge', 'meadow', 'village', 'snowlake', 'boots'];
 const PHOTOS = {};
+const PHOTO_IMAGES = {};
 const PHOTO_BASE = (document.currentScript && document.currentScript.src.replace(/[^/]*$/, '')) || '';
 
 // Mica, as Windows draws it: the wallpaper blurred once, which title bars and the taskbar show where they stand. A
@@ -90,6 +91,7 @@ async function loadPhotos() {
     const img = new Image();
     img.src = src;
     await img.decode().catch(() => {});
+    PHOTO_IMAGES[name] = img;
     return [name, img];
   }));
   PHOTOS.mica = micaOf(Object.fromEntries(images).wallpaper);

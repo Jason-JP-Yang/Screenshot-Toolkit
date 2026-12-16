@@ -196,6 +196,22 @@ function thumbSize(rect) {
 const rectForSize = ([w, h]) => ({ l: 16, t: 736 - h, r: 16 + w, b: 736 });
 const LONG_MAX = Math.max(Math.min(460, BOTTOM * 0.5), 160);
 
+// ---------------------------------------------------------------- pointers, as Windows 11 draws them, and their hot spots
+const pointerSvg = (w, h, body) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+const outlined = (d, turn = 0, at = '12 12') => `<path d="${d}" transform="rotate(${turn} ${at})" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>`;
+const DOUBLE = 'M12 1.5l5 5h-3.2v11h3.2l-5 5-5-5h3.2v-11H7z';
+const CURSORS = {
+  arrow: [pointerSvg(20, 24, outlined('M1.5 1.5v17.2l4.1-3.9 2.8 6.4 2.9-1.2-2.7-6.3h5.7z')), 1.5, 1.5],
+  text: [pointerSvg(10, 20, '<path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>'), 5, 10],
+  ns: [pointerSvg(24, 24, outlined(DOUBLE)), 12, 12],
+  ew: [pointerSvg(24, 24, outlined(DOUBLE, 90)), 12, 12],
+  nwse: [pointerSvg(24, 24, outlined(DOUBLE, -45)), 12, 12],
+  nesw: [pointerSvg(24, 24, outlined(DOUBLE, 45)), 12, 12],
+  move: [pointerSvg(24, 24, outlined('M12 1l4 4h-2.6v5.6H19V8l4 4-4 4v-2.6h-5.6V19H16l-4 4-4-4h2.6v-5.6H5V16l-4-4 4-4v2.6h5.6V5H8z')), 12, 12],
+  cross: [pointerSvg(23, 23, '<path d="M11.5 1v21M1 11.5h21" stroke="#fff" stroke-width="3"/><path d="M11.5 1.5v20M1.5 11.5h20" stroke="#000" stroke-width="1"/>'), 11.5, 11.5],
+  none: ['', 0, 0],
+};
+
 // ---------------------------------------------------------------- the stage
 class Stage {
   constructor(root) {
@@ -293,13 +309,12 @@ class Stage {
     if (this.sprite) this.sprite.render();
     this.hud.render();
     const p = this.pointer;
-    if (this.cursorEl.dataset.kind !== this.cursorKind) {
-      this.cursorEl.dataset.kind = this.cursorKind;
-      this.cursorEl.innerHTML = this.cursorKind === 'text'
-        ? '<svg width="10" height="20" viewBox="0 0 10 20"><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>'
-        : '<svg width="20" height="24" viewBox="0 0 20 24"><path d="M1.5 1.5v17.2l4.1-3.9 2.8 6.4 2.9-1.2-2.7-6.3h5.7z" fill="#fff" stroke="#000" stroke-width="1.15" stroke-linejoin="round"/></svg>';
+    const kind = CURSORS[this.cursorKind] ? this.cursorKind : 'arrow';
+    if (this.cursorEl.dataset.kind !== kind) {
+      this.cursorEl.dataset.kind = kind;
+      this.cursorEl.innerHTML = CURSORS[kind][0];
     }
-    const [ox, oy] = this.cursorKind === 'text' ? [5, 10] : [1.5, 1.5];
+    const [, ox, oy] = CURSORS[kind];
     this.cursorEl.style.transform = `translate(${p.x - ox}px, ${p.y - oy}px)`;
     this.cursorEl.style.opacity = p.hidden || this.cursorKind === 'none' ? 0 : 1;
     setScroll(this.desk, this.scrollY, clock.now, p);
@@ -983,7 +998,7 @@ function advance(to) {
     if (scene.scroll) stage.scrollY = scene.scroll(clock.now);
     if (stage.sprite) stage.sprite.frame(DT, stage.pointer);
     scene.tick?.(stage, DT);
-    stage.editor?.step();
+    stage.editor?.step(DT);
     stage.bin.frame();
     for (const s of clock.springs) s.step(DT);
   }
