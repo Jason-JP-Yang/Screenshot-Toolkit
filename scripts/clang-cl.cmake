@@ -1,0 +1,35 @@
+# Cross-compiles for Windows x64 from Linux or macOS with clang-cl, lld-link, and llvm-rc from LLVM 19 or later,
+# against the MSVC CRT and Windows SDK that xwin splats into XWIN_DIR. scripts/build.sh sets it up.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_VERSION 10.0)
+set(CMAKE_SYSTEM_PROCESSOR AMD64)
+
+if(NOT XWIN_DIR)
+  set(XWIN_DIR "$ENV{HOME}/.xwin")
+endif()
+set(XWIN_DIR "${XWIN_DIR}" CACHE PATH "The MSVC CRT and Windows SDK splatted by xwin")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES XWIN_DIR)
+if(NOT EXISTS "${XWIN_DIR}/sdk/include/um/windows.h")
+  message(FATAL_ERROR "No Windows SDK in ${XWIN_DIR}. Run scripts/build.sh, or xwin splat --output ${XWIN_DIR}.")
+endif()
+
+# Versioned LLVM folders on Debian and Ubuntu, newest first, then Homebrew's, which are not on PATH.
+file(GLOB _sstk_llvm /usr/lib/llvm-*/bin)
+list(SORT _sstk_llvm COMPARE NATURAL ORDER DESCENDING)
+list(APPEND _sstk_llvm /opt/homebrew/opt/llvm/bin /opt/homebrew/opt/lld/bin /usr/local/opt/llvm/bin /usr/local/opt/lld/bin)
+find_program(CMAKE_CXX_COMPILER clang-cl HINTS ${_sstk_llvm} REQUIRED)
+find_program(CMAKE_LINKER lld-link HINTS ${_sstk_llvm} REQUIRED)
+find_program(CMAKE_RC_COMPILER llvm-rc HINTS ${_sstk_llvm} REQUIRED)
+find_program(CMAKE_MT llvm-mt HINTS ${_sstk_llvm})
+find_program(CMAKE_AR llvm-lib HINTS ${_sstk_llvm})
+
+set(CMAKE_CXX_FLAGS_INIT "--target=x86_64-pc-windows-msvc")
+foreach(dir crt/include sdk/include/ucrt sdk/include/um sdk/include/shared sdk/include/winrt sdk/include/cppwinrt)
+  string(APPEND CMAKE_CXX_FLAGS_INIT " /imsvc${XWIN_DIR}/${dir}")
+endforeach()
+foreach(dir sdk/include/um sdk/include/shared)
+  string(APPEND CMAKE_RC_FLAGS_INIT " /I${XWIN_DIR}/${dir}")
+endforeach()
+foreach(dir crt/lib/x86_64 sdk/lib/um/x86_64 sdk/lib/ucrt/x86_64)
+  string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " /libpath:${XWIN_DIR}/${dir}")
+endforeach()

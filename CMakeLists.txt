@@ -14,7 +14,13 @@ find_package(Git QUIET)
 set(SSTK_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 set(SSTK_DEFINITIONS UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000F)
-set(SSTK_OPTIONS /W4 /permissive- /utf-8 /Zc:__cplusplus /Gy /Gw $<$<CONFIG:Release>:/O2 /GL /DNDEBUG>)
+# MSVC builds the releases, with link-time code generation. clang-cl, through scripts/clang-cl.cmake, cross-compiles
+# from Linux and macOS without it.
+set(SSTK_LTCG $<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:MSVC>>)
+set(SSTK_OPTIONS /W4 /permissive- /utf-8 /Zc:__cplusplus /Gy /Gw $<$<CONFIG:Release>:/O2 /DNDEBUG> $<${SSTK_LTCG}:/GL>)
+# Win32 idioms that MSVC takes at /W4 without a warning: {sizeof(x)} initializers and GetProcAddress casts.
+list(APPEND SSTK_OPTIONS
+  $<$<CXX_COMPILER_ID:Clang>:-Wno-missing-braces -Wno-missing-field-initializers -Wno-cast-function-type-mismatch>)
 
 # The version name, vX.Y.Z[-dev]-<commit>, and the build's UTC time are written on every build, each file only
 # when it changes.
@@ -27,20 +33,17 @@ add_custom_target(sstk_version
 )
 set_source_files_properties(${SSTK_GENERATED}/build_time.cpp PROPERTIES GENERATED TRUE)
 
-# The icon is drawn in code and baked into an .ico at build time.
-add_executable(sstk_iconbake src/brand/iconbake.cpp src/graphics/image.cpp)
-target_include_directories(sstk_iconbake PRIVATE include)
-target_compile_definitions(sstk_iconbake PRIVATE ${SSTK_DEFINITIONS})
-target_compile_options(sstk_iconbake PRIVATE ${SSTK_OPTIONS})
-target_link_options(sstk_iconbake PRIVATE $<$<CONFIG:Release>:/LTCG>)
-target_link_libraries(sstk_iconbake PRIVATE user32 gdi32 ole32 windowscodecs)
-add_custom_command(
-  OUTPUT ${SSTK_GENERATED}/app.ico
-  COMMAND sstk_iconbake ${SSTK_GENERATED}/app.ico
-  DEPENDS sstk_iconbake
-  VERBATIM
-)
-add_custom_target(sstk_icon DEPENDS ${SSTK_GENERATED}/app.ico)
+# The icon is drawn in code by RenderLogo and kept baked in res/app.ico. After the logo changes, the icon target bakes
+# it again, on Windows.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(sstk_iconbake EXCLUDE_FROM_ALL src/brand/iconbake.cpp src/graphics/image.cpp)
+  target_include_directories(sstk_iconbake PRIVATE include)
+  target_compile_definitions(sstk_iconbake PRIVATE ${SSTK_DEFINITIONS})
+  target_compile_options(sstk_iconbake PRIVATE ${SSTK_OPTIONS})
+  target_link_options(sstk_iconbake PRIVATE $<${SSTK_LTCG}:/LTCG>)
+  target_link_libraries(sstk_iconbake PRIVATE user32 gdi32 ole32 windowscodecs)
+  add_custom_target(icon COMMAND sstk_iconbake ${CMAKE_SOURCE_DIR}/res/app.ico VERBATIM)
+endif()
 
 # Headers live in include/sstk/<module>/ and sources in src/<module>/, one module per folder.
 add_executable(ScreenshotToolkit WIN32
@@ -88,8 +91,8 @@ add_executable(ScreenshotToolkit WIN32
   res/app.rc
   ${SSTK_GENERATED}/build_time.cpp
 )
-add_dependencies(ScreenshotToolkit sstk_version sstk_icon)
-set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${SSTK_GENERATED}/app.ico;${SSTK_GENERATED}/sstk/version.h")
+add_dependencies(ScreenshotToolkit sstk_version)
+set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/app.ico;${SSTK_GENERATED}/sstk/version.h")
 
 target_include_directories(ScreenshotToolkit PRIVATE include ${SSTK_GENERATED})
 
@@ -110,7 +113,7 @@ target_link_options(ScreenshotToolkit PRIVATE
   /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll
   /DELAYLOAD:wtsapi32.dll /DELAYLOAD:userenv.dll /DELAYLOAD:cabinet.dll
   /DELAYLOAD:oleaut32.dll /DELAYLOAD:winhttp.dll /DELAYLOAD:bcrypt.dll
-  $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
+  $<$<CONFIG:Release>:/OPT:REF /OPT:ICF> $<${SSTK_LTCG}:/LTCG>
 )
 
 target_link_libraries(ScreenshotToolkit PRIVATE
