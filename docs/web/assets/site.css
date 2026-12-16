@@ -13,6 +13,7 @@
   --cobalt: #2342ff;
   --cobalt-on-dark: #3d5aff;
   --cobalt-text: #7b8fff;
+  --cobalt-deep: #1a30c2;
   --display: 'Archivo', 'Schibsted Grotesk', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --serif: 'Newsreader', 'Sitka Heading', 'Sitka', 'Times New Roman', serif;
   --sans: 'Schibsted Grotesk', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -161,8 +162,16 @@ button.k:hover { transform: translateY(1px); box-shadow: inset 0 0 0 1.5px var(-
 .nav-ver { display: flex; align-items: center; margin-left: auto; padding: 0 20px; border-left: 1px solid var(--line); font: 500 11px/1 var(--mono); letter-spacing: .12em; color: var(--mute); }
 .nav-gh { display: grid; place-items: center; width: 60px; border-left: 1px solid var(--line); color: rgba(243, 242, 239, .72); transition: color .25s; }
 .nav-gh:hover { color: var(--porcelain); }
-.nav-cta { display: flex; align-items: center; padding: 0 28px; background: var(--cobalt); color: #fff; text-decoration: none; font: 600 11.5px/1 var(--mono); letter-spacing: .19em; text-transform: uppercase; transition: background-color .25s; }
+.nav-cta { display: flex; align-items: center; gap: 11px; padding: 0 30px 0 26px; background: var(--cobalt); color: #fff; text-decoration: none;
+  font: 640 15px/1 var(--display); font-stretch: 112%; letter-spacing: -.012em; transition: background-color .3s; }
 .nav-cta:hover { background: #3553ff; }
+.cta-ic { position: relative; flex: none; width: 13px; height: 13px; overflow: hidden; }
+.cta-ic svg { position: absolute; inset: 0; width: 13px; height: 13px; transition: transform .55s var(--ease-out); }
+.cta-ic svg + svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transform: translateY(-140%); }
+.nav-cta:hover .cta-ic svg:first-child { transform: translateY(140%); }
+.nav-cta:hover .cta-ic svg + svg { transform: none; }
+.is-dev .nav-cta { background: var(--cobalt-deep); }
+.is-dev .nav-cta:hover { background: #2238d6; }
 
 /* The rail: a ruler that runs with the page, and beside it the chapters' names, which travel up the ruler into place. */
 .rail { position: fixed; inset: 0; z-index: 44; pointer-events: none; transition: opacity .8s ease; }
@@ -225,10 +234,21 @@ main > section { position: relative; background: var(--night); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .hero-inner { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; padding: 0 calc(var(--rail-w) + var(--gutter)) 0 var(--gutter); text-align: center; transform-origin: 50% 50%; }
+/* The version: the latest release, or under the pointer the developer build in a deeper cobalt. Pressing it switches
+   the page's downloads between the two. */
 .badge { display: inline-flex; align-items: center; gap: 10px; height: 30px; margin-bottom: clamp(12px, 2.6vh, 28px); padding: 0 14px 0 4px; border: 1px solid var(--line-2); border-radius: 15px;
-  font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); text-decoration: none; transition: border-color .3s, color .3s; }
-.badge:hover { border-color: rgba(243, 242, 239, .4); color: var(--porcelain); }
-.badge b { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--cobalt); color: #fff; font-weight: 600; letter-spacing: .06em; }
+  background: none; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); cursor: pointer;
+  transition: border-color .3s, color .3s, transform .35s var(--press); }
+.badge:hover, .badge:focus-visible { border-color: rgba(243, 242, 239, .4); color: var(--porcelain); }
+.badge:active { transform: scale(.97); transition-duration: .08s; }
+.badge-pill, .badge-when { position: relative; display: inline-grid; align-items: center; overflow: hidden; box-sizing: border-box; transition: width .55s var(--ease-out), background-color .35s ease; }
+.badge-pill { width: var(--pw, auto); height: 22px; padding: 0 9px; border-radius: 11px; background: var(--cobalt); color: #fff; font-weight: 600; letter-spacing: .06em; }
+.badge-when { width: var(--ww, auto); height: 30px; }
+.bp, .bw { grid-area: 1 / 1; justify-self: start; white-space: nowrap; transition: transform .55s var(--ease-out), opacity .3s ease, filter .4s ease; }
+.bp[data-pill="dev"], .bw[data-when="dev"] { opacity: 0; filter: blur(2px); transform: translateY(110%); }
+.badge[data-show="dev"] .badge-pill { background: var(--cobalt-deep); }
+.badge[data-show="dev"] .bp[data-pill="stable"], .badge[data-show="dev"] .bw[data-when="stable"] { opacity: 0; filter: blur(2px); transform: translateY(-110%); }
+.badge[data-show="dev"] .bp[data-pill="dev"], .badge[data-show="dev"] .bw[data-when="dev"] { opacity: 1; filter: none; transform: none; transition-delay: .06s; }
 .hero-frame { position: relative; padding: .04em .2em .1em; font-size: 120px; }
 .hero-title { position: relative; z-index: 1; font: 800 1em/1.04 var(--serif); font-variation-settings: 'opsz' 72; letter-spacing: -.035em; white-space: nowrap; color: var(--porcelain); }
 .hero-title em { font-style: italic; letter-spacing: -.02em; }
@@ -248,6 +268,20 @@ main > section { position: relative; background: var(--night); }
 .hero-press .key { font-size: 1.85em; }
 .hero-lede { max-width: 62ch; margin-top: clamp(10px, 2vh, 22px); font-size: clamp(15px, 1.08vw, 18px); line-height: 1.6; color: var(--soft); }
 .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: clamp(16px, 3vh, 32px); }
+/* The download button, split along a slash while the version shows the other build: its second half downloads that one. */
+.dl { display: inline-flex; isolation: isolate; }
+.dl-main, .dl-alt { transition: background-color .35s ease, clip-path .6s var(--ease-out), border-radius .6s var(--ease-out), max-width .6s var(--ease-out),
+  padding .6s var(--ease-out), margin .6s var(--ease-out), opacity .3s ease; }
+.dl-main { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+.dl-alt { max-width: 0; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; color: #fff; background: var(--cobalt-deep);
+  border-top-left-radius: 0; border-bottom-left-radius: 0; clip-path: polygon(20px 0, 100% 0, 100% 100%, 0 100%); }
+.dl-alt:hover { background: #2238d6; }
+.dl.is-split .dl-main { border-top-right-radius: 0; border-bottom-right-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%); }
+.dl.is-split .dl-alt { max-width: 280px; padding: 0 28px 0 36px; margin-left: -15px; opacity: 1; pointer-events: auto; }
+.is-dev .dl-main { background: var(--cobalt-deep); }
+.is-dev .dl-main:hover { background: #2238d6; }
+.is-dev .dl-alt { background: var(--cobalt); }
+.is-dev .dl-alt:hover { background: #3553ff; }
 .rise-soft { opacity: 0; translate: 0 22px; transition: opacity 1.2s ease .5s, translate 1.5s var(--ease-out) .5s; }
 .is-loaded .rise-soft { opacity: 1; translate: 0 0; }
 .badge.rise-soft { transition-delay: .3s; }
@@ -526,7 +560,8 @@ html.pull-zone, html.pull-zone body { overscroll-behavior-y: none; }
 
 /* Wiki and Developers: a list of the guide's pages */
 .page-hero { min-height: 56vh; min-height: 56svh; display: flex; align-items: flex-end; padding: 160px var(--edge-r) clamp(48px, 8vh, 96px) var(--gutter); border-bottom: 1px solid var(--line); }
-.page-hero h1 { width: 100%; font: 800 clamp(64px, 11vw, 200px)/.9 var(--serif); font-variation-settings: 'opsz' 72; letter-spacing: -.04em; }
+.page-hero h1 { width: 100%; font: 800 clamp(64px, 11vw, 200px)/1.05 var(--serif); font-variation-settings: 'opsz' 72; letter-spacing: -.04em; }
+.page-hero h1 .w { padding: .08em .08em .26em 0; margin: -.08em -.08em -.26em 0; }
 .page-body { min-height: 44vh; padding: 0 var(--edge-r) clamp(56px, 10vh, 120px) var(--gutter); }
 .doc-list { list-style: none; }
 .doc-list a { display: grid; grid-template-columns: clamp(48px, 6vw, 96px) 1fr auto; align-items: baseline; padding: clamp(18px, 2.6vh, 28px) 0; border-bottom: 1px solid var(--line); color: var(--porcelain); text-decoration: none; transition: color .3s; }

@@ -47,7 +47,7 @@
   <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
     <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
   </a>
-  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">Download</a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><span class="cta-ic" aria-hidden="true"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg><svg viewBox="0 0 13 13"><path d="M6.5 1.2v7.6M3.2 5.6l3.3 3.3 3.3-3.3M1.8 11.8h9.4"/></svg></span><span>Download</span></a>
 </header>
 
 <aside class="rail" data-rail aria-hidden="true">
@@ -78,7 +78,10 @@
         <i class="finder-arm tl"></i><i class="finder-arm tr"></i><i class="finder-arm br"></i><i class="finder-card"></i>
       </div>
       <div class="hero-inner" data-hero>
-        <a class="badge rise-soft" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><b>v<span data-version>1.1.0</span></b><span data-released>Latest release</span></a>
+        <button class="badge rise-soft" type="button" data-channel aria-pressed="false" aria-label="Switch the downloads between the latest release and the developer build">
+          <b class="badge-pill"><span class="bp" data-pill="stable">v1.1.0</span><span class="bp" data-pill="dev">Developer build</span></b>
+          <span class="badge-when"><span class="bw" data-when="stable">Latest release</span><span class="bw" data-when="dev"></span></span>
+        </button>
         <div class="hero-frame">
           <i class="hf tl"></i><i class="hf tr"></i><i class="hf bl"></i><i class="hf br"></i>
           <h1 class="hero-title" data-chapter-src>Screenshot <em>Toolkit</em></h1>
@@ -94,10 +97,13 @@
           </p>
           <p class="hero-lede rise-soft">A screenshot tool for Windows. The whole screen is captured the moment the key goes down; nothing freezes or dims, and there is no rectangle to draw. By the time the thumbnail lands in the corner, the PNG is saved and on your clipboard.</p>
           <div class="hero-cta rise-soft">
-            <a class="btn btn-cobalt btn-lg" data-download data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
-              <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
-              Download for Windows
-            </a>
+            <div class="dl" data-dl>
+              <a class="btn btn-cobalt btn-lg dl-main" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest">
+                <svg class="win" viewBox="0 0 13 13" aria-hidden="true"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg>
+                <span data-dl-label>Download for Windows</span>
+              </a>
+              <a class="btn btn-lg dl-alt" data-download-alt href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases" tabindex="-1"><span data-dl-alt-label>Developer build</span></a>
+            </div>
             <a class="btn btn-ghost btn-lg" data-magnetic href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit">Source on GitHub</a>
           </div>
         </div>

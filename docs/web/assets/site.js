@@ -1355,16 +1355,91 @@
     }
   }
 
-  fetch('https://api.github.com/repos/Jason-JP-Yang/Screenshot-Toolkit/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+  // ------------------------------------------------------------ releases
+  // The latest release and the developer build, the pre-release of main's newest commit. While the version badge is
+  // under the pointer it shows the other build, and the download button splits along a slash, its second half
+  // downloading that one. Pressing the badge switches every download on the page over to it, and back.
+  const builds = { stable: null, dev: null };
+  let channel = 'stable', peeking = false, peekTimer = 0, peekFresh = true;
+  const other = (c) => (c === 'stable' ? 'dev' : 'stable');
+  const badge = $('[data-channel]'), dlEl = $('[data-dl]');
+  const LABELS = { stable: ['Download for Windows', 'Latest release'], dev: ['Download developer build', 'Developer build'] };
+  const buildOf = (r) => {
+    const asset = r && (r.assets || []).find((a) => /\.exe$/i.test(a.name));
+    if (!asset) return null;
+    const when = new Date(r.published_at);
+    return {
+      tag: r.tag_name, short: r.tag_name.replace(/^v/, '').replace(/-[0-9a-f]{7,}$/, ''), url: asset.browser_download_url,
+      when: isNaN(when) ? '' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+    };
+  };
+
+  function showBadge() {
+    if (!badge) return;
+    const shown = peeking ? other(channel) : channel;
+    badge.dataset.show = shown;
+    const pill = $(`.bp[data-pill="${shown}"]`, badge), when = $(`.bw[data-when="${shown}"]`, badge);
+    badge.style.setProperty('--pw', `${pill.offsetWidth + 18}px`);
+    badge.style.setProperty('--ww', `${when.offsetWidth}px`);
+    if (dlEl) dlEl.classList.toggle('is-split', peeking);
+  }
+
+  function applyChannel() {
+    const b = builds[channel];
+    if (!b) return;
+    html.classList.toggle('is-dev', channel === 'dev');
+    $$('[data-version]').forEach((e) => { e.textContent = b.short; });
+    $$('[data-download]').forEach((a) => { a.href = b.url; });
+    if (badge) {
+      for (const c of ['stable', 'dev']) {
+        if (!builds[c]) continue;
+        $(`.bp[data-pill="${c}"]`, badge).textContent = builds[c].tag;
+        $(`.bw[data-when="${c}"]`, badge).textContent = builds[c].when;
+      }
+      badge.setAttribute('aria-pressed', String(channel === 'dev'));
+    }
+    if (dlEl) {
+      const alt = $('[data-download-alt]', dlEl), o = builds[other(channel)];
+      $('[data-dl-label]', dlEl).textContent = LABELS[channel][0];
+      $('[data-dl-alt-label]', alt).textContent = LABELS[other(channel)][1];
+      if (o) alt.href = o.url;
+    }
+    showBadge();
+  }
+
+  function peek(on) {
+    clearTimeout(peekTimer);
+    if (on && (!peekFresh || !builds.stable || !builds.dev)) return;
+    if (on === peeking) return;
+    peeking = on;
+    showBadge();
+  }
+  const peekLater = () => { clearTimeout(peekTimer); peekTimer = setTimeout(() => peek(false), 320); };
+  if (badge) {
+    badge.addEventListener('pointerenter', () => { peekFresh = true; peek(true); });
+    badge.addEventListener('pointerleave', peekLater);
+    badge.addEventListener('focus', () => peek(true));
+    badge.addEventListener('blur', peekLater);
+    badge.addEventListener('click', () => {
+      if (!builds.stable || !builds.dev) return;
+      channel = other(channel);
+      peeking = false;
+      peekFresh = false;
+      applyChannel();
+    });
+  }
+  if (dlEl) {
+    dlEl.addEventListener('pointerenter', () => { if (peeking) clearTimeout(peekTimer); });
+    dlEl.addEventListener('pointerleave', () => { if (peeking) peekLater(); });
+  }
+
+  fetch('https://api.github.com/repos/Jason-JP-Yang/Screenshot-Toolkit/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : null))
-    .then((release) => {
-      if (!release || !release.tag_name) return;
-      const version = release.tag_name.replace(/^v/, '');
-      const asset = (release.assets || []).find((a) => /\.exe$/i.test(a.name));
-      $$('[data-version]').forEach((e) => { e.textContent = version; });
-      if (asset) $$('[data-download]').forEach((a) => { a.href = asset.browser_download_url; });
-      const when = release.published_at && new Date(release.published_at);
-      if (when && !isNaN(when)) $$('[data-released]').forEach((e) => { e.textContent = when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); });
+    .then((list) => {
+      if (!Array.isArray(list)) return;
+      builds.stable = buildOf(list.find((r) => !r.draft && !r.prerelease));
+      builds.dev = buildOf(list.find((r) => !r.draft && /-dev-/.test(r.tag_name)));
+      applyChannel();
     })
     .catch(() => {});
 
@@ -1451,6 +1526,7 @@
     measureRail();
     fitColumns();
     sizeBrand();
+    showBadge();
   }
 
   const fontsReady = document.fonts ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
