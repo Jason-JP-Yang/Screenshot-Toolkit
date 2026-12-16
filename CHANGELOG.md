@@ -13,6 +13,8 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 - Clicking a screenshot of the website in the corner doubles it where it lies, growing up and to the right from the corner in one smooth spring while the region bar rises above it. It shrinks back after three seconds, when the page scrolls, when the wheel turns, or when a click lands anywhere but on it or its region bar; clicking it again shrinks it at once.
 
+- The website in `docs/web` is published on Cloudflare Workers as static files, set up by `wrangler.jsonc` at the repository root. `main` goes to the site itself, and every other branch gets a preview of its own.
+
 ### Changed
 
 - A screenshot of the website answers the pointer only once it has landed in the corner, not while it is still shrinking out of the full screen. Over the region bar, the pointer closes around the one button under it, and follows it as the bar rearranges, instead of around an empty frame.

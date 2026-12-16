@@ -1,0 +1,6 @@
+// The website in docs/web, served as static files by Cloudflare Workers.
+{
+  "name": "screenshot-toolkit",
+  "compatibility_date": "2026-12-16",
+  "assets": { "directory": "./docs/web" }
+}
