@@ -163,10 +163,10 @@
     on: fine && !reduce,
     pos: 0, target: 0, v: 0, mode: 'free', written: NaN,
     sync() { this.pos = this.target = scrollY; this.v = 0; this.written = NaN; this.mode = 'free'; },
-    cap() { return vh() * (this.mode === 'nav' ? 7 : 3.4); },
+    cap() { return vh() * (this.mode === 'home' ? 16 : this.mode === 'nav' ? 7 : 3.4); },
     input(dy) {
       if (introActive) return;
-      if (this.mode === 'nav') { this.mode = 'free'; this.target = this.pos; }
+      if (this.mode !== 'free') { this.mode = 'free'; this.target = this.pos; }
       const lead = clamp(this.cap(Math.sign(dy)) * 0.55, 140, vh() * 1.4);
       this.target = clamp(this.target + dy, Math.max(this.pos - lead, 0), Math.min(this.pos + lead, maxY()));
     },
@@ -187,7 +187,7 @@
       this.pos = clamp(this.pos + this.v * dt, 0, maxY());
       if (Math.abs(this.target - this.pos) < 0.5 && Math.abs(this.v) < 12) {
         this.pos = this.target; this.v = 0;
-        if (this.mode === 'nav') this.mode = 'free';
+        this.mode = 'free';
       }
       scrollTo(0, this.pos);
       this.written = this.pos;
@@ -443,12 +443,28 @@
     heroFrame.style.fontSize = `${F.toFixed(1)}px`;
   }
 
-  // A pinned page never runs past the window: a column taller than its room is scaled down to fit.
+  // A pinned page never runs past the window: a column taller than its room is scaled down to fit. A chapter's text
+  // opens to its own height, so while one closes and the next opens the two never add up to more than the taller,
+  // and the column is measured with each chapter open in turn.
   function fitColumns() {
     for (const col of $$('[data-fitcol]')) {
       col.style.transform = '';
+      const items = $$('.chapters li', col);
+      for (const li of items) { const p = $('p', li); if (p) p.style.setProperty('--h', `${p.scrollHeight}px`); }
       if (innerWidth <= 900) continue;
-      const need = col.offsetHeight, room = col.parentElement.clientHeight;
+      let need = col.offsetHeight;
+      if (items.length) {
+        const was = items.map((li) => li.classList.contains('is-on'));
+        col.classList.add('is-measure');
+        for (const li of items) {
+          for (const o of items) o.classList.toggle('is-on', o === li);
+          need = Math.max(need, col.offsetHeight);
+        }
+        items.forEach((li, k) => li.classList.toggle('is-on', was[k]));
+        void col.offsetHeight;
+        col.classList.remove('is-measure');
+      }
+      const room = col.parentElement.clientHeight;
       if (need > room && need > 0) col.style.transform = `scale(${(room / need).toFixed(4)})`;
     }
     if (heroInner && heroPin) {
@@ -692,11 +708,13 @@
         f.style.opacity = a;
       };
 
+      // The title leaves the page without the rail's dark halo and gathers it on the way, so it lands wearing it.
       if (c.hero) {
         const R = c.srcLetters.map((l) => l.getBoundingClientRect());
         const g0 = (parseFloat(getComputedStyle(c.src).fontSize) * heroScale) / c.f;
         c.fl.forEach((f, k) => {
           const e = stagger(c.q, k);
+          f.style.setProperty('--glow', sstep(0.1, 0.9, e).toFixed(3));
           const sx = R[k].left + R[k].width / 2, sy = R[k].top + R[k].height / 2;
           const dx = dL + c.offs[k] * sd;
           const cx = lerp(sx, dx, 0.72) + c.jx[k], cy = lerp(sy, dy, 0.2) + c.jy[k];
@@ -767,12 +785,273 @@
     if (!introActive) scroller.to(docTop(target));
   }));
 
+  // On the home page the brand in the bar is a PrtScn key: under the pointer its name turns into the key's label, a
+  // keycap draws itself around the mark and the label, and pressing it takes a screenshot of the page.
+  const brand = heroEl && fine ? $('.nav-brand') : null;
+  const brandName = brand && $(':scope > span', brand);
+  let sizeBrand = () => {};
+  if (brand && brandName) {
+    const toLetters = (root, from = 0) => {
+      let i = from;
+      const walk = (node) => {
+        for (const child of [...node.childNodes]) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            const frag = document.createDocumentFragment();
+            for (const c of child.textContent) {
+              const s = document.createElement('span');
+              s.className = 'bl';
+              s.textContent = c;
+              s.style.setProperty('--i', i++);
+              frag.appendChild(s);
+            }
+            child.replaceWith(frag);
+          } else if (child.nodeType === Node.ELEMENT_NODE) walk(child);
+        }
+      };
+      walk(root);
+    };
+    brandName.className = 'brand-name';
+    toLetters(brandName);
+    const words = document.createElement('span');
+    words.className = 'brand-words';
+    brandName.replaceWith(words);
+    const key = document.createElement('span');
+    key.className = 'brand-key';
+    key.setAttribute('aria-hidden', 'true');
+    key.textContent = 'PrtScn';
+    toLetters(key);
+    words.append(brandName, key);
+    const cap = document.createElement('span');
+    cap.className = 'brand-cap';
+    cap.setAttribute('aria-hidden', 'true');
+    cap.innerHTML = '<svg><path pathLength="100"/><path pathLength="100"/></svg>';
+    brand.prepend(cap);
+    brand.classList.add('is-key');
+    brand.setAttribute('aria-label', 'PrtScn: take a screenshot of this page');
+    const [rimR, rimL] = $$('path', cap);
+    const logo = $(':scope > img', brand);
+    // The rim is two strokes from the middle of the bottom edge, one each way round, meeting at the top.
+    sizeBrand = () => {
+      const b = brand.getBoundingClientRect(), l = logo.getBoundingClientRect();
+      if (!l.width || !key.offsetWidth) return;
+      const right = words.getBoundingClientRect().left + key.offsetLeft + key.offsetWidth;
+      const x = l.left - b.left - 9, W = Math.round(right + 12 - l.left + 9), H = 38, r = 9;
+      brand.style.setProperty('--cx', `${x.toFixed(1)}px`);
+      brand.style.setProperty('--cw', `${W}px`);
+      const m = W / 2;
+      rimR.setAttribute('d', `M${m} ${H - 0.75}H${W - r}A${r - 0.75} ${r - 0.75} 0 0 0 ${W - 0.75} ${H - r}V${r}A${r - 0.75} ${r - 0.75} 0 0 0 ${W - r} 0.75H${m}`);
+      rimL.setAttribute('d', `M${m} ${H - 0.75}H${r}A${r - 0.75} ${r - 0.75} 0 0 1 0.75 ${H - r}V${r}A${r - 0.75} ${r - 0.75} 0 0 1 ${r} 0.75H${m}`);
+    };
+    brand.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (introActive || typeof Capture === 'undefined') return;
+      brand.classList.add('is-down');
+      setTimeout(() => brand.classList.remove('is-down'), 150);
+      Capture.shoot(brand);
+    });
+  }
+
+  // ------------------------------------------------------------ past the ends
+  // At the very top, pulling on down (a finger, or the wheel turned on past the top) draws a key out from under the
+  // bar, its rim closing as the pull deepens; once it is whole it fills with cobalt, and letting go reloads the page.
+  // At the very bottom the same push upward draws a key up from the foot of the window, and letting go runs the page
+  // back to the top. The key's travel is an exponential of the input, so it takes a deliberate pull, and a wheel only
+  // counts if its stream began at that end: momentum carried from further along never becomes a pull.
+  const PULL = { tile: 44, max: 132, arm: 78, rest: 64, resist: 220, gain: 0.55, lock: 8, press: 450, stream: 300, quiet: 220 };
+  const travel = (p) => PULL.max * (1 - Math.exp(-p / PULL.resist));
+  const inputFor = (d) => -PULL.resist * Math.log(1 - Math.min(d, PULL.max - 0.5) / PULL.max);
+  const easeOut3 = (k) => 1 - Math.pow(1 - k, 3);
+  const easeBack = (k) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+  const atEnd = (edge) => (edge === 'top'
+    ? scrollY <= 0.5 && (!scroller.on || scroller.target <= 0.5)
+    : maxY() > 0 && scrollY >= maxY() - 0.5 && (!scroller.on || scroller.target >= maxY() - 0.5));
+
+  function makePull(edge) {
+    const top = edge === 'top';
+    const el = document.createElement('div');
+    el.className = `pull pull-${edge}`;
+    el.setAttribute('aria-hidden', 'true');
+    const glyph = top
+      ? '<path d="M12.2 5.6A5.2 5.2 0 1 0 13.2 9"/><path d="M12.6 2.4v3.4H9.2"/>'
+      : '<path d="M8 13.5V4.5M4 8.2L8 4.2l4 4"/><path d="M3.5 1.8h9"/>';
+    el.innerHTML = '<div class="pull-key"><svg class="pull-rim" viewBox="0 0 44 44">' +
+      (top
+        ? '<path pathLength="100" d="M22 .75H33A10.25 10.25 0 0 1 43.25 11V33A10.25 10.25 0 0 1 33 43.25H22"/><path pathLength="100" d="M22 .75H11A10.25 10.25 0 0 0 .75 11V33A10.25 10.25 0 0 0 11 43.25H22"/>'
+        : '<path pathLength="100" d="M22 43.25H33A10.25 10.25 0 0 0 43.25 33V11A10.25 10.25 0 0 0 33 .75H22"/><path pathLength="100" d="M22 43.25H11A10.25 10.25 0 0 1 .75 33V11A10.25 10.25 0 0 1 11 .75H22"/>') +
+      `</svg><svg class="pull-glyph" viewBox="0 0 16 16">${glyph}</svg>` +
+      '<svg class="pull-spin" viewBox="0 0 44 44"><circle cx="22" cy="22" r="8" pathLength="100"/></svg></div>';
+    document.body.appendChild(el);
+    const rims = $$('.pull-rim path', el), glyphEl = $('.pull-glyph', el);
+    const P = { edge, phase: 'idle', d: 0, armed: false, raf: 0, tween: null };
+
+    P.paint = () => {
+      const busy = P.phase === 'busy';
+      const q = busy ? 1 : Math.min(1, P.d / PULL.arm);
+      const s = 0.7 + 0.3 * (1 - (1 - q) * (1 - q));
+      el.classList.toggle('is-on', P.d > 0.5 || busy);
+      const y = top ? NAV_H - PULL.tile + P.d : vh() - P.d;
+      el.style.transform = `translate3d(-50%, ${y.toFixed(2)}px, 0) scale(${s.toFixed(4)})`;
+      el.style.opacity = Math.min(1, P.d / (PULL.tile * 0.55)).toFixed(3);
+      const off = (100 - q * 100).toFixed(2);
+      for (const r of rims) r.style.strokeDashoffset = off;
+      glyphEl.style.opacity = clamp((q - 0.12) / 0.4, 0, 1).toFixed(3);
+      glyphEl.style.transform = top
+        ? `rotate(${(q * 220 - 220).toFixed(1)}deg)`
+        : `translateY(${((1 - Math.min(1, q / 0.6)) * 7).toFixed(2)}px)`;
+    };
+    P.request = () => {
+      if (P.raf) return;
+      P.raf = requestAnimationFrame((now) => {
+        P.raf = 0;
+        if (P.tween) P.tween(now);
+        P.paint();
+        if (P.tween) P.request();
+      });
+    };
+    P.animate = (to, ms, ease, done) => {
+      const from = P.d;
+      let t0 = 0;
+      P.tween = (now) => {
+        t0 = t0 || now;
+        const k = Math.min(1, (now - t0) / ms);
+        P.d = from + (to - from) * ease(k);
+        if (k < 1) return;
+        P.tween = null;
+        if (done) done();
+      };
+      P.request();
+    };
+    P.arm = (on) => {
+      if (on === P.armed) return;
+      P.armed = on;
+      el.classList.toggle('is-armed', on);
+      if (on) try { if (navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(8); } catch { /* no vibration */ }
+    };
+    P.begin = () => {
+      const input = P.phase === 'settling' ? inputFor(P.d) : 0;
+      P.tween = null;
+      P.phase = 'pulling';
+      return input;
+    };
+    P.to = (p) => { P.d = travel(Math.max(0, p)); P.arm(P.d >= PULL.arm); P.request(); };
+    P.settle = () => {
+      P.phase = 'settling';
+      P.arm(false);
+      P.animate(0, 180 + P.d * 1.2, easeOut3, () => { P.phase = 'idle'; P.d = 0; });
+    };
+    P.release = (commit) => {
+      if (P.phase !== 'pulling') return;
+      if (!commit || !P.armed) { P.settle(); return; }
+      P.phase = 'busy';
+      el.classList.add('is-busy');
+      P.animate(PULL.rest, 420, easeBack);
+      if (top) { setTimeout(() => location.reload(), 240); return; }
+      setTimeout(() => {
+        if (scroller.on) scroller.to(0, 'home'); else scrollTo({ top: 0, behavior: 'smooth' });
+        el.classList.remove('is-busy');
+        P.phase = 'pulling';
+        P.settle();
+      }, 260);
+    };
+    return P;
+  }
+
+  const pulls = { top: makePull('top'), bottom: makePull('bottom') };
+  const pullBusy = () => pulls.top.phase === 'busy' || pulls.bottom.phase === 'busy';
+
+  // Whether a gesture that starts on `target` belongs to the page rather than to a control or a screenshot over it.
+  function pullable(target) {
+    if (introActive) return false;
+    const vv = window.visualViewport;
+    if (vv && (vv.scale > 1.01 || vv.offsetTop > 0.5)) return false;
+    return !(target instanceof Element && target.closest('input, textarea, select, [contenteditable], .shots, .rail-scale, .nav-drop'));
+  }
+
+  const wheel = { last: -Infinity, ok: null, edge: 'top', p: 0, quiet: 0 };
+  addEventListener('wheel', (e) => {
+    if (pullBusy() || e.ctrlKey || e.shiftKey) return;
+    if (e.timeStamp - wheel.last > PULL.stream) wheel.ok = null;
+    wheel.last = e.timeStamp;
+    // A stream is judged by its first vertical movement: a touchpad often opens with a few events that carry none.
+    if (wheel.ok === null) {
+      if (!e.deltaY) return;
+      wheel.edge = e.deltaY < 0 ? 'top' : 'bottom';
+      wheel.ok = Math.abs(e.deltaY) >= Math.abs(e.deltaX) && atEnd(wheel.edge) && pullable(e.target);
+    }
+    if (!wheel.ok) return;
+    const P = pulls[wheel.edge];
+    if (!atEnd(wheel.edge)) { wheel.ok = false; P.release(false); return; }
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vh() : 1;
+    const delta = (wheel.edge === 'top' ? -e.deltaY : e.deltaY) * unit * PULL.gain;
+    if (P.phase !== 'pulling') {
+      if (delta <= 0) return;
+      wheel.p = P.begin();
+    }
+    wheel.p = Math.max(0, wheel.p + delta);
+    P.to(wheel.p);
+    // A touchpad's momentum trails off in sub-pixel steps; only a real movement keeps the pull held.
+    if (Math.abs(e.deltaY) * unit < 2 && wheel.quiet) return;
+    clearTimeout(wheel.quiet);
+    wheel.quiet = setTimeout(() => {
+      wheel.quiet = 0;
+      wheel.ok = false;
+      P.release(true);
+    }, PULL.quiet);
+  }, { passive: true });
+
+  let touch = null;
+  const findTouch = (list) => { for (const t of list) if (t.identifier === touch.id) return t; return null; };
+  document.addEventListener('touchstart', (e) => {
+    if (pullBusy()) return;
+    if (e.touches.length !== 1) {
+      if (touch && touch.edge) pulls[touch.edge].release(false);
+      touch = null;
+      return;
+    }
+    if ((!atEnd('top') && !atEnd('bottom')) || !pullable(e.target)) return;
+    const t = e.touches[0];
+    touch = { id: t.identifier, x: t.clientX, y: t.clientY, at: e.timeStamp, edge: null, base: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!touch) return;
+    const t = findTouch(e.touches);
+    if (!t) return;
+    const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    if (!touch.edge) {
+      if (Math.abs(dx) < PULL.lock && Math.abs(dy) < PULL.lock) return;
+      const edge = dy > 0 ? 'top' : 'bottom';
+      const sel = getSelection();
+      if (Math.abs(dx) > Math.abs(dy) || e.timeStamp - touch.at > PULL.press || (sel && !sel.isCollapsed) || !atEnd(edge)) { touch = null; return; }
+      touch.edge = edge;
+      touch.base = pulls[edge].begin();
+    }
+    const P = pulls[touch.edge];
+    if (!atEnd(touch.edge)) { touch = null; P.release(false); return; }
+    P.to(touch.base + (touch.edge === 'top' ? dy : -dy));
+  }, { passive: true });
+  const touchEnd = (e) => {
+    if (!touch || !findTouch(e.changedTouches)) return;
+    const edge = touch.edge;
+    touch = null;
+    if (edge) pulls[edge].release(e.type === 'touchend');
+  };
+  document.addEventListener('touchend', touchEnd, { passive: true });
+  document.addEventListener('touchcancel', touchEnd, { passive: true });
+
+  // Near either end the browser's own pull and rubber band are off, so a pull reaches only the key.
+  let pullZone = null;
+  function renderPullZone(y) {
+    const on = y < vh() || y > maxY() - vh();
+    if (on !== pullZone) { pullZone = on; html.classList.toggle('pull-zone', on); }
+  }
+
   // ------------------------------------------------------------ the pointer
   // A viewfinder replaces the system cursor. Over text it closes around the word under it, with a caret at the exact
-  // point a drag would start from; over a heading it lays type guides along the line, its cap height and baseline,
-  // and the caret becomes an I-beam between them. A drag frames the selection and stays inside its paragraph; nothing
-  // is copied until asked. Over a control it closes around the control, over a demo it reads the replica's own
-  // coordinates, over a long image the row, and over the ruler the place a drag would take the page to.
+  // point a drag would start from; over a heading it marks the word's cap height and baseline, and the caret becomes
+  // an I-beam between them. Labels, keys, and the opening are not text to select and get neither. A drag frames the
+  // selection and stays inside its paragraph; nothing is copied until asked. Over a control it closes around the
+  // control, over a demo it reads the replica's own coordinates, over a long image the row, and over the ruler the
+  // place a drag would take the page to.
   const cursorEl = $('[data-cursor]'), dotEl = $('[data-cursor-dot]'), tagEl = $('[data-cursor-tag]');
   const cursorOn = !!(cursorEl && dotEl && tagEl) && fine;
   const ptr = { x: -100, y: -100, in: false, down: false, from: null, selecting: false, dirty: false, sy: 0 };
@@ -781,6 +1060,8 @@
   const guide = { l: 0, r: 0, c: 0, b: 0, tl: 0, tr: 0, tc: 0, tb: 0 };
   const HIT = 'a, button, [data-press], .ix, kbd.k, .shot-clip, .cap';
   const HEADING = 'h1, h2, h3, h4, h5, h6';
+  const NOSEL = '.intro, .nav, .rail, .flight, .shots, svg, [data-cursor-tag], .hero-frame.is-flown, .kicker, .tele, .badge, .keystrip, .ch-keys, ' +
+    '.hero-press, .tile-head, .tile-vis, .stats dt, .cl-no, .st-no, .doc-no, .long figcaption, .cue, .foot-mark, .pull';
   const BLOCK = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, figcaption, blockquote, pre, td, th, div, section, article, header, footer';
   let caretEl = null, guideEl = null;
   if (cursorOn) {
@@ -823,11 +1104,12 @@
   // The word under the pointer and the caret position in it: before the character the pointer is on, or after the
   // last one.
   function textAt(x, y) {
+    if (introActive) return null;
     const hit = caretAt(x, y);
     if (!hit || !hit[0] || hit[0].nodeType !== Node.TEXT_NODE) return null;
     const [node, offset] = hit;
     const parent = node.parentElement;
-    if (!parent || parent.closest('.rail, .flight, .shots, svg, [data-cursor-tag], .hero-frame.is-flown')) return null;
+    if (!parent || parent.closest(NOSEL)) return null;
     let word = null;
     if (parent.classList.contains('lt')) {
       const run = [parent];
@@ -851,22 +1133,6 @@
     if (!at) { at = charRect(node, offset - 1, offset, y); cx = at && at.right; }
     if (!at) return null;
     return { parent, word, cx: clamp(cx, word.left, word.right), top: at.top, bottom: at.bottom };
-  }
-
-  // The left and right ends of the heading's line that runs through top..bottom.
-  function lineOf(h, top, bottom) {
-    let l = Infinity, r = -Infinity;
-    const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.textContent.trim()) continue;
-      probe.selectNodeContents(n);
-      for (const q of probe.getClientRects()) {
-        if (q.width <= 0 || Math.min(q.bottom, bottom) - Math.max(q.top, top) < (bottom - top) * 0.5) continue;
-        l = Math.min(l, q.left);
-        r = Math.max(r, q.right);
-      }
-    }
-    return l < r ? [l, r] : null;
   }
 
   let measureCtx = null;
@@ -927,7 +1193,7 @@
         tag = `${String(Math.round(clamp((y - top) / (bottom - top), 0, 1) * 100)).padStart(3, '0')}%`;
       } else if (hit) {
         mode = 'hit';
-        r = grow(hit.getBoundingClientRect(), 6);
+        r = grow((hit.classList.contains('is-key') && hit.querySelector('.brand-cap') || hit).getBoundingClientRect(), 6);
       } else if (frame) {
         const fr = frame.getBoundingClientRect();
         mode = 'screen';
@@ -938,15 +1204,13 @@
         }
       } else if (el) {
         const w = textAt(x, y);
-        const h = w && w.parent.closest(HEADING);
-        const line = h && lineOf(h, w.top, w.bottom);
-        if (line) {
+        if (w && w.parent.closest(HEADING)) {
           mode = 'type';
           const m = metricsOf(w.parent), k = (w.bottom - w.top) / (m.asc + m.desc);
-          const base = w.top + m.asc * k, cap = base - m.cap * k, pad = (base - cap) * 0.2;
+          const base = w.top + m.asc * k, cap = base - m.cap * k, pad = (base - cap) * 0.16;
           bar = [w.cx, cap - pad, base + pad];
           if (box.mode !== 'type') Object.assign(guide, { l: w.cx, r: w.cx, c: cap, b: base });
-          Object.assign(guide, { tl: line[0] - 14, tr: line[1] + 14, tc: cap, tb: base });
+          Object.assign(guide, { tl: w.word.left, tr: w.word.right, tc: cap, tb: base });
           r = { left: w.cx - 6, top: cap, width: 12, height: base - cap };
         } else if (w) {
           mode = 'word';
@@ -984,7 +1248,7 @@
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
       ptr.down = true; ptr.dirty = true;
       const t = e.target;
-      const text = !!(t && t.closest && !t.closest(`${HIT}, .rail-scale, .shots`));
+      const text = !introActive && !!(t && t.closest && !t.closest(`${HIT}, .rail-scale, ${NOSEL}`));
       ptr.from = text ? [e.clientX, e.clientY] : null;
       release();
       if (!text) return;
@@ -1186,6 +1450,7 @@
     size();
     measureRail();
     fitColumns();
+    sizeBrand();
   }
 
   const fontsReady = document.fonts ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
@@ -1214,6 +1479,7 @@
     renderSheets();
     renderHero(dt, y);
     renderRail(dt, y);
+    renderPullZone(y);
     renderCursor(dt);
     requestAnimationFrame(frame);
   }
