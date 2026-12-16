@@ -1,6 +1,6 @@
 # Builds every branch push other than main, which Release builds, and every pull request from a fork: with MSVC, as
 # releases are, and cross-compiled from Linux with clang-cl, so that both keep working. The MSVC build is kept as an
-# artifact for testing.
+# artifact for testing. ccache keeps compiled objects between runs, so unchanged files are not compiled again.
 name: Build
 
 on:
@@ -15,25 +15,42 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CCACHE_DIR: ${{ github.workspace }}/ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 400M
+
 jobs:
   msvc:
     name: MSVC
     # A pull request from a branch of this repository was already built by its push.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: windows-latest
+    env:
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Release's caches from main are found too.
+      - uses: actions/cache@v4
+        with:
+          path: ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
 
       - uses: ilammy/msvc-dev-cmd@v1
 
       - name: Build
         shell: pwsh
         run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          $tools = @('ninja', 'ccache') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
+          if ($tools) { choco install @tools --no-progress -y }
+          ccache --zero-stats | Out-Null
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build
+          ccache --show-stats
 
       - uses: actions/upload-artifact@v4
         with:
@@ -49,10 +66,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install LLVM and xwin
+      - name: Install LLVM, ccache, and xwin
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-tools-20 lld-20 llvm-20 ninja-build
+          sudo apt-get install -y --no-install-recommends clang-tools-20 lld-20 llvm-20 ninja-build ccache
           curl -fsSL https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz |
             sudo tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/xwin'
 
@@ -62,7 +79,17 @@ jobs:
           path: ~/.xwin
           key: xwin-${{ hashFiles('scripts/build.sh') }}
 
+      - uses: actions/cache@v4
+        with:
+          path: ccache
+          key: clang-cl-ccache-${{ github.run_id }}
+          restore-keys: clang-cl-ccache-
+
       - name: Build
         env:
           XWIN_ACCEPT_LICENSE: true
-        run: scripts/build.sh Release
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          ccache --zero-stats > /dev/null
+          scripts/build.sh Release
+          ccache --show-stats
