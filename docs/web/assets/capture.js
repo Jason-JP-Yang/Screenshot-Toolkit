@@ -1,7 +1,8 @@
 // Screenshots of this page, taken the way Screenshot Toolkit takes them: PrtSc (or a keycap on the page) flashes the
 // screen, and the screen itself shrinks into a thumbnail in the bottom-left corner. Thumbnails stack into a deck,
 // the region bar picks Fullscreen, No Menu Bar, or the window under view (← and →), hovering keeps them, a swipe
-// left dismisses one, and each slides away after three seconds. Springs, sizes, and timings are the program's own,
+// left dismisses one, and each slides away after three seconds. A thumbnail answers the pointer only once it has
+// landed; clicking it doubles it in place, until three seconds pass, the page scrolls, or a click lands elsewhere. Springs, sizes, and timings are the program's own,
 // from include/sstk/config and docs/media/source/engine.js.
 const Capture = (() => {
   const TAU = Math.PI * 2;
@@ -10,7 +11,7 @@ const Capture = (() => {
     fade: [0.16, 1], quick: [0.09, 1], capEnter: [0.42, 0.78], capLeave: [0.26, 1], pillLead: [0.24, 0.8],
     pillTrail: [0.34, 0.84], capResize: [0.42, 0.74], slide: [0.34, 0.82], pillMorph: [0.4, 0.8],
   };
-  const DWELL = 3, MAX_W = 340, MAX_H = 160, MARGIN = 16;
+  const DWELL = 3, MAX_W = 340, MAX_H = 160, MARGIN = 16, ZOOM = 2, ZOOM_HOLD = 3;
   const LABEL_FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
   const svgns = 'http://www.w3.org/2000/svg';
   const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
@@ -59,6 +60,7 @@ const Capture = (() => {
       if (Math.abs(this.x - this.target) < 1e-4 && Math.abs(this.v) < 1e-3) { this.x = this.target; this.v = 0; }
     }
     get value() { return this.x; }
+    get goal() { return this.queue.length ? this.queue[this.queue.length - 1].target : this.target; }
     get resting() { return this.x === this.target && this.v === 0 && !this.queue.length; }
     dispose() { springs.delete(this); }
   }
@@ -193,7 +195,7 @@ const Capture = (() => {
   let layer, shadowLayer, cardLayer, flashEl, capsule;
   let cards = [], exiting = [];
   let flashAt = -10;
-  let hoverCard = null, hoverCapsule = false, gesture = null;
+  let hoverCard = null, hoverCapsule = false, gesture = null, zoomed = null, zoomUntil = 0;
   const front = () => cards[cards.length - 1];
 
   function thumbSize(rect) {
@@ -218,11 +220,19 @@ const Capture = (() => {
       this.plane.appendChild(snap);
       this.ringEl = el('div', 'shot-ring', this.clip);
       this.deadline = now + DWELL;
+      this.zoom = 1; this.front = false; this.landed = false;
+      this.clip.style.pointerEvents = 'none';
       bindPointer(this);
     }
 
     source() { return this.regions[this.sel].rect; }
-    displaySize() { return thumbSize(this.source()); }
+    displaySize() {
+      const [w, h] = thumbSize(this.source());
+      if (this.zoom === 1) return [w, h];
+      const H = document.documentElement.clientHeight, W = document.documentElement.clientWidth;
+      const z = Math.max(1, Math.min(this.zoom, (W - 2 * MARGIN) / w, (H - 2 * MARGIN - 60) / h));
+      return [Math.round(w * z), Math.round(h * z)];
+    }
 
     moveTo(rect, depth, spec, delay, inFlight) {
       const src = this.source();
@@ -238,11 +248,14 @@ const Capture = (() => {
       const slim = clamp(Math.min(w, h) / 40, 0.5, 1);
       this.shadow.to(!shown ? 0 : (depth === 0 ? 1 : 0.5) * slim, K.fade, decoration);
       this.opacity.to(shown ? 1 - depth * 0.14 : 0, K.fade);
-      this.clip.style.pointerEvents = depth === 0 ? 'auto' : 'none';
+      this.front = depth === 0;
     }
 
     render() {
       const l = this.l.value, t = this.t.value, r = this.r.value, b = this.b.value;
+      // It takes the pointer only once it has come down into the corner, not on its way there.
+      if (!this.landed && Math.abs(l - this.l.goal) + Math.abs(t - this.t.goal) + Math.abs(r - this.r.goal) + Math.abs(b - this.b.goal) < 3) this.landed = true;
+      this.clip.style.pointerEvents = this.front && this.landed && cards.includes(this) ? 'auto' : 'none';
       const w = Math.max(r - l, 1), h = Math.max(b - t, 1);
       const rad = this.radius.value, op = clamp(this.opacity.value, 0, 1), slide = this.slide.value;
       this.root.style.transform = `translateX(${slide}px)`;
@@ -265,6 +278,7 @@ const Capture = (() => {
       this.shadowEl.remove();
       for (const s of this.springs) s.dispose();
       if (hoverCard === this) hoverCard = null;
+      if (zoomed === this) zoomed = null;
     }
   }
 
@@ -293,7 +307,7 @@ const Capture = (() => {
       const g = gesture;
       gesture = null;
       const dx = e.clientX - g.x;
-      if (!g.moved && e.type === 'pointerup') card.slide.to(0, K.slide);
+      if (!g.moved && e.type === 'pointerup') { card.slide.to(0, K.slide); setZoom(zoomed === card ? null : card); }
       else if (dx < -60 || g.vx < -700) exit(card, 0.9);
       else card.slide.to(0, K.slide);
       wake();
@@ -346,6 +360,16 @@ const Capture = (() => {
     }
 
     widthOf(s, i) { return i === this.sel ? s.activeWidth : 38; }
+
+    // The button under the point, for the page's pointer to close around: a region's icon, or the chosen one's pill.
+    segmentAt(px, py) {
+      const x0 = this.x.value, y0 = this.y.value, rx = px - x0;
+      for (let i = 0; i < this.segments.length; i++) {
+        const s = this.segments[i], w = this.widthOf(s, i), sx = s.x.value;
+        if (rx >= sx && rx < sx + w) return { left: x0 + sx, top: y0 + 3, width: w, height: 28 };
+      }
+      return py >= y0 && py <= y0 + 34 ? { left: x0, top: y0, width: this.width.value, height: 34 } : null;
+    }
 
     arrange(immediate) {
       let x = 3;
@@ -479,10 +503,27 @@ const Capture = (() => {
       if (card === flying) card.moveTo(rect, depth, K.flight, 0.02, true);
       else card.moveTo(rect, depth, spec, 0, false);
     });
-    capsule.moveTo(fr.l, Math.round(H - MARGIN - MAX_H - 9 * Math.min(n - 1, 2) - 10 - 34));
+    capsule.moveTo(fr.l, Math.round(Math.min(H - MARGIN - MAX_H, fr.t) - 9 * Math.min(n - 1, 2) - 10 - 34));
   }
 
+  // The front thumbnail doubled where it lies, growing up and to the right from its corner, and back.
+  function setZoom(card) {
+    if (zoomed === card) return;
+    if (zoomed) zoomed.zoom = 1;
+    zoomed = card && card === front() ? card : null;
+    if (zoomed) { zoomed.zoom = ZOOM; zoomUntil = now + ZOOM_HOLD; }
+    else if (cards.length) front().deadline = Math.max(front().deadline, now + DWELL);
+    layout(K.morph);
+    wake();
+  }
+  addEventListener('pointerdown', (e) => {
+    if (zoomed && !(e.target instanceof Element && e.target.closest('.shot-clip, .cap'))) setZoom(null);
+  }, true);
+  addEventListener('wheel', () => { if (zoomed) setZoom(null); }, { passive: true });
+  addEventListener('scroll', () => { if (zoomed) setZoom(null); }, { passive: true });
+
   function exit(card, opacity) {
+    if (zoomed === card) { zoomed = null; card.zoom = 1; }
     cards = cards.filter((c) => c !== card);
     exiting.push(card);
     card.slide.to(-(card.r.target + 48), K.exit);
@@ -509,6 +550,7 @@ const Capture = (() => {
 
   function shoot(origin) {
     ensureLayer();
+    if (zoomed) { zoomed.zoom = 1; zoomed = null; }
     const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
     const regions = regionsNow(W, H);
     const snap = snapshot(W, H);
@@ -528,6 +570,7 @@ const Capture = (() => {
   // A picture that is already on screen, covering it, taken as a shot: the page's opening uses it.
   function present(snap, dwell = DWELL) {
     ensureLayer();
+    if (zoomed) { zoomed.zoom = 1; zoomed = null; }
     const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
     snap.classList.add('snap');
     Object.assign(snap.style, { position: 'absolute', left: '0px', top: '0px', width: `${W}px`, height: `${H}px` });
@@ -558,7 +601,8 @@ const Capture = (() => {
     const due = timers.filter((t) => t.at <= now);
     timers = timers.filter((t) => t.at > now);
     for (const t of due) t.fn();
-    const holding = hoverCard || hoverCapsule || gesture;
+    if (zoomed && now >= zoomUntil) setZoom(null);
+    const holding = hoverCard || hoverCapsule || gesture || zoomed;
     if (holding) for (const c of cards) c.deadline += dt;
     else for (const c of [...cards]) if (now >= c.deadline) exit(c, 0.86);
     for (const s of springs) s.step(dt);
@@ -592,5 +636,8 @@ const Capture = (() => {
     document.dispatchEvent(new CustomEvent('sstk:press'));
   });
 
-  return { shoot, present, warm: ensureLayer, hasShots: () => cards.length > 0 };
+  return {
+    shoot, present, warm: ensureLayer, hasShots: () => cards.length > 0,
+    barButtonAt: (x, y) => (capsule && capsule.visible ? capsule.segmentAt(x, y) : null),
+  };
 })();

@@ -1193,7 +1193,10 @@
         tag = `${String(Math.round(clamp((y - top) / (bottom - top), 0, 1) * 100)).padStart(3, '0')}%`;
       } else if (hit) {
         mode = 'hit';
-        r = grow((hit.classList.contains('is-key') && hit.querySelector('.brand-cap') || hit).getBoundingClientRect(), 6);
+        // Over the screenshot's region bar it closes around the one button under it, and follows the bar as it moves.
+        const button = hit.classList.contains('cap') && typeof Capture !== 'undefined' ? Capture.barButtonAt(x, y) : null;
+        box.live = !!button || hit.classList.contains('shot-clip');
+        r = button ? grow(button, 2) : grow((hit.classList.contains('is-key') && hit.querySelector('.brand-cap') || hit).getBoundingClientRect(), 6);
       } else if (frame) {
         const fr = frame.getBoundingClientRect();
         mode = 'screen';
@@ -1251,8 +1254,10 @@
       const text = !introActive && !!(t && t.closest && !t.closest(`${HIT}, .rail-scale, ${NOSEL}`));
       ptr.from = text ? [e.clientX, e.clientY] : null;
       release();
-      if (!text) return;
+      // A press anywhere, even where nothing can be selected, lets go of the selection; Shift extends it instead.
       const sel = getSelection();
+      if (sel && !sel.isCollapsed && !e.shiftKey) sel.removeAllRanges();
+      if (!text) return;
       const at = e.shiftKey && sel && sel.anchorNode ? [sel.anchorNode] : caretAt(e.clientX, e.clientY);
       const node = at && at[0];
       const from = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
@@ -1276,8 +1281,9 @@
 
   function renderCursor(dt) {
     if (!cursorOn) return;
-    if (ptr.in && (ptr.dirty || ptr.sy !== scrollY || ptr.selecting)) {
+    if (ptr.in && (ptr.dirty || ptr.sy !== scrollY || ptr.selecting || box.live)) {
       ptr.dirty = false;
+      box.live = false;
       ptr.sy = scrollY;
       target();
     }

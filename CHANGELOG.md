@@ -11,8 +11,12 @@ Built programs are kept per version in the local `release/` folder, created by `
 
 - The website's version badge also offers the developer build, the pre-release of `main`'s newest commit. Under the pointer the badge rolls over to that build's version and date in a deeper cobalt, and the download button below it splits along a slash, its second half downloading the developer build. Pressing the badge switches every download on the page to that build: the button reads Download developer build, the bar's version and Download button follow, and pressing it again switches back.
 
+- Clicking a screenshot of the website in the corner doubles it where it lies, growing up and to the right from the corner in one smooth spring while the region bar rises above it. It shrinks back after three seconds, when the page scrolls, when the wheel turns, or when a click lands anywhere but on it or its region bar; clicking it again shrinks it at once.
+
 ### Changed
 
+- A screenshot of the website answers the pointer only once it has landed in the corner, not while it is still shrinking out of the full screen. Over the region bar, the pointer closes around the one button under it, and follows it as the bar rearranges, instead of around an empty frame.
+- Pressing anywhere on the website lets go of selected text, including on labels and spaces that cannot be selected themselves. Shift and a press still extends it.
 - The Download button in the website's bar is set in the display face instead of spaced-out capitals, with the Windows mark beside it that rolls into a download arrow under the pointer.
 - The Wiki and Developers page titles are no longer cut off at the top and bottom of their letters.
 - Over a heading, the website's pointer marks the cap height and baseline of the word under it, exactly as long as the word, instead of lines running past both ends of the whole line. The lines are solid and thin, and the I-beam between them is slimmer.
