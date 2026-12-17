@@ -1,0 +1,14 @@
+{
+  "name": "Screenshot Toolkit",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "onCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-tools-20 lld-20 llvm-20 clangd-20 cmake ninja-build && curl -fsSL https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-$(uname -m)-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/xwin'",
+  "customizations": {
+    "vscode": {
+      "extensions": ["llvm-vs-code-extensions.vscode-clangd"],
+      "settings": {
+        "clangd.path": "/usr/lib/llvm-20/bin/clangd",
+        "clangd.arguments": ["--compile-commands-dir=build/cross/Release"]
+      }
+    }
+  }
+}
