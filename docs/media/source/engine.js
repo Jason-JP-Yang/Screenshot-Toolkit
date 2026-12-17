@@ -82,6 +82,13 @@ function svgEl(tag, attributes, parent) {
   if (parent) parent.appendChild(e);
   return e;
 }
+// A copy of a node with what its canvases show, which cloneNode leaves blank.
+function cloneDeep(node) {
+  const copy = node.cloneNode(true);
+  const from = node.querySelectorAll('canvas'), to = copy.querySelectorAll('canvas');
+  from.forEach((c, i) => { if (c.width && c.height) to[i].getContext('2d').drawImage(c, 0, 0); });
+  return copy;
+}
 const hex = (c, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 const toward = (from, to, share) => {
   let out = 0;
@@ -329,6 +336,7 @@ class Stage {
     typing.style.opacity = on ? 1 : 0;
     if (on) typing.querySelector('.dots').textContent = '.'.repeat(1 + (Math.floor((clock.now - this.typing[0]) * 3) % 3));
     this.parts.dropzone.style.opacity = clamp(this.drop.value, 0, 1);
+    scene?.render?.(this);
   }
 }
 
@@ -783,7 +791,7 @@ class Sprite {
     this.root = el('div', 'sprite', stage.spriteLayer);
     this.shadowEl = el('div', 'sshadow', this.root);
     Object.assign(this.shadowEl.style, { width: `${this.w}px`, height: `${this.h}px`, borderRadius: '12px' });
-    this.clip = card.clip.cloneNode(true);
+    this.clip = cloneDeep(card.clip);
     this.clip.style.left = '0px'; this.clip.style.top = '0px';
     this.root.appendChild(this.clip);
     this.badgeEl = el('div', 'badge', stage.spriteLayer);

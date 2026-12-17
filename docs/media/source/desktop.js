@@ -257,15 +257,32 @@ function buildNaive(stops, pointer) {
 }
 
 // ---------------------------------------------------------------- the chat
-const MESSAGES = () => [
-  ['NH', '#3e7cb1', 'Noor Haddad', '9:12 AM', 'Layout for the Dolomites piece is on staging. Photos are final, captions still rough.',
-    `<div class="preview"><img src="${PHOTOS.lake}"><div><div class="ps">staging.highline.example</div><div class="pt">Three days on the Alta Via 1</div><div class="pd">Hut to hut from Lago di Braies to Passo Giau.</div></div></div>`],
-  ['TB', '#4d9a6a', 'Theo Brandt', '9:20 AM', 'Route card reads well. Could the elevation chart sit right after Day 2?',
-    '<div class="reacts"><span class="react">👍 2</span><span class="react">🏔️ 1</span></div>'],
-  ['LM', '#a86f45', 'Lina Moretti', '9:31 AM', 'Moved it, and the carousel now opens on the sunrise.',
-    `<div class="thread"><span class="s"><span style="background:#3e7cb1">NH</span><span style="background:#4d9a6a">TB</span></span>3 replies <small>Last reply 9:36 AM</small></div>`],
-  ['TB', '#4d9a6a', 'Theo Brandt', '9:40 AM', 'Can someone send me how the top of the article looks right now?'],
-];
+const STAGING = () => `<div class="preview"><img src="${PHOTOS.lake}"><div><div class="ps">staging.highline.example</div><div class="pt">Three days on the Alta Via 1</div><div class="pd">Hut to hut from Lago di Braies to Passo Giau.</div></div></div>`;
+const NH = ['NH', '#3e7cb1', 'Noor Haddad'], TB = ['TB', '#4d9a6a', 'Theo Brandt'], LM = ['LM', '#a86f45', 'Lina Moretti'], AK = ['AK', '#7b62c9', 'Ari Kade'];
+// What the team has said by the time a demo starts, the message that comes in as it starts, and what is said after
+// the shot is shared. The editing demo has a conversation of its own, about sketching on the story's photograph.
+const CHAT = new URLSearchParams(location.search).get('scene') === 'editing' ? {
+  messages: () => [
+    [...NH, '9:12 AM', 'Alta Via 1 is up on staging. Photos are final, captions still rough.', STAGING()],
+    [...TB, '9:20 AM', 'For Friday’s newsletter I’d like the lake photo drawn on by hand, like we did for Fanes.',
+      '<div class="reacts"><span class="react">👍 2</span><span class="react">✏️ 1</span></div>'],
+    [...LM, '9:31 AM', 'A boat on the water, the route up to the summit, and the title in script?'],
+  ],
+  incoming: [...TB, '9:40 AM', 'Ari, could you rough it out on the page itself? Doesn’t need to be neat.'],
+  sent: 'Something like this?',
+  reply: [...TB, '9:42 AM', 'That’s it. Love the boat, and the purple works.'],
+} : {
+  messages: () => [
+    [...NH, '9:12 AM', 'Layout for the Dolomites piece is on staging. Photos are final, captions still rough.', STAGING()],
+    [...TB, '9:20 AM', 'Route card reads well. Could the elevation chart sit right after Day 2?',
+      '<div class="reacts"><span class="react">👍 2</span><span class="react">🏔️ 1</span></div>'],
+    [...LM, '9:31 AM', 'Moved it, and the carousel now opens on the sunrise.',
+      `<div class="thread"><span class="s"><span style="background:#3e7cb1">NH</span><span style="background:#4d9a6a">TB</span></span>3 replies <small>Last reply 9:36 AM</small></div>`],
+    [...TB, '9:40 AM', 'Can someone send me how the top of the article looks right now?'],
+  ],
+  incoming: [...TB, '9:41 AM', 'Just the browser window is enough.'],
+  sent: 'Here it is.',
+};
 
 function message([ini, color, who, time, text, extra]) {
   return `<div class="msg">${face(ini, color)}<div class="body"><div class="who">${who}<span>${time}</span></div><div class="txt">${text}</div>${extra ?? ''}</div></div>`;
@@ -289,13 +306,14 @@ function buildRelay() {
       <div class="conv-head"><span class="ch">${I.hash('#e9e9ec')}field-notes</span><span class="grow"></span>
         <div class="stack"><span class="s"><span style="background:#3e7cb1">NH</span><span style="background:#4d9a6a">TB</span><span style="background:#a86f45">LM</span></span>8</div>
         <span class="ib">${I.call}</span><span class="ib">${I.info}</span></div>
-      <div class="msgs"><div class="day"><span>Today</span></div>${MESSAGES().map(message).join('')}
-        <div class="incoming" style="height:0;opacity:0">${message(['TB', '#4d9a6a', 'Theo Brandt', '9:41 AM', 'Just the browser window is enough.'])}</div>
+      <div class="msgs"><div class="day"><span>Today</span></div>${CHAT.messages().map(message).join('')}
+        <div class="incoming" style="height:0;opacity:0">${message(CHAT.incoming)}</div>
         <div class="newwrap" style="height:0;opacity:0"><div class="msg">${face('AK', '#7b62c9')}<div class="body">
-          <div class="who">Ari Kade<span>9:41 AM</span></div><div class="txt">Here it is.</div>
+          <div class="who">Ari Kade<span>9:41 AM</span></div><div class="txt">${CHAT.sent}</div>
           <div class="attach"><div class="shot"></div><div class="file">${I.image}Screenshot 2026-12-08 094112.png</div></div></div></div></div>
+        ${CHAT.reply ? `<div class="reply" style="height:0;opacity:0">${message(CHAT.reply)}</div>` : ''}
       </div>
-      <div class="composer"><div class="ph">Message #field-notes</div>
+      <div class="composer"><div class="draft"><div class="dchip"></div></div><div class="ph">Message #field-notes</div><div class="typed"></div>
         <div class="row"><span>${I.plusRound}</span><span>${I.emoji}</span><span>${I.at()}</span><span>${I.clip}</span><span class="grow"></span><span class="send">${I.send}</span></div></div>
       <div class="typing"><b>Theo Brandt</b> is typing<span class="dots">...</span></div>
       <div class="dropzone"><div class="dz"></div><div class="dt"><div class="di">${I.upload}</div>Share in #field-notes</div></div>

@@ -32,6 +32,19 @@ const HAND = (() => {
       [0.80, 1.01], [0.96, 0.88], [1.0, 0.48], [1.0, 0.0]]],
     2: [0.88, [[0.04, 1.12], [0.18, 1.36], [0.42, 1.45], [0.66, 1.32], [0.70, 1.04], [0.52, 0.70], [0.24, 0.34], [0.0, 0.0], [0.36, 0.02], [0.76, 0.0]]],
     ',': [0.30, [[0.10, 0.14], [0.09, -0.02], [0.02, -0.24]]],
+    F: [0.78, [[0.08, 1.42], [0.07, 0.7], [0.06, 0.0]], [[0.09, 1.42], [0.40, 1.44], [0.72, 1.42]], [[0.08, 0.76], [0.32, 0.78], [0.56, 0.77]]],
+    a: [0.82, [[0.62, 0.86], [0.42, 1.0], [0.16, 0.9], [0.02, 0.52], [0.1, 0.14], [0.32, 0.0], [0.54, 0.12], [0.62, 0.5], [0.63, 1.0], [0.62, 0.4], [0.66, 0.06], [0.76, 0.0]]],
+    c: [0.72, [[0.6, 0.84], [0.4, 1.0], [0.14, 0.9], [0.01, 0.52], [0.08, 0.16], [0.3, 0.0], [0.52, 0.04], [0.64, 0.18]]],
+    d: [0.82, [[0.62, 0.86], [0.42, 1.0], [0.16, 0.9], [0.02, 0.52], [0.1, 0.14], [0.32, 0.0], [0.54, 0.12], [0.62, 0.5], [0.64, 1.45], [0.63, 0.7], [0.64, 0.1], [0.74, 0.0]]],
+    k: [0.68, [[0.04, 1.45], [0.03, 0.7], [0.02, 0.0]], [[0.52, 1.0], [0.28, 0.62], [0.05, 0.42], [0.28, 0.4], [0.44, 0.18], [0.6, 0.0]]],
+    s: [0.66, [[0.56, 0.86], [0.36, 1.0], [0.12, 0.92], [0.08, 0.7], [0.26, 0.56], [0.5, 0.44], [0.58, 0.22], [0.42, 0.02], [0.16, 0.0], [0.0, 0.14]]],
+    t: [0.56, [[0.24, 1.38], [0.22, 0.7], [0.22, 0.16], [0.32, 0.0], [0.48, 0.04]], [[0.02, 0.96], [0.24, 0.98], [0.46, 1.0]]],
+    u: [0.82, [[0.02, 1.0], [0.03, 0.4], [0.12, 0.08], [0.32, 0.0], [0.52, 0.1], [0.62, 0.46], [0.63, 1.0], [0.62, 0.4], [0.66, 0.06], [0.76, 0.0]]],
+    y: [0.78, [[0.02, 1.0], [0.06, 0.5], [0.2, 0.16], [0.38, 0.1], [0.56, 0.3], [0.62, 0.7], [0.63, 1.0], [0.62, 0.3], [0.58, -0.2], [0.42, -0.46], [0.18, -0.48], [0.04, -0.36]]],
+    3: [0.82, [[0.06, 1.3], [0.3, 1.45], [0.56, 1.38], [0.64, 1.14], [0.46, 0.84], [0.24, 0.78], [0.48, 0.72], [0.68, 0.48], [0.62, 0.14], [0.38, 0.0], [0.12, 0.04], [0.0, 0.2]]],
+    8: [0.8, [[0.5, 1.3], [0.34, 1.45], [0.12, 1.36], [0.08, 1.12], [0.3, 0.88], [0.56, 0.64], [0.64, 0.3], [0.44, 0.02], [0.18, 0.02], [0.04, 0.3], [0.14, 0.62], [0.42, 0.86], [0.58, 1.12], [0.5, 1.3]]],
+    '!': [0.36, [[0.12, 1.44], [0.1, 0.9], [0.08, 0.4]], [[0.06, 0.08], [0.07, 0.03], [0.08, 0.0]]],
+    '·': [0.4, [[0.16, 0.56], [0.17, 0.52], [0.18, 0.5]]],
     9: [0.86, [[0.64, 1.18], [0.46, 1.44], [0.20, 1.42], [0.04, 1.20], [0.06, 0.94], [0.28, 0.80], [0.54, 0.88], [0.66, 1.10], [0.68, 1.40], [0.66, 0.84],
       [0.60, 0.36], [0.52, 0.0]]],
     ' ': [0.45],
@@ -54,27 +67,31 @@ const HAND = (() => {
     return out;
   }
 
-  // Times along a path, in seconds from its start: `speed` picture pixels a second on the straight, quicker going up by
-  // `rise`, slower round tight turns, easing in over the first few pixels.
-  function timed(path, { speed, rise = 0.8, fall = 0.75, turn = 0.5, ease = 3 }) {
+  // Times along a path the way a hand moves it: fast down straight runs and slow round tight turns, as speed follows the
+  // cube root of the radius of a turn, `unit` pixels of radius going at `speed`; quicker up than down by `rise`; picking
+  // up speed over the first `lead` pixels and, unless the stroke is flicked off, slowing over the last `tail`. Changes of
+  // speed are spread over `blend` pixels, as a hand can't change speed at once.
+  function rhythm(path, { speed, unit = 6, slow = 0.35, fast = 2.4, rise = 0.3, lead = 6, tail = 6, flick = false, blend = 3 }) {
+    const n = path.length, gap = [0], at = [0];
+    for (let i = 1; i < n; i++) { gap.push(Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1])); at.push(at[i - 1] + gap[i]); }
+    const total = at[n - 1];
+    const ramp = (d, len) => { const u = Math.min(Math.max(d / Math.max(len, 1e-6), 0), 1); return u * u * (3 - 2 * u); };
+    const v = path.map((b, i) => {
+      const a = path[Math.max(i - 1, 0)], c = path[Math.min(i + 1, n - 1)];
+      const ux = b[0] - a[0], uy = b[1] - a[1], wx = c[0] - b[0], wy = c[1] - b[1];
+      const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
+      const turn = lu > 1e-6 && lw > 1e-6 ? Math.abs(Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy)) / ((lu + lw) / 2) : 0;
+      const radius = turn > 1e-6 ? 1 / turn : 1e6;
+      const dy = (c[1] - a[1]) / (Math.hypot(c[0] - a[0], c[1] - a[1]) || 1);
+      let f = Math.min(Math.max(Math.cbrt(radius / unit), slow), fast) * (1 - rise * dy);
+      f *= 0.28 + 0.72 * ramp(at[i], lead);
+      if (!flick) f *= 0.3 + 0.7 * ramp(total - at[i], tail);
+      return speed * f;
+    });
+    for (let i = 1; i < n; i++) v[i] += (v[i - 1] - v[i]) * Math.exp(-gap[i] / blend);
+    for (let i = n - 2; i >= 0; i--) v[i] += (v[i + 1] - v[i]) * Math.exp(-gap[i + 1] / blend) * 0.5;
     const times = [0];
-    let travelled = 0;
-    for (let i = 1; i < path.length; i++) {
-      const dx = path[i][0] - path[i - 1][0], dy = path[i][1] - path[i - 1][1];
-      const ds = Math.hypot(dx, dy) || 1e-6;
-      const up = Math.max(-dy / ds, 0), down = Math.max(dy / ds, 0);
-      let bend = 0;
-      if (i + 1 < path.length) {
-        const ex = path[i + 1][0] - path[i][0], ey = path[i + 1][1] - path[i][1];
-        const a = Math.atan2(dy, dx), b = Math.atan2(ey, ex);
-        let d = Math.abs(b - a);
-        if (d > Math.PI) d = 2 * Math.PI - d;
-        bend = d / Math.max(ds, 0.3);
-      }
-      travelled += ds;
-      const v = speed * (1 + rise * up) * (1 - (1 - fall) * down) / (1 + turn * bend * 6) * Math.min(1, 0.35 + 0.65 * travelled / ease);
-      times.push(times[i - 1] + ds / v);
-    }
+    for (let i = 1; i < n; i++) times.push(times[i - 1] + gap[i] / Math.max((v[i - 1] + v[i]) / 2, 1));
     return times;
   }
 
@@ -101,5 +118,5 @@ const HAND = (() => {
     return strokes;
   }
 
-  return { TITLE, text, place, timed, spline };
+  return { TITLE, text, place, rhythm, spline };
 })();

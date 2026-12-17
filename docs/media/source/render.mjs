@@ -152,11 +152,19 @@ async function encode(job) {
     const codec = H264 === 'libx264'
       ? ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(job.crf ?? 21)]
       : ['-c:v', H264, '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', String(job.crf ?? 21), '-b:v', '0', '-spatial-aq', '1'];
+    // A long demo is cut into parts at the times in `split`, each its own file named by "{n}" in "out", since the website's
+    // host serves no file over 25 MiB.
+    const count = Math.round(job.duration * job.fps);
+    const cuts = [0, ...(job.split || []).map((t) => Math.round(t * job.fps)), count];
+    const parts = cuts.slice(1).map((to, i) => ({ from: cuts[i], to, out: path.resolve(here, job.out.replace('{n}', String(i + 1))) }));
     await Promise.all([
-      ffmpeg([...inputs, '-filter_complex', `${graph};[v]${scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p[o]`, '-map', '[o]', '-an', ...codec,
-        '-g', String(job.gop ?? 6), '-bf', '0', '-profile:v', 'high', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out]),
+      ...parts.map((p) => ffmpeg(['-framerate', String(job.fps), '-start_number', String(p.from), '-i', frameFile(job, '%04d'), '-frames:v', String(p.to - p.from),
+        '-vf', `format=rgb24,${scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-an', ...codec,
+        '-g', String(job.gop ?? 6), '-bf', '0', '-profile:v', 'high', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', p.out])),
       job.poster ? ffmpeg(['-i', frameFile(job, 0), '-vf', scale, '-q:v', '3', path.resolve(here, job.poster)]) : null,
     ]);
+    for (const p of parts) console.log(`${elapsed()}  ${job.name} -> ${path.relative(here, p.out)} ${(fs.statSync(p.out).size / 1048576).toFixed(2)} MB`);
+    return;
   } else {
     // H.264 with a silent stereo track, which Instagram and most players expect.
     const audio = inputs.filter((a) => a === '-i').length;

@@ -253,35 +253,48 @@
       [9.1, 'Region', 'The long image, kept as a region'],
     ],
     editing: [
-      [0.88, 'Open', 'Editing panel, Window'],
-      [4.59, 'Crop', 'Custom, 500 × 286'],
-      [6.53, 'Toolbar', 'Standing along the right edge'],
-      [11.49, 'Ink brush', 'Alta Via 1'],
-      [14.33, 'Crayon', 'A yellow sun'],
-      [16.69, 'Zoom', '415%'],
-      [18.57, 'Eraser', 'Along the ridge, 32 px'],
-      [22.42, 'Pencil', '4 birds, 2.2 px'],
-      [24.63, 'Object eraser', 'One bird removed whole'],
-      [27.66, 'Ink pen', 'Tre Cime'],
-      [30.63, 'Monoline', 'The trail, 18 dashes'],
-      [31.33, 'Zoom', '415%'],
-      [32.63, 'Monoline', 'A flag on the summit'],
-      [36.53, 'Ink pen', '2,999 m'],
-      [37.72, 'Highlighter', 'The height, 80%'],
-      [38.46, 'Fit', 'Ctrl 0, 200%'],
-      [40.64, 'Ink brush', '34 px, 45%'],
-      [41.5, 'Color', 'White, from the grid'],
-      [43.25, 'Ink brush', 'Mist over the water'],
-      [44.19, 'Ruler', 'On, level'],
-      [46.02, 'Ruler', 'Turned to 3.0°'],
-      [47.29, 'Monoline', 'Along the ruler'],
-      [49.48, 'Lasso', '9 strokes selected'],
-      [50.61, 'Move', 'Up, clear of the mountains'],
-      [51.39, 'Color', 'Orange, from the grid'],
-      [52.53, 'Undo', 'The new color'],
-      [53.32, 'Redo', 'The new color'],
-      [54.01, 'Fold', 'The toolbar into its button'],
-      [55.33, 'Done', 'Saved and copied'],
+      [0.3, 'Chat', 'Ari, could you rough it out on the page itself?'],
+      [1.15, 'Shot', 'Whole screen, into the editing panel'],
+      [2.97, 'Region', 'Custom, 512 × 460'],
+      [4.61, 'Toolbar', 'Standing along the right edge'],
+      [5.63, 'Zoom', '202%'],
+      [8.92, 'Ink brush', 'Alta Via 1'],
+      [11.39, 'Crayon', 'A yellow sun'],
+      [13.33, 'Zoom', '418%'],
+      [14.81, 'Eraser', 'Along the ridge, 32 px'],
+      [18.34, 'Pencil', '4 birds and a cloud, 2.2 px'],
+      [20.13, 'Object eraser', 'One bird removed whole'],
+      [22.38, 'Ink pen', 'Tre Cime'],
+      [24.21, 'Ink pen', 'The ducks on the lake'],
+      [26.76, 'Monoline', 'The trail, 18 dashes'],
+      [27.3, 'Zoom', '348%'],
+      [28.62, 'Monoline', 'A flag on the summit'],
+      [30.75, 'Ink pen', '2,999 m'],
+      [31.78, 'Highlighter', 'The height, 80%'],
+      [34.2, 'Ink brush', '34 px, 45%'],
+      [34.91, 'Color', 'White, from the grid'],
+      [36.39, 'Ink brush', 'Mist over the water'],
+      [38.39, 'Ink pen', 'Where the walk starts'],
+      [39.91, 'Ink pen', 'A sailboat on the water'],
+      [42.28, 'Ink brush', 'A wash, 8 px, 45%'],
+      [43.44, 'Ink pen', 'From the boat to the house'],
+      [44.52, 'Ruler', 'On, level'],
+      [46.12, 'Ruler', 'Turned to 3.0°'],
+      [47.28, 'Monoline', 'Along the ruler'],
+      [49.03, 'Lasso', '9 strokes selected'],
+      [50.01, 'Move', 'Up, clear of the mountains'],
+      [50.67, 'Color', 'Purple, from the grid'],
+      [51.59, 'Undo', 'The new color'],
+      [52.22, 'Redo', 'The new color'],
+      [55.32, 'Ink pen', '3 days · 38 km'],
+      [55.89, 'Fit', 'Ctrl 0, 140%'],
+      [57.9, 'Highlighter', 'Alta Via 1, and the route'],
+      [60.65, 'Ink pen', 'Friday!'],
+      [61.23, 'Fold', 'The toolbar into its button'],
+      [62.28, 'Done', 'Saved and copied'],
+      [64.71, 'Drop', 'Into the message box in Relay'],
+      [66.13, 'Send', 'Posted in #field-notes'],
+      [67.38, 'Chat', 'That’s it. Love the boat.'],
     ],
   };
 
@@ -292,7 +305,17 @@
       this.n = Math.max(this.chapters.length, 1);
       this.tmax = Number(section.dataset.tmax || 1);
       this.pace = Number(section.dataset.pace || 0.2);
-      this.video = $('video[data-scrub]', section);
+      // A long demo comes in parts, each a video of its own from its moment on.
+      this.videos = $$('video[data-scrub]', section).map((v) => ({ v, from: Number(v.dataset.from || 0), ready: false }));
+      this.shownVideo = 0;
+      // Lines that roll in word by word, one after another, as the demo reaches each.
+      this.rolls = $$('[data-roll]', section).map((el) => ({
+        on: -1,
+        lines: $$(':scope > span', el).map((line) => {
+          line.innerHTML = line.textContent.trim().split(/\s+/).map((w, i) => `<span class="rw" style="--i:${i}"><span>${w}</span></span>`).join(' ');
+          return { line, at: Number(line.dataset.at || 0) };
+        }),
+      }));
       this.stage = $('.story-stage', section);
       this.bar = $('.bar', section);
       this.count = $('[data-count]', section);
@@ -300,7 +323,7 @@
       this.frameEl = $('[data-frame]', section);
       this.logEl = $('[data-log]', section);
       this.log = LOGS[section.id] || [];
-      Object.assign(this, { shown: -1, t: 0, logN: -1, se: 0, loading: false, ready: false });
+      Object.assign(this, { shown: -1, t: 0, logN: -1, se: 0, loading: false });
       if (this.bar) for (const c of this.chapters.slice(1)) {
         const tick = document.createElement('b');
         tick.style.left = `${(c.at / this.tmax) * 100}%`;
@@ -310,13 +333,15 @@
     }
     // The whole file is fetched first, so that every moment can be shown without waiting on the network.
     load() {
-      if (this.loading || !this.video) return;
+      if (this.loading || !this.videos.length) return;
       this.loading = true;
-      const v = this.video;
-      v.addEventListener('loadeddata', () => { this.ready = true; v.classList.add('is-ready'); }, { once: true });
-      fetch(v.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
-        .then((blob) => { v.src = URL.createObjectURL(blob); })
-        .catch(() => { v.preload = 'auto'; v.src = v.dataset.src; });
+      for (const item of this.videos) {
+        const v = item.v;
+        v.addEventListener('loadeddata', () => { item.ready = true; v.classList.add('is-ready'); }, { once: true });
+        fetch(v.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
+          .then((blob) => { v.src = URL.createObjectURL(blob); })
+          .catch(() => { v.preload = 'auto'; v.src = v.dataset.src; });
+      }
     }
     run() { return vh() * this.pace * this.tmax; }
     start() { return docTop(this.section) - vh() * ARM; }
@@ -336,11 +361,19 @@
       const target = clamp(((y - this.start()) / this.run()) * this.tmax, 0, this.tmax);
       this.t += (target - this.t) * (reduce ? 1 : 1 - Math.exp(-dt * 11));
       if (Math.abs(target - this.t) < 2e-3) this.t = target;
-      const v = this.video;
-      if (this.ready && !v.seeking) {
-        const want = Math.min(this.t, (v.duration || this.tmax) - 0.5 / FPS);
+      // The part the moment falls in is shown once it has loaded; the parts before it wait at their ends and those after
+      // at their starts, so crossing from one to the next shows no stale frame.
+      let k = 0;
+      this.videos.forEach((item, i) => { if (item.from <= this.t) k = i; });
+      if (this.videos[k]?.ready) this.shownVideo = k;
+      this.videos.forEach((item, i) => {
+        const v = item.v;
+        v.classList.toggle('is-off', i !== this.shownVideo);
+        if (!item.ready || v.seeking) return;
+        const end = (v.duration || this.tmax) - 0.5 / FPS;
+        const want = i < k ? end : i > k ? 0 : Math.min(this.t - item.from, end);
         if (Math.abs(v.currentTime - want) > 0.5 / FPS) v.currentTime = want;
-      }
+      });
       this.render(this.t);
     }
     render(t) {
@@ -355,6 +388,17 @@
         const fill = i < shown ? 1 : i > shown ? 0 : clamp((t - a) / Math.max(b - a, 1e-3), 0, 1);
         c.li.style.setProperty('--cp', fill.toFixed(4));
       });
+      for (const roll of this.rolls) {
+        let k = 0;
+        roll.lines.forEach((l, i) => { if (l.at <= t + 1e-3) k = i; });
+        if (k === roll.on) continue;
+        roll.on = k;
+        roll.lines.forEach((l, i) => {
+          l.line.classList.toggle('is-in', i === k);
+          l.line.classList.toggle('is-above', i < k);
+          l.line.classList.toggle('is-below', i > k);
+        });
+      }
       if (this.bar) this.bar.style.setProperty('--t', (t / this.tmax).toFixed(4));
       setText(this.tc, stamp(t));
       setText(this.frameEl, `F ${String(Math.round(t * FPS)).padStart(3, '0')}`);

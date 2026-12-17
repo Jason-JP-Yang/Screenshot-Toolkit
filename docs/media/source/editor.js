@@ -165,6 +165,79 @@ class InkLayer {
   drop() { this.floatEl.style.display = 'none'; }
 }
 
+// Markup on the page beside the photograph, where it is light paper and text: laid over it and multiplied with it, as
+// the highlighter is over anything light.
+class PaperInk {
+  constructor(host, rect) {
+    this.rect = rect;
+    this.W = Math.round((rect[2] - rect[0]) * MARK); this.H = Math.round((rect[3] - rect[1]) * MARK);
+    const c = el('canvas', 'ed-paper', host);
+    c.width = this.W; c.height = this.H;
+    Object.assign(c.style, { left: `${rect[0]}px`, top: `${rect[1]}px`, width: `${rect[2] - rect[0]}px`, height: `${rect[3] - rect[1]}px` });
+    this.ctx = c.getContext('2d');
+    this.acc = new Float32Array(this.W * this.H * 4);
+    this.img = new ImageData(this.W, this.H);
+    this.records = [];
+    this.live = null;
+  }
+  contains(x, y) { return x >= this.rect[0] && x < this.rect[2] && y >= this.rect[1] && y < this.rect[3]; }
+  toCanvas(x, y) { return [(x - this.rect[0]) * MARK, (y - this.rect[1]) * MARK]; }
+  lay(s, mask, area, acc) { INK.paint({ ...s, tool: 'monoline' }, mask, area, acc, this.W, this.H); }
+  present(area) {
+    const W = this.W, a = [Math.max(area[0], 0), Math.max(area[1], 0), Math.min(area[2], W), Math.min(area[3], this.H)];
+    if (a[0] >= a[2] || a[1] >= a[3]) return;
+    const L = this.live, d = this.img.data, acc = this.acc;
+    const op = L ? Math.min(Math.max(L.s.opacity, 0), 1) : 0, ink = L ? [(L.s.color >> 16) & 255, (L.s.color >> 8) & 255, L.s.color & 255] : null;
+    for (let y = a[1]; y < a[3]; y++) for (let x = a[0]; x < a[2]; x++) {
+      const i = (y * W + x) * 4;
+      let r = acc[i], g = acc[i + 1], b = acc[i + 2], al = acc[i + 3];
+      if (L) {
+        const k = Math.min(L.mask[y * W + x], 1) * op;
+        if (k > 0) { r = r * (1 - k) + ink[0] * k; g = g * (1 - k) + ink[1] * k; b = b * (1 - k) + ink[2] * k; al = al * (1 - k) + 255 * k; }
+      }
+      if (al <= 0) { d[i + 3] = 0; continue; }
+      const u = 255 / al;
+      d[i] = r * u; d[i + 1] = g * u; d[i + 2] = b * u; d[i + 3] = al;
+    }
+    this.ctx.putImageData(this.img, 0, 0, a[0], a[1], a[2] - a[0], a[3] - a[1]);
+  }
+  rebuild() {
+    this.acc.fill(0);
+    for (const r of this.records) if (r.mask) this.lay(r.s, r.mask, r.area, this.acc);
+    this.present([0, 0, this.W, this.H]);
+  }
+  begin(s) { this.live = { s, trail: INK.newTrail(), mask: new Float32Array(this.W * this.H), shown: null, dirty: true }; }
+  update(finished = false) {
+    const L = this.live;
+    if (!L || (!L.dirty && !finished)) return;
+    L.dirty = false;
+    const s = L.s, full = [0, 0, this.W, this.H], before = s.stamps.length;
+    INK.layStamps(s, L.trail, finished);
+    let redraw = L.trail.reshaped;
+    L.trail.reshaped = false;
+    if (finished && s.mouse && (s.tool === 'pen' || s.tool === 'brush')) { INK.relayStamps(s); redraw = true; }
+    if (redraw) { L.mask.fill(0); INK.drawStamps(s, 0, s.stamps.length, full, L.mask); }
+    else INK.drawStamps(s, Math.max(before - 1, 0), s.stamps.length, full, L.mask);
+    const area = INK.union(L.shown, L.s.bounds || [0, 0, 0, 0]);
+    L.shown = L.s.bounds ? L.s.bounds.slice() : L.shown;
+    this.present(area);
+  }
+  finish() {
+    const L = this.live;
+    this.update(true);
+    if (!L.s.bounds) { this.live = null; return null; }
+    const area = [Math.max(L.s.bounds[0], 0), Math.max(L.s.bounds[1], 0), Math.min(L.s.bounds[2], this.W), Math.min(L.s.bounds[3], this.H)];
+    this.live = null;
+    if (area[0] >= area[2] || area[1] >= area[3]) return null;
+    const sw = area[2] - area[0], mask = new Float32Array(sw * (area[3] - area[1]));
+    for (let y = area[1]; y < area[3]; y++) mask.set(L.mask.subarray(y * this.W + area[0], y * this.W + area[2]), (y - area[1]) * sw);
+    const rec = { s: L.s, mask, area };
+    this.lay(rec.s, mask, area, this.acc);
+    this.present(area);
+    return rec;
+  }
+}
+
 // The markup toolbar: the tools standing in a row with the chosen one raised, the colors, and the fold button; carried
 // by its grip, it settles on an even grid over the screen, or stands along a side when let go near one, its tools
 // pointing to the middle. Folded, it is a round button in the nearest corner showing the tool in hand.
@@ -772,9 +845,11 @@ class Editor {
     this.ringLine = svgEl('path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.4 }, this.ringSvg);
     this.dotHalo = svgEl('circle', { r: 2.6, fill: '#000', 'fill-opacity': 0.38 }, this.ringSvg);
     this.dot = svgEl('circle', { r: 1.3, fill: '#fff' }, this.ringSvg);
-    for (const k of ['openA', 'chromeA', 'land', 'rulerA', 'pivotA']) this[k] = new Spring(0);
+    this.flashEl = el('div', 'ed-flash', this.root);
+    for (const k of ['bodyA', 'outsideA', 'lineA', 'handlesA', 'chromeA', 'land', 'rulerA', 'pivotA']) this[k] = new Spring(0);
     for (const k of ['vs', 'vx', 'vy', 'fl', 'ft', 'fr', 'fb']) this[k] = new Spring(0);
-    this.records = [];
+    this.phase = 'closed';
+    this.records = []; this.texts = [];
     this.undoStack = []; this.redoStack = [];
     this.drag = null;
     this.rulerChosen = false; this.rulerOn = false; this.rulerStowed = true;
@@ -824,39 +899,79 @@ class Editor {
     this.applyView(v, this.frameOf(v, this.crop), EDK.zoom);
   }
 
-  // ------------------------------------------------------------ opening and landing
-  open(card, photo) {
-    this.card = card;
-    this.src = card.region().rect.slice();
+  // ------------------------------------------------------------ opening, choosing, and landing
+  // Opened by the capture keys: the screen as it was, under the flash, shrinks into the panel to have a part chosen.
+  // `photo` is where the article's photograph is on it, and `paper` the page around it that can be marked up too.
+  openChoose(photo, paper) {
+    this.phase = 'choosing';
+    this.src = [0, 0, 1280, 800];
     this.crop = this.src.slice();
+    this.original = this.crop.slice();
     this.visible = true;
     this.root.style.display = 'block';
-    const [l, t, r, b] = this.src;
     this.srcEl = el('div', 'ed-src', this.pic);
-    Object.assign(this.srcEl.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${b - t}px` });
-    const copy = card.snapshot.cloneNode(true);
-    copy.style.cssText = `position:absolute;left:${-l}px;top:${-t}px;width:1280px;height:800px`;
-    this.srcEl.appendChild(copy);
-    const figure = copy.querySelector('.viewport > .page .hl-hero');
+    Object.assign(this.srcEl.style, { left: '0px', top: '0px', width: '1280px', height: '800px' });
+    this.copy = this.S.snapshot();
+    this.srcEl.appendChild(this.copy);
+    const figure = this.copy.querySelector('.viewport > .page .hl-hero');
     this.inkHost = el('div', 'ed-inkhost', null);
     figure.insertBefore(this.inkHost, figure.querySelector('.credit'));
     this.ink = new InkLayer(this.inkHost, photo);
+    this.paper = new PaperInk(this.copy, paper);
     this.scrimEl = el('div', 'ed-scrim', this.srcEl);
     this.ringEl = el('div', 'ed-landring', this.srcEl);
-    card.root.style.visibility = 'hidden';
-    card.shadowEl.style.visibility = 'hidden';
+    this.flashAt = clock.now;
+    this.S.flashAt = clock.now;
     this.S.capsule.hide();
-    const s0 = card.sx.value;
-    const from = { s: s0, x: card.px.value, y: card.py.value };
-    this.applyView(from, this.frameOf(from, this.crop), null);
-    this.radiusFrom = 12 / s0;
-    this.refit(EDK.open);
-    this.openA.snap(0).to(1, EDK.open);
+    const whole = { s: 1, x: 0, y: 0 };
+    this.applyView(whole, this.frameOf(whole, this.src), null);
+    const fit = this.fitView(this.src);
+    this.applyView(fit, this.frameOf(fit, this.src), EDK.open);
+    this.bodyA.to(1, EDK.fade);
     this.chromeA.to(1, EDK.fade, 0.12);
-    this.toolbar.show(0.22);
-    this.capsule.bind(this.regions(), 3);
+    this.showGroups(false, 0.12);
+    this.capsule.bind(this.regions(), 0);
+    this.chooseHover = null;
+    this.inputFrom = clock.now + 0.12;
+  }
+  // The window under the pointer, the smallest if they nest.
+  windowAt(p) {
+    let best = null;
+    for (const r of WINDOWS) {
+      if (r.kind !== 'app') continue;
+      const f = this.frameOf(this.view, r.rect);
+      if (p.x < f[0] || p.x >= f[2] || p.y < f[1] || p.y >= f[3]) continue;
+      if (!best || (r.rect[2] - r.rect[0]) * (r.rect[3] - r.rect[1]) < (best.rect[2] - best.rect[0]) * (best.rect[3] - best.rect[1])) best = r;
+    }
+    return best;
+  }
+  previewChoice(p) {
+    const over = this.windowAt(p);
+    if (over === this.chooseHover) return;
+    this.chooseHover = over;
+    this.applyView(this.view, this.frameOf(this.view, over ? over.rect : this.src), EDK.zoom);
+    this.outsideA.to(over ? 1 : 0, EDK.quick);
+    this.lineA.to(over ? 1 : 0, EDK.quick);
+  }
+  enterEditing(crop) {
+    this.phase = 'editing';
+    this.crop = crop;
+    this.original = crop.slice();
+    this.chooseHover = null;
+    this.toolbar.show(0.08);
+    this.refit(EDK.view);
+    this.outsideA.to(1, EDK.fade); this.lineA.to(1, EDK.fade); this.handlesA.to(1, EDK.fade, 0.08);
+    this.capsule.bind(this.regions(), 0);
+    this.showGroups(true, 0.04);
+    this.inputFrom = clock.now + 0.12;
   }
   regions() { return [{ kind: 'custom', rect: this.crop.slice() }, ...WINDOWS]; }
+  // The screen as edited, for the thumbnail it lands as.
+  bake() {
+    const copy = cloneDeep(this.copy);
+    copy.querySelector('.ed-float')?.remove();
+    return copy;
+  }
   done() {
     const crop = this.crop;
     const [w, h] = thumbSize([0, 0, crop[2] - crop[0], crop[3] - crop[1]]);
@@ -873,7 +988,7 @@ class Editor {
   }
 
   // ------------------------------------------------------------ the document
-  snapshot() { return { records: this.records.slice(), crop: this.crop.slice() }; }
+  snapshot() { return { records: this.records.slice(), texts: this.texts.slice(), crop: this.crop.slice() }; }
   commit(before) { this.undoStack.push(before); this.redoStack = []; }
   applyDocument(target) {
     const cropChanged = target.crop.join() !== this.crop.join();
@@ -881,11 +996,15 @@ class Editor {
     this.records = target.records.slice();
     this.ink.records = this.records;
     this.ink.rebuild();
+    this.texts = target.texts.slice();
+    this.paper.records = this.texts;
+    this.paper.rebuild();
     if (cropChanged) { this.crop = target.crop.slice(); this.capsule.bind(this.regions(), 0); this.refit(EDK.view); }
   }
-  undo() { if (!this.undoStack.length || this.ink.live) return; this.redoStack.push(this.snapshot()); this.applyDocument(this.undoStack.pop()); }
-  redo() { if (!this.redoStack.length || this.ink.live) return; this.undoStack.push(this.snapshot()); this.applyDocument(this.redoStack.pop()); }
-  changed() { return this.records.length > 0 || this.crop.join() !== this.src.join(); }
+  busy() { return this.ink.live || this.paper.live; }
+  undo() { if (!this.undoStack.length || this.busy()) return; this.redoStack.push(this.snapshot()); this.applyDocument(this.undoStack.pop()); }
+  redo() { if (!this.redoStack.length || this.busy()) return; this.undoStack.push(this.snapshot()); this.applyDocument(this.redoStack.pop()); }
+  changed() { return this.records.length > 0 || this.texts.length > 0 || this.crop.join() !== this.original.join(); }
   inkTool() { return INK.isInk(this.tools.tool) ? this.tools.tool : this.tools.lastInk; }
 
   // ------------------------------------------------------------ the pointer, as the panel takes it
@@ -910,6 +1029,12 @@ class Editor {
     if (p.y < ED.margin + ED.button && p.x > 520 && p.x < 760) { this.drag = { kind: 'swallow' }; return; }
     if (tb.contains(p)) { this.drag = { kind: 'toolbar' }; this.toolbarEvent(tb.press(p)); return; }
     if (tb.pop) { tb.closePopover(); this.drag = { kind: 'swallow' }; return; }
+    if (clock.now < this.inputFrom) { this.drag = { kind: 'swallow' }; return; }
+    if (this.phase === 'choosing') {
+      const f = this.frameOf(this.view, this.src);
+      this.drag = { kind: 'choose', from: [Math.round(clamp(p.x, f[0], f[2])), Math.round(clamp(p.y, f[1], f[3]))], moved: false };
+      return;
+    }
     const edges = this.handleAt(p);
     if (edges) { this.beginCrop(edges, p); return; }
     if (this.onRuler(p)) { this.drag = { kind: 'ruler', last: { x: p.x, y: p.y } }; return; }
@@ -931,7 +1056,14 @@ class Editor {
     const d = this.drag;
     if (!d) return;
     if (d.kind === 'toolbar') this.toolbarEvent(this.toolbar.drag(p));
-    else if (d.kind === 'crop') this.dragCrop(p);
+    else if (d.kind === 'choose') {
+      if (!d.moved && Math.abs(p.x - this.pressAt.x) <= 4 && Math.abs(p.y - this.pressAt.y) <= 4) return;
+      d.moved = true;
+      const f = this.frameOf(this.view, this.src), x = clamp(p.x, f[0], f[2]), y = clamp(p.y, f[1], f[3]);
+      this.applyView(this.view, [Math.min(d.from[0], x), Math.min(d.from[1], y), Math.max(d.from[0], x), Math.max(d.from[1], y)], null);
+      this.outsideA.to(1, EDK.quick); this.lineA.to(1, EDK.quick);
+      this.chooseHover = 'drag';
+    } else if (d.kind === 'crop') this.dragCrop(p);
     else if (d.kind === 'draw') this.addPoint(p, time, false);
     else if (d.kind === 'objectErase') { const at = this.toPlane(p.x, p.y); this.eraseAlong(d.last, at); d.last = at; }
     else if (d.kind === 'lasso') {
@@ -954,16 +1086,23 @@ class Editor {
     if (!d) return;
     if (d.kind === 'chrome') { this.buttons[d.button].press.to(1, EDK.press); if (this.buttonUnder(p) === d.button) this.act(d.button); }
     else if (d.kind === 'toolbar') this.toolbarEvent(this.toolbar.release());
-    else if (d.kind === 'crop') this.endCrop(d);
+    else if (d.kind === 'choose') {
+      const f = this.frame;
+      if (d.moved && f[2] - f[0] >= 8 && f[3] - f[1] >= 8) {
+        const [l, t] = this.toPlane(f[0], f[1]), [r, b] = this.toPlane(f[2], f[3]);
+        this.enterEditing([Math.max(Math.round(l), 0), Math.max(Math.round(t), 0), Math.min(Math.round(r), 1280), Math.min(Math.round(b), 800)]);
+      } else this.enterEditing((this.windowAt(p) || WINDOWS[0]).rect.slice());
+    } else if (d.kind === 'crop') this.endCrop(d);
     else if (d.kind === 'draw') this.endStroke(p, time);
     else if (d.kind === 'objectErase') { if (this.records.length !== d.before.records.length) this.commit(d.before); }
     else if (d.kind === 'lasso') this.endLasso();
     else if (d.kind === 'move') this.endMove();
   }
   hover(p) {
+    if (this.phase === 'choosing' && !this.drag && clock.now >= this.inputFrom) this.previewChoice(p);
     this.toolbar.hover(p);
     for (const [name, b] of Object.entries(this.buttons)) {
-      const over = this.chromeA.value > 0.9 && p.x >= b.x && p.x < b.x + b.w && p.y >= ED.margin && p.y < ED.margin + ED.button && b.enabled;
+      const over = this.chromeA.value > 0.9 && b.group.shown && p.x >= b.x && p.x < b.x + b.w && p.y >= ED.margin && p.y < ED.margin + ED.button && b.enabled;
       if (b.hover.target !== (over ? 1 : 0)) b.hover.to(over ? 1 : 0, EDK.quick);
     }
   }
@@ -1043,10 +1182,12 @@ class Editor {
     }
     this.smoothed = this.snapToRuler(p.x, p.y);
     const [px, py] = this.toPlane(this.smoothed[0], this.smoothed[1]);
-    const [x, y] = this.ink.toCanvas(px, py);
-    if (ink) s.tone = INK.tone(this.ink.photo, this.ink.W, this.ink.H, x, y, Math.max(s.width * 2, 16 * MARK));
+    const R = this.ink.rect;
+    this.layer = ink && this.paper.contains(px, py) && !(px >= R[0] && px < R[2] && py >= R[1] && py < R[3]) ? this.paper : this.ink;
+    const [x, y] = this.layer.toCanvas(px, py);
+    if (ink && this.layer === this.ink) s.tone = INK.tone(this.ink.photo, this.ink.W, this.ink.H, x, y, Math.max(s.width * 2, 16 * MARK));
     s.points.push({ x, y, pressure: 0.5, time });
-    this.ink.begin(s);
+    this.layer.begin(s);
     this.drag = { kind: 'draw' };
   }
   snapToRuler(x, y) {
@@ -1056,13 +1197,13 @@ class Editor {
     return [R.cx + u * c - v * s, R.cy + u * s + v * c];
   }
   addPoint(p, time, last) {
-    const L = this.ink.live;
+    const L = this.layer.live;
     if (!L) return;
     const screen = this.snapToRuler(p.x, p.y);
     if (last) this.smoothed = screen;
     else { this.smoothed[0] += (screen[0] - this.smoothed[0]) * 0.55; this.smoothed[1] += (screen[1] - this.smoothed[1]) * 0.55; }
     const [px, py] = this.toPlane(this.smoothed[0], this.smoothed[1]);
-    const [x, y] = this.ink.toCanvas(px, py);
+    const [x, y] = this.layer.toCanvas(px, py);
     const pts = L.s.points, prev = pts[pts.length - 1];
     time = Math.max(time, prev.time);
     if (Math.hypot(x - prev.x, y - prev.y) < 0.3) {
@@ -1077,9 +1218,10 @@ class Editor {
   endStroke(p, time) {
     this.addPoint(p, time, true);
     const before = this.snapshot();
-    const rec = this.ink.finish();
+    const rec = this.layer.finish();
     this.rulerEdge = 0;
     if (!rec) return;
+    if (this.layer === this.paper) { this.texts.push(rec); this.paper.records = this.texts; this.commit(before); return; }
     this.records.push(rec);
     if (rec.s.tool === 'eraser') this.cutByEraser();
     this.ink.records = this.records;
@@ -1184,18 +1326,22 @@ class Editor {
       return c;
     };
     this.buttons = {};
-    const close = button(16, 40);
-    this.buttons.close = { el: close, x: 16, w: 40, icon: iconIn(close, 'close', PAL.ink, 0) };
-    const history = button(66, 120);
-    this.buttons.reset = { el: history, x: 66, w: 40, icon: iconIn(history, 'reset', PAL.ink, 0) };
-    this.buttons.undo = { el: history, x: 106, w: 40, icon: iconIn(history, 'undo', PAL.ink, 40) };
-    this.buttons.redo = { el: history, x: 146, w: 40, icon: iconIn(history, 'redo', PAL.ink, 80) };
-    const turns = button(1134, 80);
-    this.buttons.rotateRight = { el: turns, x: 1134, w: 40, icon: iconIn(turns, 'rotateRight', PAL.ink, 0) };
-    this.buttons.rotateLeft = { el: turns, x: 1174, w: 40, icon: iconIn(turns, 'rotateLeft', PAL.ink, 40) };
-    const done = button(1224, 40, 'done');
-    this.buttons.done = { el: done, x: 1224, w: 40, icon: iconIn(done, 'done', 0xFFFFFF, 0) };
+    // Each group of buttons comes in on its own; the first, Close, is all there is while a part is chosen.
+    this.groups = [];
+    const group = (x, w, cls) => { const g = { el: button(x, w, cls), shown: false, alpha: new Spring(0), rise: new Spring(0) }; this.groups.push(g); return g; };
+    const close = group(16, 40);
+    this.buttons.close = { group: close, x: 16, w: 40, icon: iconIn(close.el, 'close', PAL.ink, 0) };
+    const history = group(66, 120);
+    this.buttons.reset = { group: history, x: 66, w: 40, icon: iconIn(history.el, 'reset', PAL.ink, 0) };
+    this.buttons.undo = { group: history, x: 106, w: 40, icon: iconIn(history.el, 'undo', PAL.ink, 40) };
+    this.buttons.redo = { group: history, x: 146, w: 40, icon: iconIn(history.el, 'redo', PAL.ink, 80) };
+    const turns = group(1134, 80);
+    this.buttons.rotateRight = { group: turns, x: 1134, w: 40, icon: iconIn(turns.el, 'rotateRight', PAL.ink, 0) };
+    this.buttons.rotateLeft = { group: turns, x: 1174, w: 40, icon: iconIn(turns.el, 'rotateLeft', PAL.ink, 40) };
+    const done = group(1224, 40, 'done');
+    this.buttons.done = { group: done, x: 1224, w: 40, icon: iconIn(done.el, 'done', 0xFFFFFF, 0) };
     for (const b of Object.values(this.buttons)) {
+      b.el = b.group.el;
       b.veil = el('i', 'ed-veil', b.el);
       Object.assign(b.veil.style, { left: `${b.x - parseFloat(b.el.style.left)}px`, width: `${b.w}px` });
       b.hover = new Spring(0); b.press = new Spring(1); b.shown = new Spring(1); b.enabled = true;
@@ -1204,9 +1350,18 @@ class Editor {
     this.capsule = new Capsule({ fx: this.capsuleHost });
     this.capsule.moveTo(0, 0);
   }
+  showGroups(everything, delay) {
+    this.groups.forEach((g, i) => {
+      if (g.shown || (i && !everything)) return;
+      g.shown = true;
+      if (g.alpha.value < 0.02) g.rise.snap(-10);
+      g.alpha.to(1, EDK.fade, delay + (i ? 0.03 * i : 0));
+      g.rise.to(0, EDK.toolbar, delay + (i ? 0.03 * i : 0));
+    });
+  }
   buttonUnder(p) {
     if (this.chromeA.value < 0.9) return null;
-    for (const [name, b] of Object.entries(this.buttons)) if (b.enabled && p.x >= b.x && p.x < b.x + b.w && p.y >= ED.margin && p.y < ED.margin + ED.button) return name;
+    for (const [name, b] of Object.entries(this.buttons)) if (b.enabled && b.group.shown && p.x >= b.x && p.x < b.x + b.w && p.y >= ED.margin && p.y < ED.margin + ED.button) return name;
     return null;
   }
   buttonAt(name) { const b = this.buttons[name]; return [b.x + b.w / 2, ED.margin + ED.button / 2]; }
@@ -1324,23 +1479,26 @@ class Editor {
   render() {
     if (!this.visible) return;
     const S = this.S;
-    const o = clamp(this.openA.value, 0, 1), land = clamp(this.land.value, 0, 1);
-    this.bodyEl.style.opacity = (Math.min(o * 1.4, 1) * (1 - land)).toFixed(3);
+    const land = clamp(this.land.value, 0, 1), keep = 1 - land;
+    const ft = clock.now - this.flashAt;
+    this.flashEl.style.opacity = ft < 0.06 ? 0.26 * smooth(ft / 0.06) : Math.max(springStep(0.26, 0, 0, K.flashFall, ft - 0.06)[0], 0);
+    this.bodyEl.style.opacity = (clamp(this.bodyA.value, 0, 1) * keep).toFixed(3);
     const s = this.vs.value;
     this.pic.style.transform = `translate(${this.vx.value}px, ${this.vy.value}px) scale(${s})`;
     const f = [this.fl.value, this.ft.value, this.fr.value, this.fb.value];
     const [cl, ct] = this.toPlane(f[0], f[1]), [cr, cb] = this.toPlane(f[2], f[3]);
     const [l, t] = this.src;
-    const radius = this.landing ? (12 / s) * land : this.radiusFrom * (1 - o);
+    const radius = this.landing ? (12 / s) * land : 0;
     if (this.landing) {
       this.srcEl.style.clipPath = `inset(${ct - t}px ${this.src[2] - cr}px ${this.src[3] - cb}px ${cl - l}px round ${radius}px)`;
       Object.assign(this.ringEl.style, { left: `${cl - l}px`, top: `${ct - t}px`, width: `${cr - cl}px`, height: `${cb - ct}px`,
         borderRadius: `${radius}px`, boxShadow: `inset 0 0 0 ${2 / s}px rgba(255,255,255,${land})` });
-    } else this.srcEl.style.borderRadius = `${radius}px`;
+    }
     Object.assign(this.scrimEl.style, { left: `${cl - l}px`, top: `${ct - t}px`, width: `${cr - cl}px`, height: `${cb - ct}px`,
-      boxShadow: `0 0 0 6000px rgba(0,0,0,${(0.66 * Math.min(o * 1.5, 1) * (1 - land)).toFixed(3)})` });
+      boxShadow: `0 0 0 6000px rgba(0,0,0,${(0.66 * clamp(this.outsideA.value, 0, 1) * keep).toFixed(3)})` });
     // The frame and its handles, in screen pixels on the picture as it stands.
-    this.handles.style.opacity = (clamp((o - 0.6) / 0.4, 0, 1) * (1 - land)).toFixed(3);
+    this.frameEl.style.opacity = (clamp(this.lineA.value, 0, 1) * keep).toFixed(3);
+    for (const e of [...this.corners, ...this.edges]) e.style.opacity = (clamp(this.handlesA.value, 0, 1) * keep).toFixed(3);
     Object.assign(this.landShadow.style, { left: `${f[0]}px`, top: `${f[1]}px`, width: `${f[2] - f[0]}px`, height: `${f[3] - f[1]}px`, borderRadius: `${radius * s}px`,
       boxShadow: `0 5px 18px rgba(0,0,0,${0.26 * land}), 0 1px 3px rgba(0,0,0,${0.14 * land})` });
     Object.assign(this.frameEl.style, { left: `${f[0]}px`, top: `${f[1]}px`, width: `${f[2] - f[0]}px`, height: `${f[3] - f[1]}px` });
@@ -1349,9 +1507,8 @@ class Editor {
     const es = [[(f[0] + f[2]) / 2, f[1]], [f[2], (f[1] + f[3]) / 2], [(f[0] + f[2]) / 2, f[3]], [f[0], (f[1] + f[3]) / 2]];
     this.edges.forEach((e, i) => { e.style.transform = `translate(${es[i][0]}px, ${es[i][1]}px)`; });
     // Controls.
-    const ca = clamp(this.chromeA.value, 0, 1);
-    this.chrome.style.opacity = ca;
-    this.chrome.style.transform = `translateY(${(1 - ca) * -10}px)`;
+    this.chrome.style.opacity = clamp(this.chromeA.value, 0, 1);
+    for (const g of this.groups) Object.assign(g.el.style, { opacity: clamp(g.alpha.value, 0, 1).toFixed(3), transform: `translateY(${g.rise.value.toFixed(2)}px)` });
     this.capsule.render();
     this.capsule.root.style.transform = `translate(${640 - this.capsule.width.value / 2}px, 19px)`;
     this.capsule.root.style.opacity = 1;
@@ -1363,6 +1520,7 @@ class Editor {
     this.toolbar.render();
     this.renderRuler();
     this.ink.update();
+    this.paper.update();
     this.renderLasso();
     this.renderRing();
   }
@@ -1405,6 +1563,7 @@ class Editor {
     const overPic = p.x >= this.fl.value && p.x < this.fr.value && p.y >= this.ft.value && p.y < this.fb.value;
     let cursor = 'arrow', ring = false;
     if (this.landing) cursor = 'arrow';
+    else if (this.phase === 'choosing') cursor = overControls ? 'arrow' : 'cross';
     else if (d && d.kind === 'crop') cursor = (d.edges & 5) && (d.edges & 10) ? (d.edges === 3 || d.edges === 12 ? 'nwse' : 'nesw') : (d.edges & 5) ? 'ew' : 'ns';
     else if ((d && (d.kind === 'ruler' || d.kind === 'move')) || (d && d.kind === 'toolbar' && tb.gripping)) cursor = 'move';
     else if (!d && tb.onGrip(p)) cursor = 'move';

@@ -197,7 +197,7 @@ blockquote { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; marg
 .preview .pt { font: 600 13px var(--ui); color: #6fa8ff; }
 .preview .pd { font: 12px/1.35 var(--ui); color: #a9a9b0; }
 .preview .ps { font: 11px var(--ui); color: #8b8b93; }
-.newwrap, .incoming { overflow: hidden; flex: none; }
+.newwrap, .incoming, .reply { overflow: hidden; flex: none; }
 .attach { margin-top: 6px; width: 228px; border-radius: 9px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .1); background: #232429; }
 .attach .shot { position: relative; width: 228px; height: 218px; overflow: hidden; background: #fff; }
 .attach .file { display: flex; align-items: center; gap: 7px; padding: 7px 9px; font: 11.5px var(--ui); color: #b9b9c0; border-top: 1px solid rgba(255, 255, 255, .08); white-space: nowrap; }
@@ -207,6 +207,12 @@ blockquote { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; marg
 .composer .row span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 12px; }
 .composer .row .grow { flex: 1; }
 .composer .row .send { width: 30px; border-radius: 6px; background: rgba(255, 255, 255, .06); }
+.composer .row .send.on { background: #5b4fd8; }
+.composer .draft { height: 0; overflow: hidden; }
+.composer .dchip { position: relative; margin: 10px 0 0 12px; width: 74px; height: 64px; border-radius: 8px; overflow: hidden; background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+.composer .typed { display: none; padding: 10px 12px 0; font: 13.5px var(--ui); color: #ececf0; white-space: nowrap; }
+.composer .typed i { display: inline-block; width: 1px; height: 16px; margin-left: 1px; vertical-align: -3px; background: #ececf0; }
 .typing { position: absolute; left: 16px; bottom: 6px; font: 11.5px var(--ui); color: #8b8b93; opacity: 0; }
 .typing b { font-weight: 600; color: #c9c9cf; }
 .dropzone { position: absolute; inset: 50px 0 0 0; background: rgba(24, 25, 30, .9); display: grid; place-items: center; opacity: 0; z-index: 6; }
@@ -271,6 +277,8 @@ blockquote { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; marg
 .ed-inkhost { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .ed-ink { position: absolute; left: 0; top: 0; }
 .ed-float { position: absolute; display: none; transform-origin: 0 0; }
+.ed-paper { position: absolute; mix-blend-mode: multiply; }
+.ed-flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
 .ed-lasso, .ed-ring { position: absolute; left: 0; top: 0; overflow: visible; }
 .ed-scrim, .ed-landring, .ed-shadow { position: absolute; pointer-events: none; }
 .ed-handles { position: absolute; left: 0; top: 0; }
