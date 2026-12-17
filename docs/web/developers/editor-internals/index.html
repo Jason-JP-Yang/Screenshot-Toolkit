@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- meta -->
+<title>How the editing panel works · Screenshot Toolkit Developers</title>
+<meta name="description" content="The editing panel lives in src/editor/. Editor owns the panel and its phases; the other files each hold one part of it.">
+<link rel="canonical" href="https://screenshot-toolkit.jason-yang.top/developers/editor-internals/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Screenshot Toolkit">
+<meta property="og:title" content="How the editing panel works · Screenshot Toolkit Developers">
+<meta property="og:description" content="The editing panel lives in src/editor/. Editor owns the panel and its phases; the other files each hold one part of it.">
+<meta property="og:url" content="https://screenshot-toolkit.jason-yang.top/developers/editor-internals/">
+<meta property="og:image" content="https://screenshot-toolkit.jason-yang.top/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"How the editing panel works","description":"The editing panel lives in src/editor/. Editor owns the panel and its phases; the other files each hold one part of it.","url":"https://screenshot-toolkit.jason-yang.top/developers/editor-internals/","inLanguage":"en","image":"https://screenshot-toolkit.jason-yang.top/media/og.jpg","author":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"publisher":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"Screenshot Toolkit","url":"https://screenshot-toolkit.jason-yang.top/"},"about":{"@type":"SoftwareApplication","name":"Screenshot Toolkit","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Screenshot Toolkit","item":"https://screenshot-toolkit.jason-yang.top/"},{"@type":"ListItem","position":2,"name":"Developers","item":"https://screenshot-toolkit.jason-yang.top/developers/"},{"@type":"ListItem","position":3,"name":"How the editing panel works","item":"https://screenshot-toolkit.jason-yang.top/developers/editor-internals/"}]}]}</script>
+<!-- /meta -->
+<meta name="theme-color" content="#0c0d0f">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" href="../../assets/site.css" as="style" fetchpriority="high">
+<link rel="preload" href="../../assets/site.js" as="script" fetchpriority="high">
+<style>
+html { background: #0c0d0f; }
+html.is-boot body > :not(.boot) { visibility: hidden; }
+.boot { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0d0f; transition: opacity .26s ease; }
+.boot.is-gone { opacity: 0; pointer-events: none; }
+.boot i { display: block; width: 260px; height: 4px; border-radius: 2px; overflow: hidden; background: #2a2b30; opacity: 0; transition: opacity .26s ease; }
+.boot.is-slow i { opacity: 1; }
+.boot b { display: block; height: 100%; background: #f3f2ef; transform: translateX(-100%); }
+</style>
+<script>
+// The page stays black until what its first screen needs is in, as on the home page, whose head explains it.
+(() => {
+  const d = document, h = d.documentElement;
+  const css = ['../../assets/site.css', 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap'];
+  const js = ['../../assets/site.js'];
+  const faces = ['300 1em Newsreader', 'italic 300 1em Newsreader', '400 1em "Schibsted Grotesk"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"', '400 1em "IBM Plex Mono"', '760 1em Archivo'];
+  let done = 0, next = null, shown = 0, speed = 0, slow = false, full = 0;
+  const total = css.length + js.length + faces.length + 1, t0 = performance.now();
+  const tick = () => { done++; };
+  h.classList.add('is-boot');
+  const styled = Promise.all(css.map((href, i) => new Promise((ok) => {
+    const l = d.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (!i) l.fetchPriority = 'high';
+    l.onload = l.onerror = () => { tick(); ok(); };
+    d.head.appendChild(l);
+  })));
+  const parsed = new Promise((ok) => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', ok, { once: true }) : ok()));
+  Promise.all([styled, parsed]).then(() => {
+    for (const src of js) {
+      const s = d.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = s.onerror = tick;
+      d.body.appendChild(s);
+    }
+  });
+  const fonts = styled.then(() => (d.fonts ? Promise.all(faces.map((f) => d.fonts.load(f).then(tick, tick))) : faces.forEach(tick)));
+  const end = () => {
+    h.classList.remove('is-boot');
+    const go = next;
+    next = () => {};
+    const el = d.querySelector('[data-boot]');
+    if (!slow) { if (el) el.remove(); go(); return; }
+    el.classList.add('is-gone');
+    setTimeout(() => { el.remove(); go(); }, 260);
+  };
+  let last = t0;
+  const step = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.1), el = d.querySelector('[data-boot]');
+    last = now;
+    if (!slow && now - t0 > 3000 && el) { slow = true; el.classList.add('is-slow'); }
+    if (slow) {
+      const w = (2 * Math.PI) / 0.55, a = shown - Math.max(done / total, shown), e = Math.exp(-w * dt), b = speed + w * a;
+      shown = shown - a + (a + b * dt) * e;
+      speed = (b - w * (a + b * dt)) * e;
+      el.firstElementChild.firstElementChild.style.transform = `translateX(${((Math.min(shown, 1) - 1) * 100).toFixed(2)}%)`;
+    }
+    if (next && (!slow || shown > 0.995)) {
+      if (!slow || (full = full || now) < now - 200) { end(); return; }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  window.SSTK_BOOT = {
+    fonts: Promise.race([fonts, new Promise((r) => setTimeout(r, 15000))]),
+    finish(go) { done = Math.max(done + 1, total); next = go; },
+  };
+})();
+</script>
+<noscript><link rel="stylesheet" href="../../assets/site.css"></noscript>
+</head>
+<body>
+
+<div class="boot" data-boot aria-hidden="true"><i><b></b></i></div>
+
+<header class="nav" data-nav>
+  <a class="nav-brand" href="../../" aria-label="Screenshot Toolkit home">
+    <img src="../../assets/logo.svg" width="26" height="26" alt="">
+    <span>Screenshot <i>Toolkit</i></span>
+  </a>
+  <nav class="nav-links" aria-label="Site">
+    <a class="nav-link" href="../../">Home</a>
+    <a class="nav-link" href="../../wiki/">Wiki</a>
+    <a class="nav-link is-on" href="../">Developers</a>
+    <div class="nav-menu" data-menu>
+      <button class="nav-link" type="button" aria-expanded="false">Resources<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="nav-drop">
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </nav>
+  <span class="nav-ver">v<span data-version>1.1.0</span></span>
+  <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
+    <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><span class="cta-ic" aria-hidden="true"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg><svg viewBox="0 0 13 13"><path d="M6.5 1.2v7.6M3.2 5.6l3.3 3.3 3.3-3.3M1.8 11.8h9.4"/></svg></span><span>Download</span></a>
+</header>
+
+<aside class="rail" data-rail aria-hidden="true">
+  <div class="rail-index" data-index></div>
+  <div class="rail-scale" data-scale><div class="rail-strip" data-strip></div></div>
+  <div class="rail-mark" data-mark><i></i><span data-pct>000%</span></div>
+</aside>
+<div class="frame-line" aria-hidden="true"></div>
+
+<main>
+  <section class="page-hero is-doc">
+    <div>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Developers</a><span aria-hidden="true">/</span><span>04</span></nav>
+      <h1 data-split>How the editing panel works</h1>
+    </div>
+  </section>
+  <section class="page-body">
+    <article class="doc">
+<p>The editing panel lives in <code>src/editor/</code>. <code>Editor</code> owns the panel and its phases; the other files each hold one part of it.</p>
+<div class="table"><table><thead><tr><th>File</th><th>Role</th></tr></thead><tbody><tr><td><code>editor</code></td><td>The panel: opening and landing, choosing a part, cropping, turning, zoom and pan, strokes, the lasso, the ruler, undo</td></tr><tr><td><code>chrome</code></td><td>The controls along the top. The selector between them is the overlay's own <code>Capsule</code></td></tr><tr><td><code>toolbar</code></td><td>The markup toolbar, its popovers, its grip, and where it rests</td></tr><tr><td><code>document</code></td><td><code>EditDocument</code>, what an edit holds, and <code>ToolBox</code>, the tools as last left</td></tr><tr><td><code>canvas</code></td><td>The picture with its markup laid in, kept in tiles</td></tr><tr><td><code>brush</code></td><td>How each tool turns a stroke's points into marks</td></tr><tr><td><code>art</code></td><td>Icons, the tools as they stand in the toolbar, swatches, handles, the ruler</td></tr><tr><td><code>jobs</code></td><td>Sharpening and export, on a thread of their own</td></tr></tbody></table></div>
+<h2 id="phases">Phases</h2>
+<pre><code class="lang-mermaid">stateDiagram-v2
+    [*] --&gt; Opening
+    Opening --&gt; Choosing
+    Opening --&gt; Editing
+    Choosing --&gt; Editing
+    Editing --&gt; Choosing
+    Editing --&gt; Landing
+    Editing --&gt; Deleting
+    Choosing --&gt; Deleting
+    Landing --&gt; Gone
+    Deleting --&gt; Gone</code></pre>
+<ul><li><strong>Opening</strong> grows the picture out of the thumbnail, or shrinks the whole screen into the panel when the capture keys asked for it.</li><li><strong>Choosing</strong> waits for a part to be dragged out, a window clicked, or a region picked. It is entered first after <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, and again when <strong>Custom</strong> is chosen with no crop of its own.</li><li><strong>Editing</strong> is everything else.</li><li><strong>Landing</strong> settles the result into the card the overlay has made for it. <strong>Deleting</strong> pulls it into the rubbish bin.</li></ul>
+<p>While the panel is open the hook is in its editor mode, which sends every key and wheel turn to the panel and to nothing else. The panel calls <code>EditorHeartbeat</code> as it runs, and should it stop answering, keys go back to Windows after <code>kEditorKeyTimeoutMs</code>. The other monitors are covered by shields that dim and block them.</p>
+<p>The overlay and the panel talk through <code>EditorHost</code>: the overlay makes or updates the card for an outcome out of sight, the panel lands exactly on it, and only then does the card show.</p>
+<h2 id="coordinates">Coordinates</h2>
+<p>The picture lies in <strong>plane pixels</strong>, the same numbering a card uses: the screen's own pixels, reaching past the screen for a window read by itself or a scrolling screenshot. A picture is turned by quarter turns and shown at <code>screen = scale × turned + offset</code>, inside a rotor that animates a quarter turn about the middle of the picture's space. The crop frame is drawn in screen pixels and moves on the same springs as the picture, so both agree at rest.</p>
+<p>A turn lays the picture in its new orientation at once and turns it back to where it was with springs that start at the moment of the press, so the first frame already shows it where it was. Turning again mid-turn carries on from the current angle and speed, and no more than one whole turn is ever left to go.</p>
+<h2 id="the-document-and-undo">The document and undo</h2>
+<p><code>EditDocument</code> is small: a list of strokes, the crop, which option it came from (0 for <strong>Custom</strong>), which picture it is cut from, and the number of quarter turns. Strokes are immutable and shared through <code>shared_ptr</code>, so a document is cheap to copy, and undo and redo are simply stacks of whole documents. Reset applies the document the panel opened with, as one more undoable step.</p>
+<p>A card keeps the document it was edited into, so opening the panel again carries on where it was left. <code>ToolBox</code> keeps each tool's width, opacity, and color, the eraser's kind, the highlighter's chisel angle, and the toolbar's place for every panel that follows.</p>
+<h2 id="strokes-and-the-canvas">Strokes and the canvas</h2>
+<p>A stroke is its input points, with pressure, tilt, and time, and the <strong>stamps</strong> laid along a smooth path through them. Each tool's spacing, pressure response, flow, paper grain, and taper are in <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/include/sstk/config/markup.h" rel="noopener"><code>include/sstk/config/markup.h</code></a>.</p>
+<ul><li>With a mouse, the ink pen and the brush take their width from the hand's speed on screen, followed gradually along the stroke so a gap between mouse reports shows no bump. Ends narrow only where the stroke was flicked.</li><li>The highlighter's chisel is swept from each mark to the next, so its edges run as smooth as the path.</li><li>Pencil, crayon, and brush take a paper grain fixed to the picture, so going over a mark finds the same grain.</li><li>The ink brush keeps a wetness that makes it bleed, soak in where it rests, darken at its edges, and break into dry streaks.</li><li>A stroke looks at how light the picture is where it begins. Over a dark ground the highlighter lifts the dark toward its color, and translucent ink mixes as light does.</li></ul>
+<p><code>InkCanvas</code> keeps the picture with its markup laid in, in 256×256 tiles. A tile is made the first time a stroke reaches it and holds the finished pixels there, so markup multiplied into the picture or rubbed out of it shows exactly as it will be saved. A stroke in progress is laid over the tiles as they were when it began, and only the parts of tiles it changed are uploaded. Shared tiles are never changed in place, so a <code>CanvasSnapshot</code> can be read safely on another thread.</p>
+<p>The pixel eraser is a stroke like any other that rubs out to the picture underneath. Where eraser strokes cut across a stroke's whole width, the stroke is split into pieces that draw exactly as the whole did, so the object eraser can then take one piece.</p>
+<h2 id="sharpening-and-export">Sharpening and export</h2>
+<p>DirectComposition's own filtering leaves a shrunken picture rough and loses the dark of fine text. Once a view comes to rest, <code>EditorJobs</code> makes an area-averaged copy of exactly what the screen shows, and it comes in over the moving picture. The sharpened copy lies on the picture and moves, grows, and turns with it, so changing the view never drops it before its replacement is ready. A newer sharpening replaces one not yet started.</p>
+<p>On <strong>Done</strong>, an export job lays the crop of the turned canvas into a <code>LongImage</code> and makes the card's thumbnail, and the store saves and copies the result like any other shot.</p>
+<h2 id="frame-pacing">Frame pacing</h2>
+<p>Strokes, pans, and the ruler follow the pointer, so they are drawn once per composed frame rather than handed to DWM as curves. The compositor's pacing thread asks the UI thread for a frame each time DWM composes one; a request yields to input already waiting, and a stroke sends its new points once a frame rather than on every mouse move. The pacing thread stays idle between strokes instead of being started and stopped for each.</p>
+<p class="doc-edit"><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/editor-internals.md" rel="noopener">Edit this page on GitHub</a></p>
+    </article>
+    <ol class="doc-list">
+      <li><a href="../service-and-updates/"><span class="doc-no">05</span><b>The service, installing, and updating</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Apache License 2.0</span></div>
+</footer>
+
+<div class="cursor" data-cursor aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
+<div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
+
+</body>
+</html>

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- meta -->
+<title>Architecture · Screenshot Toolkit Developers</title>
+<meta name="description" content="Headers are included by module, as in #include &quot;sstk/overlay/capsule.h&quot;. A new file goes into the module it belongs to, never directly under src/, and has to…">
+<link rel="canonical" href="https://screenshot-toolkit.jason-yang.top/developers/architecture/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Screenshot Toolkit">
+<meta property="og:title" content="Architecture · Screenshot Toolkit Developers">
+<meta property="og:description" content="Headers are included by module, as in #include &quot;sstk/overlay/capsule.h&quot;. A new file goes into the module it belongs to, never directly under src/, and has to…">
+<meta property="og:url" content="https://screenshot-toolkit.jason-yang.top/developers/architecture/">
+<meta property="og:image" content="https://screenshot-toolkit.jason-yang.top/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Architecture","description":"Headers are included by module, as in #include \"sstk/overlay/capsule.h\". A new file goes into the module it belongs to, never directly under src/, and has to…","url":"https://screenshot-toolkit.jason-yang.top/developers/architecture/","inLanguage":"en","image":"https://screenshot-toolkit.jason-yang.top/media/og.jpg","author":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"publisher":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"Screenshot Toolkit","url":"https://screenshot-toolkit.jason-yang.top/"},"about":{"@type":"SoftwareApplication","name":"Screenshot Toolkit","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Screenshot Toolkit","item":"https://screenshot-toolkit.jason-yang.top/"},{"@type":"ListItem","position":2,"name":"Developers","item":"https://screenshot-toolkit.jason-yang.top/developers/"},{"@type":"ListItem","position":3,"name":"Architecture","item":"https://screenshot-toolkit.jason-yang.top/developers/architecture/"}]}]}</script>
+<!-- /meta -->
+<meta name="theme-color" content="#0c0d0f">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" href="../../assets/site.css" as="style" fetchpriority="high">
+<link rel="preload" href="../../assets/site.js" as="script" fetchpriority="high">
+<style>
+html { background: #0c0d0f; }
+html.is-boot body > :not(.boot) { visibility: hidden; }
+.boot { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0d0f; transition: opacity .26s ease; }
+.boot.is-gone { opacity: 0; pointer-events: none; }
+.boot i { display: block; width: 260px; height: 4px; border-radius: 2px; overflow: hidden; background: #2a2b30; opacity: 0; transition: opacity .26s ease; }
+.boot.is-slow i { opacity: 1; }
+.boot b { display: block; height: 100%; background: #f3f2ef; transform: translateX(-100%); }
+</style>
+<script>
+// The page stays black until what its first screen needs is in, as on the home page, whose head explains it.
+(() => {
+  const d = document, h = d.documentElement;
+  const css = ['../../assets/site.css', 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap'];
+  const js = ['../../assets/site.js'];
+  const faces = ['300 1em Newsreader', 'italic 300 1em Newsreader', '400 1em "Schibsted Grotesk"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"', '400 1em "IBM Plex Mono"', '760 1em Archivo'];
+  let done = 0, next = null, shown = 0, speed = 0, slow = false, full = 0;
+  const total = css.length + js.length + faces.length + 1, t0 = performance.now();
+  const tick = () => { done++; };
+  h.classList.add('is-boot');
+  const styled = Promise.all(css.map((href, i) => new Promise((ok) => {
+    const l = d.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (!i) l.fetchPriority = 'high';
+    l.onload = l.onerror = () => { tick(); ok(); };
+    d.head.appendChild(l);
+  })));
+  const parsed = new Promise((ok) => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', ok, { once: true }) : ok()));
+  Promise.all([styled, parsed]).then(() => {
+    for (const src of js) {
+      const s = d.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = s.onerror = tick;
+      d.body.appendChild(s);
+    }
+  });
+  const fonts = styled.then(() => (d.fonts ? Promise.all(faces.map((f) => d.fonts.load(f).then(tick, tick))) : faces.forEach(tick)));
+  const end = () => {
+    h.classList.remove('is-boot');
+    const go = next;
+    next = () => {};
+    const el = d.querySelector('[data-boot]');
+    if (!slow) { if (el) el.remove(); go(); return; }
+    el.classList.add('is-gone');
+    setTimeout(() => { el.remove(); go(); }, 260);
+  };
+  let last = t0;
+  const step = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.1), el = d.querySelector('[data-boot]');
+    last = now;
+    if (!slow && now - t0 > 3000 && el) { slow = true; el.classList.add('is-slow'); }
+    if (slow) {
+      const w = (2 * Math.PI) / 0.55, a = shown - Math.max(done / total, shown), e = Math.exp(-w * dt), b = speed + w * a;
+      shown = shown - a + (a + b * dt) * e;
+      speed = (b - w * (a + b * dt)) * e;
+      el.firstElementChild.firstElementChild.style.transform = `translateX(${((Math.min(shown, 1) - 1) * 100).toFixed(2)}%)`;
+    }
+    if (next && (!slow || shown > 0.995)) {
+      if (!slow || (full = full || now) < now - 200) { end(); return; }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  window.SSTK_BOOT = {
+    fonts: Promise.race([fonts, new Promise((r) => setTimeout(r, 15000))]),
+    finish(go) { done = Math.max(done + 1, total); next = go; },
+  };
+})();
+</script>
+<noscript><link rel="stylesheet" href="../../assets/site.css"></noscript>
+</head>
+<body>
+
+<div class="boot" data-boot aria-hidden="true"><i><b></b></i></div>
+
+<header class="nav" data-nav>
+  <a class="nav-brand" href="../../" aria-label="Screenshot Toolkit home">
+    <img src="../../assets/logo.svg" width="26" height="26" alt="">
+    <span>Screenshot <i>Toolkit</i></span>
+  </a>
+  <nav class="nav-links" aria-label="Site">
+    <a class="nav-link" href="../../">Home</a>
+    <a class="nav-link" href="../../wiki/">Wiki</a>
+    <a class="nav-link is-on" href="../">Developers</a>
+    <div class="nav-menu" data-menu>
+      <button class="nav-link" type="button" aria-expanded="false">Resources<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="nav-drop">
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </nav>
+  <span class="nav-ver">v<span data-version>1.1.0</span></span>
+  <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
+    <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><span class="cta-ic" aria-hidden="true"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg><svg viewBox="0 0 13 13"><path d="M6.5 1.2v7.6M3.2 5.6l3.3 3.3 3.3-3.3M1.8 11.8h9.4"/></svg></span><span>Download</span></a>
+</header>
+
+<aside class="rail" data-rail aria-hidden="true">
+  <div class="rail-index" data-index></div>
+  <div class="rail-scale" data-scale><div class="rail-strip" data-strip></div></div>
+  <div class="rail-mark" data-mark><i></i><span data-pct>000%</span></div>
+</aside>
+<div class="frame-line" aria-hidden="true"></div>
+
+<main>
+  <section class="page-hero is-doc">
+    <div>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Developers</a><span aria-hidden="true">/</span><span>02</span></nav>
+      <h1 data-split>Architecture</h1>
+    </div>
+  </section>
+  <section class="page-body">
+    <article class="doc">
+<h2 id="repository-layout">Repository layout</h2>
+<pre><code class="lang-text">.
+├── CMakeLists.txt            Build definition; the version number is set here
+├── CHANGELOG.md              User-facing changes, newest first, starting with &quot;Unreleased&quot;
+├── include/sstk/&lt;module&gt;/    Headers, one folder per module
+│   └── config/               Default values for the whole program (headers only)
+├── src/&lt;module&gt;/             Sources, in the same folders as their headers
+├── res/                      Application manifest (UI Access) and version resource
+├── scripts/                  Build, local release, version stamping, signing, release notes
+├── docs/
+│   ├── wiki/                 This wiki
+│   ├── media/                Demos and images for the README and this wiki, and source/ that renders them
+│   └── web/                  The website, with its own rendered demos in media/
+├── wrangler.jsonc            The website's Cloudflare Worker, built by Cloudflare from each push
+└── .github/workflows/        The release pipeline</code></pre>
+<p>Headers are included by module, as in <code>#include &quot;sstk/overlay/capsule.h&quot;</code>. A new file goes into the module it belongs to, never directly under <code>src/</code>, and has to be added to the source list in <code>CMakeLists.txt</code>.</p>
+<h2 id="modules">Modules</h2>
+<div class="table"><table><thead><tr><th>Module</th><th>Contents</th></tr></thead><tbody><tr><td><code>app</code></td><td><code>main.cpp</code>: choosing the mode from the arguments, the message loop, installing clipboard data, returning memory when idle</td></tr><tr><td><code>base</code></td><td>Win32 includes and tracing (<code>platform</code>), product names and install paths (<code>product</code>), reading <code>settings.ini</code> (<code>settings</code>), the worker threads used by scrolling screenshots (<code>workers</code>)</td></tr><tr><td><code>brand</code></td><td><code>iconbake.cpp</code>, a build tool that draws the icon in code and saves it as an <code>.ico</code></td></tr><tr><td><code>capture</code></td><td>The low-level keyboard and mouse hooks (<code>hook</code>), the capture thread (<code>capture</code>), window geometry, taskbar state, Snap layouts, and the list of regions (<code>screen</code>), and reading a window by itself through Windows Graphics Capture or its own rendering (<code>window</code>)</td></tr><tr><td><code>config</code></td><td>Default animation, colors, behavior, hotkeys, layout, and markup tools</td></tr><tr><td><code>editor</code></td><td>The editing panel (<code>editor</code>), its controls along the top (<code>chrome</code>), the markup toolbar (<code>toolbar</code>), what an edit holds (<code>document</code>), the picture with its markup in tiles (<code>canvas</code>), how each tool lays its marks (<code>brush</code>), drawn parts such as icons and tools (<code>art</code>), and sharpening and export on a thread of their own (<code>jobs</code>)</td></tr><tr><td><code>graphics</code></td><td>Resampling, frosted glass, shadows, icons, and text (<code>image</code>), pixel helpers (<code>pixels.h</code>), springs turned into DirectComposition animations (<code>motion</code>), the WARP device and frame pacing (<code>compositor</code>)</td></tr><tr><td><code>overlay</code></td><td>The thumbnails on each monitor (<code>overlay</code>), a single screenshot (<code>card</code>), the region bar (<code>capsule</code>), a thumbnail being dragged (<code>sprite</code>), the rubbish bin (<code>bin</code>), the drag loop thread (<code>dragdrop</code>)</td></tr><tr><td><code>scroll</code></td><td>Detecting content out of view (<code>scrollable</code>), checking that the app still shows the shot (<code>guard</code>), recording (<code>recorder</code>), measuring how far content moved between frames (<code>tracker</code>), building the long image (<code>stitcher</code>), and storing it compactly (<code>longimage</code>)</td></tr><tr><td><code>service</code></td><td>The LocalSystem service that starts the program in each session, restarts it, and installs updates</td></tr><tr><td><code>setup</code></td><td>The elevated install and uninstall steps (<code>installer</code>), and the setup, uninstall, and About window (<code>window</code>)</td></tr><tr><td><code>storage</code></td><td>PNG encoding, safe saving, clipboard data, and the in-memory copy of each frame (<code>store</code>)</td></tr><tr><td><code>update</code></td><td>Deciding when to check and what to download (<code>updater</code>), installing it (<code>apply.cpp</code>), progress shared through the registry (<code>state</code>), HTTPS with the user's proxy plus SHA-256 (<code>http</code>), and a small JSON reader (<code>json</code>)</td></tr></tbody></table></div>
+<h2 id="one-executable-several-roles">One executable, several roles</h2>
+<p>Everything ships as a single file, and the command-line arguments decide what it does. Installing and updating replace one file, and the SYSTEM service loads nothing from disk beyond Windows' own DLLs.</p>
+<pre><code class="lang-mermaid">flowchart LR
+    GH[(&quot;GitHub releases&quot;)] --&gt; SVC[&quot;Service&lt;br/&gt;session 0, LocalSystem&lt;br/&gt;supervises and updates&quot;]
+    SVC --&gt; APP[&quot;Application&lt;br/&gt;each signed-in session&lt;br/&gt;as the user, with UI Access&quot;]
+    WIN[&quot;Setup, About, and&lt;br/&gt;Uninstall window&quot;] --&gt; SVC
+    WIN --&gt; ELEV[&quot;Install and uninstall steps&lt;br/&gt;elevated after one prompt&quot;]</code></pre>
+<ul><li>The <strong>service</strong> starts the application in every session that signs in and watches it. See <a href="../service-and-updates/">The service, installing, and updating</a>.</li><li>The <strong>application</strong> is everything a user sees while taking screenshots: hooks, capture, thumbnails, scrolling screenshots, and the editing panel.</li><li>The <strong>window</strong> asks the service to restart the application or to check for updates, and runs the elevated install steps after a single UAC prompt.</li></ul>
+<h2 id="inside-the-application">Inside the application</h2>
+<p>Each kind of work has its own thread, so nothing slow can delay the first frame of a screenshot.</p>
+<pre><code class="lang-mermaid">flowchart TB
+    HOOK[&quot;Hook thread&lt;br/&gt;keyboard hook, plus a mouse hook when needed&quot;] --&gt; CAP[&quot;Capture thread&lt;br/&gt;copies the monitor&quot;]
+    CAP --&gt; UI[&quot;UI thread&lt;br/&gt;the overlay, the editing panel,&lt;br/&gt;and DirectComposition&quot;]
+    CAP --&gt; WIN[&quot;Window reader&lt;br/&gt;each window region by itself&quot;]
+    WIN --&gt; UI
+    UI --&gt; STORE[&quot;Store worker&lt;br/&gt;PNG encoding, saving, clipboard&quot;]
+    UI --&gt; DET[&quot;Scroll detector&lt;br/&gt;UI Automation&quot;]
+    UI --&gt; GUARD[&quot;Offer guard&lt;br/&gt;is the shot still current&quot;]
+    UI --&gt; REC[&quot;Scroll recorder&lt;br/&gt;with its worker pool&quot;]
+    UI --&gt; DRAG[&quot;Drag thread&lt;br/&gt;the system drag loop&quot;]
+    UI --&gt; JOBS[&quot;Editor jobs&lt;br/&gt;sharpening and export&quot;]</code></pre>
+<p>Messages between threads are posted to a hidden controller window on the UI thread; their names are listed in <code>include/sstk/base/platform.h</code>.</p>
+<p>This is what happens after a press of <kbd>PrtSc</kbd>:</p>
+<pre><code class="lang-mermaid">sequenceDiagram
+    participant H as Hook
+    participant C as Capture
+    participant U as UI
+    participant D as DWM
+    participant S as Store
+    H-&gt;&gt;C: PrintScreen
+    C-&gt;&gt;U: start flash
+    U-&gt;&gt;D: flash curve
+    C-&gt;&gt;C: copy monitor
+    C-&gt;&gt;U: frame and regions
+    U-&gt;&gt;D: card and bar curves
+    U-&gt;&gt;S: encode and save
+    S--&gt;&gt;U: saved</code></pre>
+<p>The flash is on screen about 4 ms after the key press. Copying a 2560×1600 monitor takes 25 to 40 ms, and the thumbnail is on screen about 50 ms after the press. Encoding, saving, and preparing the clipboard happen after that first frame, so they never delay it.</p>
+<p><kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> takes the same path, except that the shot is marked to open in the editing panel, and the UI thread opens the panel from the full-screen frame instead of flying it into the corner.</p>
+<h2 id="rendering-and-motion">Rendering and motion</h2>
+<p>Everything you see is a DirectComposition visual. Spring motion has an exact formula, so each animated value is handed to DWM once as a chain of curve segments, and DWM plays it at the display's refresh rate. The process sleeps while things move, and CPU load can't make an animation stutter. Values that follow the pointer, such as a thumbnail being dragged or a stroke in the editing panel, are updated once per composed frame instead. Those frame requests always yield to input already waiting, so frames never hold input back.</p>
+<p>A thumbnail is a moving window over the whole screenshot, an &quot;image plane&quot;, so switching regions is one camera move: every point of the picture travels in a straight line, all on the same spring, and nothing reverses on the way. The plane holds several bitmaps in exact registration, so crossfading between them only ever changes sharpness: the full frame for the start of the flight, a base copy filtered for thumbnail scales that is always underneath, and a crisp 1:1 thumbnail per region.</p>
+<p>Past the screen's edge only a window read by itself or a scrolling screenshot has anything to show, and a copy of it lies there at full strength beneath the screen's own picture, so what lies past the edge slides in with the move instead of fading in. Where a move passes over a corner that no picture covers, the colors around it are carried across and blurred until the move ends.</p>
+<p>The program draws with WARP, a software device that only passes finished pixels to DirectComposition, while DWM composes them on the GPU. On an RTX 4060 laptop this makes creating the device about ten times faster than using the graphics driver (8 to 18 ms instead of 100 to 200 ms) and saves about 80 MB of committed memory.</p>
+<h2 id="where-the-time-and-memory-go">Where the time and memory go</h2>
+<ul><li><strong>Idle.</strong> After each screenshot the process hands its working set back to Windows, leaving about 0.2 MB of private working set. The pages stay cached in RAM, so the next press only takes soft page faults. The only recurring wake-up is a keyboard hook refresh every five minutes, because Windows silently drops hooks it once found slow.</li><li><strong>With a screenshot on screen.</strong> A thumbnail is prepared for every region when the shot is taken, and the raw frame is released as soon as the PNG is saved. That leaves about 15 MB for one screenshot, and five in a row stay around 8 MB. Switching regions uploads nothing new; crops come from the PNG kept in memory.</li><li><strong>Dragging.</strong> The system drag loop calls into whatever app is under the pointer, which can block, so it runs on its own thread. The UI thread wakes once per frame only while a thumbnail is being dragged.</li><li><strong>Window regions.</strong> Each is read by itself on its own thread once the thumbnail is up, and packed like a long image. Windows Graphics Capture needs a hardware device, which is opened for it and closed 30 seconds after the last shot. Where Windows would draw a capture border around the window, the window renders itself into a bitmap instead.</li><li><strong>The mouse hook.</strong> A low-level mouse hook wakes the process on every pointer move, so it is only installed while a thumbnail with several regions, a scrolling screenshot on offer, a drag, or the editing panel is on screen.</li><li><strong>Scrolling screenshots.</strong> See <a href="../scrolling-internals/">How scrolling screenshots work</a>.</li><li><strong>The editing panel.</strong> The picture is kept in tiles that are made only where a stroke reaches, and the sharpened picture for a view at rest is made on the editor's job thread. See <a href="../editor-internals/">How the editing panel works</a>.</li><li><strong>Leaving the taskbar alone.</strong> The overlay stops one pixel short of covering the whole monitor. A window that covers it entirely counts as a fullscreen app, and Windows would push the taskbar behind everything.</li></ul>
+<h2 id="why-a-single-executable">Why a single executable</h2>
+<p>One file keeps installing and updating simple and gives the service nothing extra to load. Each part already lives in its own module, so splitting it up would be mechanical. It becomes worthwhile when one of these comes along:</p>
+<ul><li><strong>A larger interface</strong>, such as a settings window. It would move into its own executable running as the user, so the program that stays resident gets smaller.</li><li><strong>Updating while the program runs.</strong> A small separate service executable could replace the program's file without stopping itself.</li><li><strong>Code shared with other programs</strong>, such as plugins. That code would become a DLL with a plain C interface, loaded only from the install folder.</li></ul>
+<p>A split would also need a list of installed files for the uninstaller, which today simply removes one folder.</p>
+<p class="doc-edit"><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/architecture.md" rel="noopener">Edit this page on GitHub</a></p>
+    </article>
+    <ol class="doc-list">
+      <li><a href="../scrolling-internals/"><span class="doc-no">03</span><b>How scrolling screenshots work</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Apache License 2.0</span></div>
+</footer>
+
+<div class="cursor" data-cursor aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
+<div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
+
+</body>
+</html>

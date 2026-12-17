@@ -1254,6 +1254,11 @@ void Editor::EnterEditing(int option, const RECT& crop, const TimeBase& now) {
     choosing_again_ = false;
   }
   choose_hover_ = -1;
+  // The toolbar first, so the picture is fitted clear of it.
+  if (!scroll_mode_) {
+    toolbar_->Show(now, 0.08);
+    if (toolbar_->ruler()) ShowRuler(true, now);
+  }
   const EditorView fit = Fit(doc_.crop, doc_.turns, Area());
   ApplyView(fit, FrameOf(fit, doc_.crop, doc_.turns), &config::kEditorView, now);
   outside_alpha_.To(dc, now, 1.0f, config::kEditorFade);
@@ -1262,10 +1267,6 @@ void Editor::EnterEditing(int option, const RECT& crop, const TimeBase& now) {
   capsule_->Select(CapsuleIndex(option), now);
   UpdateScrollCues(now);
   chrome_->Show(true, now, 0.04);
-  if (!scroll_mode_) {
-    toolbar_->Show(now, 0.08);
-    if (toolbar_->ruler()) ShowRuler(true, now);
-  }
   input_from_ = now.seconds + 0.12;
 }
 

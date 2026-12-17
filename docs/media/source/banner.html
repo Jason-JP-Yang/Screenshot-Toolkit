@@ -21,6 +21,10 @@
   .vignette { position: absolute; left: 676px; top: 62px; width: 540px; height: 436px; border-radius: 18px; overflow: hidden;
     box-shadow: 0 0 0 1px var(--frame), 0 24px 60px rgba(0, 0, 0, .28); }
   #root { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  /* The desktop recedes into a soft blur, so the thumbnails and the region bar are what the eye finds. */
+  #root .stage > .desk { filter: blur(9px) saturate(1.2) brightness(.82); transform: scale(1.03); }
+  #root .capsule .frost { backdrop-filter: none; background: rgba(22, 23, 26, .86); }
+  .vignette { background: #1f1838; }
 </style>
 </head>
 <body>
@@ -44,7 +48,8 @@
   banner.classList.add(q.get('theme') || 'dark');
   banner.querySelector('.logo').innerHTML = logoSvg(84);
   banner.querySelector('.kwin').innerHTML = winKeySvg(getComputedStyle(banner).getPropertyValue('--keyink').trim());
-  document.getElementById('root').style.transform = 'scale(1.15) translate(0px, -378px)';
+  // The corner where the shots wait, scaled up to fill the frame.
+  document.getElementById('root').style.transform = 'scale(1.14) translate(-6px, -414px)';
 </script>
 </body>
 </html>

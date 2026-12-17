@@ -11,7 +11,10 @@ const K = {
   badgeIn: [0.32, 0.54], badgeOut: [0.15, 1], binPull: [0.42, 0.88], binSwallow: [0.3, 1], binMorph: [0.34, 0.84],
   binLid: [0.26, 0.58], binLidAim: [0.3, 0.62], binLidSlam: [0.18, 0.62], binCan: [0.3, 0.52],
   hudIn: [0.34, 0.8], hudOut: [0.22, 1], keyDown: [0.07, 1], keyUp: [0.24, 0.62], chat: [0.42, 0.9],
+  keyPop: [0.3, 0.7], sayWidth: [0.46, 0.84],
 };
+// The README's demos say in words what is happening; the website's show only the keys.
+const CAPTIONS = new URLSearchParams(location.search).get('cut') === 'readme';
 
 // ---------------------------------------------------------------- clock and springs
 const clock = { now: 0, events: [], springs: [] };
@@ -79,6 +82,13 @@ function svgEl(tag, attributes, parent) {
   if (parent) parent.appendChild(e);
   return e;
 }
+// A copy of a node with what its canvases show, which cloneNode leaves blank.
+function cloneDeep(node) {
+  const copy = node.cloneNode(true);
+  const from = node.querySelectorAll('canvas'), to = copy.querySelectorAll('canvas');
+  from.forEach((c, i) => { if (c.width && c.height) to[i].getContext('2d').drawImage(c, 0, 0); });
+  return copy;
+}
 const hex = (c, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 const toward = (from, to, share) => {
   let out = 0;
@@ -129,7 +139,13 @@ function glyph(parent, spec, color, alpha) {
   if (fb - ft < 2.2) fb = ft + 2.2;
   const fill = hex(color, alpha);
   svgEl('rect', { x: ox + 0.55, y: oy + 0.55, width: sw - 1.1, height: sh - 1.1, rx: 2.25, fill: 'none', stroke: fill, 'stroke-width': 1.1 }, g);
-  if (spec.scroll) {
+  if (spec.custom) {
+    // A hand-drawn crop: its four corners marked, the rest left open.
+    const ax = Math.max((fr - fl) * 0.31, 1.8), ay = Math.max((fb - ft) * 0.31, 1.8);
+    let d = '';
+    for (const [x, y, sx, sy] of [[fl, ft, 1, 1], [fr, ft, -1, 1], [fr, fb, -1, -1], [fl, fb, 1, -1]]) d += `M${x + sx * ax} ${y}H${x}V${y + sy * ay}`;
+    svgEl('path', { d, fill: 'none', stroke: fill, 'stroke-width': 1.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  } else if (spec.scroll) {
     const id = `m${Math.random().toString(36).slice(2)}`;
     const mask = svgEl('mask', { id }, g);
     svgEl('rect', { x: 0, y: 0, width: 38, height: 28, fill: '#fff' }, mask);
@@ -172,12 +188,12 @@ function statusIcon(parent, kind, x, y, color, alpha) {
 }
 
 // ---------------------------------------------------------------- regions
-const REGION_LABEL = { full: 'Fullscreen', notb: 'No Taskbar', app: 'Window', zone: 'Window', scroll: 'Scrolling Screenshot', long: 'Scrolling Screenshot' };
+const REGION_LABEL = { full: 'Fullscreen', notb: 'No Taskbar', app: 'Window', zone: 'Window', scroll: 'Scrolling Screenshot', long: 'Scrolling Screenshot', custom: 'Custom' };
 function glyphSpec(region) {
   const [l, t, r, b] = region.rect;
   const scroll = region.kind === 'scroll' || region.kind === 'long';
   const notb = l === 0 && t === 0 && r === W && b === BOTTOM;
-  return { aspect: W / H, l: l / W, t: t / H, r: r / W, b: b / H, gap: notb && !scroll ? 'bottom' : null, scroll };
+  return { aspect: W / H, l: l / W, t: t / H, r: r / W, b: b / H, gap: notb && !scroll ? 'bottom' : null, scroll, custom: region.kind === 'custom' };
 }
 function thumbSize(rect) {
   const w = rect[2] - rect[0], h = rect[3] - rect[1];
@@ -186,6 +202,22 @@ function thumbSize(rect) {
 }
 const rectForSize = ([w, h]) => ({ l: 16, t: 736 - h, r: 16 + w, b: 736 });
 const LONG_MAX = Math.max(Math.min(460, BOTTOM * 0.5), 160);
+
+// ---------------------------------------------------------------- pointers, as Windows 11 draws them, and their hot spots
+const pointerSvg = (w, h, body) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+const outlined = (d, turn = 0, at = '12 12') => `<path d="${d}" transform="rotate(${turn} ${at})" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>`;
+const DOUBLE = 'M12 1.5l5 5h-3.2v11h3.2l-5 5-5-5h3.2v-11H7z';
+const CURSORS = {
+  arrow: [pointerSvg(20, 24, outlined('M1.5 1.5v17.2l4.1-3.9 2.8 6.4 2.9-1.2-2.7-6.3h5.7z')), 1.5, 1.5],
+  text: [pointerSvg(10, 20, '<path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>'), 5, 10],
+  ns: [pointerSvg(24, 24, outlined(DOUBLE)), 12, 12],
+  ew: [pointerSvg(24, 24, outlined(DOUBLE, 90)), 12, 12],
+  nwse: [pointerSvg(24, 24, outlined(DOUBLE, -45)), 12, 12],
+  nesw: [pointerSvg(24, 24, outlined(DOUBLE, 45)), 12, 12],
+  move: [pointerSvg(24, 24, outlined('M12 1l4 4h-2.6v5.6H19V8l4 4-4 4v-2.6h-5.6V19H16l-4 4-4-4h2.6v-5.6H5V16l-4-4 4-4v2.6h5.6V5H8z')), 12, 12],
+  cross: [pointerSvg(23, 23, '<path d="M11.5 1v21M1 11.5h21" stroke="#fff" stroke-width="3"/><path d="M11.5 1.5v20M1.5 11.5h20" stroke="#000" stroke-width="1"/>'), 11.5, 11.5],
+  none: ['', 0, 0],
+};
 
 // ---------------------------------------------------------------- the stage
 class Stage {
@@ -218,7 +250,7 @@ class Stage {
       newwrap: this.desk.querySelector('.newwrap'), incoming: this.desk.querySelector('.incoming'),
       typing: this.desk.querySelector('.typing'), dropzone: this.desk.querySelector('.dropzone'), shot: this.desk.querySelector('.attach .shot'),
     };
-    setScroll(this.desk, 0);
+    setScroll(this.desk, 0, 0, null);
   }
 
   snapshot() {
@@ -272,6 +304,7 @@ class Stage {
   removeCard(card) { this.cards = this.cards.filter((c) => c !== card); }
 
   render() {
+    this.editor?.render();
     const t = clock.now - this.flashAt;
     let flash = 0;
     if (t >= 0 && t < 0.06) flash = 0.26 * smooth(t / 0.06);
@@ -283,16 +316,15 @@ class Stage {
     if (this.sprite) this.sprite.render();
     this.hud.render();
     const p = this.pointer;
-    if (this.cursorEl.dataset.kind !== this.cursorKind) {
-      this.cursorEl.dataset.kind = this.cursorKind;
-      this.cursorEl.innerHTML = this.cursorKind === 'text'
-        ? '<svg width="10" height="20" viewBox="0 0 10 20"><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M2 1.5h2.2L5 2.3l.8-.8H8M5 2.3v15.4M2 18.5h2.2l.8-.8.8.8H8" fill="none" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>'
-        : '<svg width="20" height="24" viewBox="0 0 20 24"><path d="M1.5 1.5v17.2l4.1-3.9 2.8 6.4 2.9-1.2-2.7-6.3h5.7z" fill="#fff" stroke="#000" stroke-width="1.15" stroke-linejoin="round"/></svg>';
+    const kind = CURSORS[this.cursorKind] ? this.cursorKind : 'arrow';
+    if (this.cursorEl.dataset.kind !== kind) {
+      this.cursorEl.dataset.kind = kind;
+      this.cursorEl.innerHTML = CURSORS[kind][0];
     }
-    const [ox, oy] = this.cursorKind === 'text' ? [5, 10] : [1.5, 1.5];
+    const [, ox, oy] = CURSORS[kind];
     this.cursorEl.style.transform = `translate(${p.x - ox}px, ${p.y - oy}px)`;
-    this.cursorEl.style.opacity = p.hidden ? 0 : 1;
-    setScroll(this.desk, this.scrollY);
+    this.cursorEl.style.opacity = p.hidden || this.cursorKind === 'none' ? 0 : 1;
+    setScroll(this.desk, this.scrollY, clock.now, p);
     const grow = (wrap, spring) => {
       wrap.style.height = `${Math.max(spring.value, 0) * wrap.firstElementChild.offsetHeight}px`;
       wrap.style.opacity = clamp(spring.value * 1.4 - 0.2, 0, 1);
@@ -304,6 +336,7 @@ class Stage {
     typing.style.opacity = on ? 1 : 0;
     if (on) typing.querySelector('.dots').textContent = '.'.repeat(1 + (Math.floor((clock.now - this.typing[0]) * 3) % 3));
     this.parts.dropzone.style.opacity = clamp(this.drop.value, 0, 1);
+    scene?.render?.(this);
   }
 }
 
@@ -365,13 +398,13 @@ class Card {
   }
 
   // From here on the card shows the long image: the page from the top of the scrolled area down.
-  beginLong(area) {
+  beginLong(area, options) {
     const size = thumbSize(area);
-    const page = buildLongPage();
+    const page = buildLongPage(options);
     this.long = { area, rows: area[3] - area[1], scale: size[0] / (area[2] - area[0]), page };
     page.setRows(this.long.rows);
     const holder = el('div');
-    holder.style.cssText = `position:absolute;left:0;top:${area[1]}px;width:640px;height:6000px;overflow:hidden`;
+    holder.style.cssText = `position:absolute;left:${area[0]}px;top:${area[1]}px;width:${area[2] - area[0]}px;height:9000px;overflow:hidden`;
     holder.appendChild(page.el);
     this.plane.innerHTML = '';
     this.plane.appendChild(holder);
@@ -758,7 +791,7 @@ class Sprite {
     this.root = el('div', 'sprite', stage.spriteLayer);
     this.shadowEl = el('div', 'sshadow', this.root);
     Object.assign(this.shadowEl.style, { width: `${this.w}px`, height: `${this.h}px`, borderRadius: '12px' });
-    this.clip = card.clip.cloneNode(true);
+    this.clip = cloneDeep(card.clip);
     this.clip.style.left = '0px'; this.clip.style.top = '0px';
     this.root.appendChild(this.clip);
     this.badgeEl = el('div', 'badge', stage.spriteLayer);
@@ -837,17 +870,27 @@ const KEY_BIG = {
   Right: '<svg width="20" height="16"><path d="M3 8h13.5M11.5 3l5 5-5 5" fill="none" stroke="#f3f2ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
+// Keycaps, and in the README's cut a line beside them whose words rise into place and leave upward when the next one
+// comes. Words written *like this* are underlined in cobalt once they have risen.
 class Hud {
   constructor(stage) {
     this.root = el('div', 'hud', stage.fx);
+    this.keysEl = el('div', 'keys', this.root);
+    this.sayEl = el('div', 'say', this.root);
     this.alpha = new Spring(0);
+    this.pop = new Spring(1);
+    this.sayW = new Spring(0);
     this.keys = {};
+    this.lines = [];
+    this.hasKeys = false;
   }
+  showing() { return this.alpha.target > 0.5 && this.alpha.value > 0.3; }
   show(names) {
-    this.root.innerHTML = '';
+    const visible = this.showing();
+    this.keysEl.innerHTML = '';
     this.keys = {};
     for (const name of names) {
-      const key = el('div', 'kc', this.root);
+      const key = el('div', 'kc', this.keysEl);
       el('div', 'depth', key);
       const face = el('div', 'kf', key);
       if (KEY_BIG[name]) face.innerHTML = KEY_BIG[name];
@@ -855,17 +898,65 @@ class Hud {
       else face.innerHTML = `${KEY_ICONS[name] || ''}<span class="lbl">${name}</span>`;
       this.keys[name] = { face, press: new Spring(0) };
     }
+    this.hasKeys = names.length > 0;
+    if (visible && this.hasKeys) { this.pop.snap(0); this.pop.to(1, K.keyPop); } else this.pop.snap(1);
+    if (this.alpha.value < 0.05) this.alpha.snap(0);
+    this.alpha.to(1, K.hudIn);
+  }
+  say(text) {
+    if (!CAPTIONS) return;
+    const visible = this.showing() || this.alpha.target > 0.5;
+    for (const l of this.lines) if (l.out == null) l.out = clock.now;
+    if (!text) { this.sayW.to(0, K.sayWidth); return; }
+    const line = el('div', 'line', this.sayEl);
+    let em = false;
+    line.innerHTML = text.split(' ').map((w) => {
+      const starts = w.startsWith('*'), ends = w.endsWith('*');
+      const mark = em || starts;
+      em = (em || starts) && !ends;
+      return `<span class="wd${mark ? ' em' : ''}">${w.replace(/\*/g, '')}</span>`;
+    }).join(' ');
+    const words = [...line.querySelectorAll('.wd')];
+    for (const w of words) w.style.transform = 'translateY(140%)';
+    this.sayEl.style.display = 'block';
+    this.lines.push({ el: line, words, in: clock.now + (visible ? 0.08 : 0.12), out: null });
+    const width = line.offsetWidth;
+    if (visible && this.sayW.value > 1) this.sayW.to(width, K.sayWidth); else this.sayW.snap(width);
     if (this.alpha.value < 0.05) this.alpha.snap(0);
     this.alpha.to(1, K.hudIn);
   }
   down(...names) { for (const n of names) this.keys[n]?.press.to(1, K.keyDown); }
   up(...names) { for (const n of names) this.keys[n]?.press.to(0, K.keyUp); }
   tap(name, hold = 0.11) { this.down(name); later(hold, () => this.up(name)); }
+  keysOff() { this.show([]); }
   hide() { this.alpha.to(0, K.hudOut); }
   render() {
     const a = this.alpha.value;
+    const now = clock.now;
+    this.lines = this.lines.filter((l) => {
+      if (l.out != null && now - l.out > 0.9) { l.el.remove(); return false; }
+      return true;
+    });
+    const sw = Math.max(this.sayW.value, 0);
+    const saying = sw > 0.5 || this.lines.some((l) => l.out == null);
+    this.sayEl.style.display = saying ? 'block' : 'none';
+    this.sayEl.style.width = `${sw}px`;
+    this.keysEl.style.display = this.hasKeys ? 'flex' : 'none';
+    const p = clamp(this.pop.value, 0, 1.2);
+    this.keysEl.style.opacity = clamp(p * 1.4, 0, 1);
+    this.keysEl.style.transform = `scale(${0.86 + 0.14 * p})`;
+    this.root.classList.toggle('say-only', !this.hasKeys);
+    for (const l of this.lines) {
+      l.words.forEach((w, i) => {
+        const rise = ease(clamp((now - l.in - i * 0.045) / 0.5, 0, 1));
+        const fall = l.out == null ? 0 : ease(clamp((now - l.out - i * 0.03) / 0.34, 0, 1));
+        w.style.transform = `translateY(${((1 - rise) * 140 - fall * 140).toFixed(2)}%)`;
+        w.style.opacity = (Math.min(rise * 1.6, 1) * (1 - fall)).toFixed(3);
+        if (w.classList.contains('em')) w.style.setProperty('--u', ease(clamp((now - l.in - 0.32 - l.words.length * 0.045) / 0.5, 0, 1)).toFixed(3));
+      });
+    }
     this.root.style.opacity = clamp(a, 0, 1);
-    this.root.style.transform = `translate(${-this.root.offsetWidth / 2}px, ${(1 - a) * -8}px) scale(${0.94 + 0.06 * clamp(a, 0, 1.2)})`;
+    this.root.style.transform = `translate(${-this.root.offsetWidth / 2}px, ${(1 - a) * -8}px) scale(${(0.94 + 0.06 * clamp(a, 0, 1.2)) * (this.size || 1)})`;
     for (const k of Object.values(this.keys)) k.face.style.transform = `translateY(${clamp(k.press.value, -0.3, 1.2) * 5}px)`;
   }
 }
@@ -897,7 +988,7 @@ function reset(name) {
   stage = new Stage(document.getElementById('root'));
   scene = SCENES[name || new URLSearchParams(location.search).get('scene') || 'capture']();
   clock.events = scene.events.slice().sort((a, b) => a.t - b.t);
-  stage.pointer = pathAt(scene.path, 0);
+  stage.pointer = scene.pointerAt ? scene.pointerAt(0, stage) : pathAt(scene.path, 0);
   stage.lastPointer = { ...stage.pointer };
   if (scene.hud) Object.assign(stage.hud.root.style, { left: `${scene.hud[0]}px`, top: `${scene.hud[1]}px` });
   scene.setup?.(stage);
@@ -907,7 +998,7 @@ const DT = 1 / 480;
 function advance(to) {
   while (clock.now + DT <= to + 1e-9) {
     clock.now += DT;
-    stage.pointer = pathAt(scene.path, clock.now);
+    stage.pointer = scene.pointerAt ? scene.pointerAt(clock.now, stage) : pathAt(scene.path, clock.now);
     stage.pointerVelocity = { x: (stage.pointer.x - stage.lastPointer.x) / DT, y: (stage.pointer.y - stage.lastPointer.y) / DT };
     stage.lastPointer = { ...stage.pointer };
     if (scene.cursors) for (const [t, kind] of scene.cursors) if (t <= clock.now) stage.cursorKind = kind;
@@ -915,10 +1006,25 @@ function advance(to) {
     if (scene.scroll) stage.scrollY = scene.scroll(clock.now);
     if (stage.sprite) stage.sprite.frame(DT, stage.pointer);
     scene.tick?.(stage, DT);
+    stage.editor?.step(DT);
     stage.bin.frame();
     for (const s of clock.springs) s.step(DT);
   }
 }
+
+// When the scene's actions happen, for render.mjs to find where the website may rest the demo: every timed event, and
+// every stretch the pointer moves, a stroke is drawn, or the page scrolls. Starts the scene over.
+window.marks = () => {
+  reset();
+  const times = clock.events.map((e) => e.t), spans = [];
+  if (scene.path) for (let i = 1; i < scene.path.length; i++) {
+    const a = scene.path[i - 1], b = scene.path[i];
+    times.push(a.t, b.t);
+    if (a.x !== b.x || a.y !== b.y) spans.push([a.t, b.t]);
+  }
+  for (const [a, b] of scene.spans ? scene.spans() : []) { times.push(a, b); spans.push([a, b]); }
+  return { times, spans };
+};
 
 window.frame = (t) => {
   if (!stage || t < clock.now - 1e-6) reset();
@@ -929,7 +1035,7 @@ window.frame = (t) => {
 
 window.ready = window.ready || (async () => {
   await document.fonts.ready;
-  makePhotos();
+  await loadPhotos();
   if (document.getElementById('root')) window.frame(0);
   await new Promise((r) => setTimeout(r, 300));
   return true;
