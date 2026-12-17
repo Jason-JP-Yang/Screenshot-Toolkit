@@ -19,9 +19,31 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const html = document.documentElement;
-  const vh = () => html.clientHeight;
-  const maxY = () => Math.max(html.scrollHeight - html.clientHeight, 0);
-  const docTop = (el) => el.getBoundingClientRect().top + scrollY;
+  // The window's height, the page's, and where an element starts on the page and how tall it is, measured once after
+  // each change of layout instead of on every frame, so no frame reads the layout after writing to it.
+  let winH = html.clientHeight, pageMax = -1;
+  const vh = () => winH;
+  const maxY = () => (pageMax >= 0 ? pageMax : (pageMax = Math.max(html.scrollHeight - winH, 0)));
+  const boxes = new Map();
+  const boxOf = (el) => {
+    let b = boxes.get(el);
+    if (!b) { const r = el.getBoundingClientRect(); b = { top: r.top + scrollY, h: r.height }; boxes.set(el, b); }
+    return b;
+  };
+  const docTop = (el) => boxOf(el).top;
+  const remeasure = () => { boxes.clear(); pageMax = -1; };
+  addEventListener('resize', () => { winH = html.clientHeight; remeasure(); });
+  new ResizeObserver(remeasure).observe(document.body);
+  // Inline styles written only when they change, so a page at rest costs the browser nothing.
+  const written = new WeakMap();
+  const put = (el, key, value) => {
+    let m = written.get(el);
+    if (!m) written.set(el, (m = {}));
+    if (m[key] === value) return;
+    m[key] = value;
+    if (key.charCodeAt(0) === 45) el.style.setProperty(key, value);
+    else el.style[key] = value;
+  };
   const TAU = Math.PI * 2;
   const NAV_H = parseFloat(getComputedStyle(html).getPropertyValue('--nav-h')) || 60;
 
@@ -276,7 +298,7 @@
   // drawn on a canvas: a key frame's group at a time, ahead of the playhead in either direction, so going backwards is
   // as smooth as going forwards. Running fast, only the key frames are decoded, and each is laid over the last so the
   // run blurs instead of flickering; once it stops, the picture settles sharp. Elsewhere the video element plays it.
-  const CACHE = 30;
+  const CACHE = 40;
 
   function demux(buffer) {
     const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
@@ -337,15 +359,17 @@
     try {
       const track = demux(buffer);
       const { supported } = await VideoDecoder.isConfigSupported(track.config);
-      return supported ? new Clip(buffer, track, width) : null;
+      return supported ? new Clip(new Uint8Array(buffer), track, width) : null;
     } catch { return null; }
   }
 
+  // A file's frames can be decoded as soon as their bytes are in: `avail` counts the frames that have arrived.
   class Clip {
-    constructor(buffer, track, width) {
-      this.data = new Uint8Array(buffer);
+    constructor(data, track, width) {
+      this.data = data;
       this.samples = track.samples;
       this.n = track.samples.length;
+      this.avail = 0;
       this.keys = this.samples.map((s, i) => (s.key ? i : -1)).filter((i) => i >= 0);
       const { codedWidth: cw, codedHeight: ch } = track.config;
       this.w = Math.min(cw, Math.max(Math.round(width), 480));
@@ -353,6 +377,9 @@
       Object.assign(this, { cache: new Map(), pending: new Set(), focus: 0, failed: false });
       this.dec = new VideoDecoder({ output: (f) => this.take(f), error: () => { this.failed = true; } });
       this.dec.configure(track.config);
+    }
+    reach(got) {
+      while (this.avail < this.n && this.samples[this.avail].o + this.samples[this.avail].n <= got) this.avail++;
     }
     keyBefore(i) {
       let lo = 0, hi = this.keys.length - 1;
@@ -391,19 +418,20 @@
     want(i, dir, quick) {
       i = clamp(Math.round(i), 0, this.n - 1);
       this.focus = i;
-      if (this.failed || this.dec.state !== 'configured' || this.pending.size > 8) return;
+      const top = this.avail - 1;
+      if (this.failed || top < 0 || this.dec.state !== 'configured' || this.pending.size > 8) return;
       const has = (j) => this.cache.has(j) || this.pending.has(j);
       let from = -1, to = -1;
       if (quick) {
-        from = to = this.keyBefore(i);
+        from = to = this.keyBefore(Math.min(i, top));
         if (has(from)) return;
       } else {
         let need = -1;
-        if (dir >= 0) { for (let j = i; j <= Math.min(i + 10, this.n - 1); j++) if (!has(j)) { need = j; break; } }
-        else for (let j = i; j >= Math.max(i - 10, 0); j--) if (!has(j)) { need = j; break; }
+        if (dir >= 0) { for (let j = Math.min(i, top); j <= Math.min(i + 10, top); j++) if (!has(j)) { need = j; break; } }
+        else for (let j = Math.min(i, top); j >= Math.max(i - 10, 0); j--) if (!has(j)) { need = j; break; }
         if (need < 0) return;
         from = this.keyBefore(need);
-        to = this.keyAfter(need) - 1;
+        to = Math.min(this.keyAfter(need) - 1, top);
       }
       try {
         for (let j = from; j <= to; j++) this.feed(j);
@@ -493,6 +521,25 @@
     ],
   };
 
+  // The demos' files come one at a time, the one the page is nearest first, so the demo in view gets the whole
+  // connection instead of sharing it with every file further down; the first starts while the opening plays. A file
+  // the page has reached starts at once, beside the one already coming.
+  const media = {
+    jobs: [], busy: 0, on: false,
+    add(rank, run) { this.jobs.push({ rank, run }); },
+    start() { this.on = true; this.pump(); },
+    pump() {
+      while (this.on && this.jobs.length) {
+        let best = 0, low = Infinity;
+        this.jobs.forEach((j, k) => { const r = j.rank(); if (r < low) { low = r; best = k; } });
+        if (this.busy >= 2 || (this.busy >= 1 && low > 0)) return;
+        const job = this.jobs.splice(best, 1)[0];
+        this.busy++;
+        Promise.resolve().then(job.run).catch(() => {}).finally(() => { this.busy--; this.pump(); });
+      }
+    },
+  };
+
   class Story {
     constructor(section) {
       this.section = section;
@@ -532,30 +579,81 @@
       this.frameEl = $('[data-frame]', section);
       this.logEl = $('[data-log]', section);
       this.log = LOGS[section.id] || [];
-      Object.assign(this, { shown: -1, F: 0, S: 0, goal: null, dir: 1, fast: false, prevD: 0, logN: -1, se: 0, loading: false });
-      Object.assign(this, { canvas: null, ctx: null, lastBm: null, settled: false, settle: 0, cached: false });
+      Object.assign(this, { shown: -1, F: 0, S: 0, goal: null, dir: 1, fast: false, prevD: 0, logN: -1, se: 0, own: false, near: false });
+      Object.assign(this, { canvas: null, ctx: null, lastBm: null, settled: false, settle: 0, cached: false, postered: false });
       if (this.bar) for (const c of this.chapters.slice(1)) {
         const tick = document.createElement('b');
         tick.style.left = `${(c.at / this.tmax) * 100}%`;
         this.bar.appendChild(tick);
       }
       if (this.count) this.count.textContent = `01 / ${String(this.n).padStart(2, '0')}`;
+      this.videos.forEach((item, i) => media.add(() => this.rank() + i, () => this.fetchItem(item)));
     }
-    // The whole file is fetched first, so that every moment can be shown without waiting on the network.
-    load() {
-      if (this.loading || !this.videos.length) return;
-      this.loading = true;
-      const width = (this.screen ? this.screen.getBoundingClientRect().width : 1280) * Math.min(devicePixelRatio || 1, 2);
-      for (const item of this.videos) {
-        fetch(item.v.dataset.src).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
-          .then(async (buffer) => {
-            item.buffer = buffer;
-            item.clip = await makeClip(buffer, width);
-            if (item.clip) item.ready = true;
-            else this.useVideo(item, URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' })));
-          })
-          .catch(() => { item.v.preload = 'auto'; this.useVideo(item, item.v.dataset.src); });
+    // How far the page is from the demo, for the order its files are fetched in: nothing while it is within a window
+    // of it, and those passed count double.
+    rank() {
+      const a = this.start(), b = a + this.run(), y = scrollY, h = vh();
+      return y < a - h ? a - h - y : y > b + h ? (y - b - h) * 2 : 0;
+    }
+    // A file streams into a buffer of its full length. Once its index is in, a decoder is made for it, and every
+    // chunk after that makes more of its frames available.
+    fetchItem(item) {
+      const url = item.v.dataset.src;
+      const asVideo = () => { if (!item.clip && !item.v.src) { item.v.preload = 'auto'; this.useVideo(item, url); } };
+      if (typeof VideoDecoder === 'undefined') { asVideo(); return Promise.resolve(); }
+      const width = (this.screen ? this.screen.getBoundingClientRect().width : 1280) * Math.min(devicePixelRatio || 1, 1.5);
+      return fetch(url).then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const total = Number(r.headers.get('content-length')) || 0;
+        if (!r.body || !total || r.headers.get('content-encoding')) {
+          const data = new Uint8Array(await r.arrayBuffer());
+          await this.arrive(item, data, data.length, width);
+          return;
+        }
+        const data = new Uint8Array(total), reader = r.body.getReader();
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (got + value.length > total) throw new Error('longer than its length');
+          data.set(value, got);
+          got += value.length;
+          const making = this.arrive(item, data, got, width);
+          if (making) await making;
+          if (item.noClip) { reader.cancel(); break; }
+        }
+      }).then(() => { if (item.noClip) asVideo(); }, asVideo);
+    }
+    arrive(item, data, got, width) {
+      item.got = got;
+      item.data = data;
+      if (item.clip) { item.clip.reach(got); return null; }
+      if (item.making || item.noClip) return null;
+      let s = 0, end = -1;
+      while (s + 8 <= got) {
+        const size = ((data[s] << 24) | (data[s + 1] << 16) | (data[s + 2] << 8) | data[s + 3]) >>> 0;
+        const moov = data[s + 4] === 0x6d && data[s + 5] === 0x6f && data[s + 6] === 0x6f && data[s + 7] === 0x76;
+        if (moov) { end = s + size + 16; break; }
+        if (size < 8) break;
+        s += size;
       }
+      if (end < 0 || got < Math.min(end, data.length)) return null;
+      item.making = true;
+      return makeClip(data.buffer, width).then((clip) => {
+        item.making = false;
+        if (!clip) { item.noClip = true; return; }
+        clip.reach(item.got);
+        item.clip = clip;
+        item.ready = true;
+      });
+    }
+    // The last frame that can be shown, across the parts in order; a part not yet in holds the demo before it.
+    availF() {
+      for (const item of this.videos) {
+        if (item.clip) { if (item.clip.avail < item.clip.n) return Math.max(item.fromF + item.clip.avail - 1, 0); }
+        else if (!item.v.src) return Math.max(item.fromF - 1, 0);
+      }
+      return this.last;
     }
     useVideo(item, src) {
       item.clip = null;
@@ -637,6 +735,9 @@
         if (this.dir >= 0 ? D > F + near : D >= this.restAfter(F + 1e-3)) this.goal = this.goalFor(D, 1);
         else if (this.dir < 0 ? D < F - near : D <= this.restBefore(F - 1e-3)) this.goal = this.goalFor(D, -1);
       }
+      // It never plays past the frames that have arrived; holding the page, it holds the scroll there too.
+      const top = this.availF();
+      if (this.goal !== null && this.goal > F && this.goal > top) this.goal = Math.max(top, F);
       if (this.goal === null || Math.abs(this.goal - F) < 1e-3) {
         if (this.goal !== null) this.F = this.goal;
         this.goal = null;
@@ -662,16 +763,19 @@
       for (let k = 0; k < this.n; k++) if (this.chapters[k].at <= t) i = k;
       return i;
     }
-    frame(dt, y) {
-      const h = vh();
-      const r = this.section.getBoundingClientRect();
-      const enter = clamp(1 - r.top / (h * 0.85), 0, 1);
-      this.se += (enter - this.se) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
-      if (this.stage) this.stage.style.setProperty('--enter', smooth(this.se).toFixed(4));
-      if (!this.loading && !introActive && r.top < h * 2.5 && r.bottom > -h) this.load();
+    // Moves the demo on, and the page with it while it holds the page. Reads and writes no layout.
+    update(dt) {
+      const h = vh(), b = boxOf(this.section), top = b.top - scrollY;
+      this.se += (clamp(1 - top / (h * 0.85), 0, 1) - this.se) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
+      this.near = top < h * 2 && top + b.h > -h;
+      if (!this.postered && top < h * 2.5 && top + b.h > -h) {
+        this.postered = true;
+        for (const item of this.videos) if (item.v.dataset.poster) item.v.poster = item.v.dataset.poster;
+      }
       const own = this.owns();
-      const D = this.frameOf(own ? scroller.target : y);
-      this.advance(dt, D, own);
+      const D = this.frameOf(own ? scroller.target : scrollY);
+      if (!this.near && !own && !this.fast) { this.F = D; this.S = 0; this.goal = null; }
+      else this.advance(dt, D, own);
       this.prevD = D;
       if (own) {
         // The scroll follows the demo, and the target never trails it, so the next notch always plays on.
@@ -680,9 +784,13 @@
         else scroller.target = Math.min(scroller.target, yy);
         scroller.hold(yy, dt > 0 ? (yy - scroller.pos) / dt : 0);
       }
-      if (r.top < h * 2 && r.bottom > -h) { this.paint(this.F, Math.abs(this.S) / FPS); this.cached = true; }
+    }
+    draw() {
+      if (this.stage) put(this.stage, '--enter', smooth(this.se).toFixed(4));
+      if (this.bar) put(this.bar, '--b', (this.availF() / this.last).toFixed(4));
+      if (this.near) { this.paint(this.F, Math.abs(this.S) / FPS); this.cached = true; }
       else if (this.cached) { for (const item of this.videos) if (item.clip) item.clip.drop(); this.cached = false; this.lastBm = null; }
-      this.render(this.F / FPS);
+      if (this.near || this.F !== this.drawnF) { this.drawnF = this.F; this.render(this.F / FPS); }
     }
     paint(F, speed) {
       const fi = clamp(Math.round(F), 0, this.last);
@@ -690,7 +798,7 @@
       this.videos.forEach((item, i) => { if (item.fromF <= fi) k = i; });
       const item = this.videos[k];
       if (!item) return;
-      if (item.clip && item.clip.failed) this.useVideo(item, URL.createObjectURL(new Blob([item.buffer], { type: 'video/mp4' })));
+      if (item.clip && item.clip.failed) { item.v.preload = 'auto'; this.useVideo(item, item.v.dataset.src); }
       if (!item.clip) {
         if (this.canvas) this.canvas.classList.remove('is-on');
         this.drive(F / FPS, this.S / FPS);
@@ -766,7 +874,7 @@
       this.chapters.forEach((c, i) => {
         const [a, b] = this.seg(i);
         const fill = i < shown ? 1 : i > shown ? 0 : clamp((t - a) / Math.max(b - a, 1e-3), 0, 1);
-        c.li.style.setProperty('--cp', fill.toFixed(4));
+        put(c.li, '--cp', fill.toFixed(4));
       });
       for (const roll of this.rolls) {
         let k = 0;
@@ -779,7 +887,7 @@
           l.line.classList.toggle('is-below', i > k);
         });
       }
-      if (this.bar) this.bar.style.setProperty('--t', (t / this.tmax).toFixed(4));
+      if (this.bar) put(this.bar, '--t', (t / this.tmax).toFixed(4));
       setText(this.tc, stamp(t));
       setText(this.frameEl, `F ${String(Math.round(t * FPS)).padStart(3, '0')}`);
       let n = 0;
@@ -816,15 +924,22 @@
   const compare = compareEl && {
     pan: 0,
     strips: $$('.long-strip', compareEl),
+    travels: null,
     frame(dt, y) {
-      const h = vh();
-      const target = clamp((y - docTop(compareEl) + h * 0.1) / (h * PAN), 0, 1);
-      const r = compareEl.getBoundingClientRect();
-      this.pan = r.top < h && r.bottom > 0 ? this.pan + (target - this.pan) * (1 - Math.exp(-dt * 5)) : target;
-      for (const s of this.strips) {
-        const travel = Math.max(s.offsetHeight - s.parentElement.clientHeight, 0);
-        s.style.transform = `translate3d(0, ${(-travel * smooth(this.pan)).toFixed(2)}px, 0)`;
+      const h = vh(), b = boxOf(compareEl), top = b.top - y;
+      const target = clamp((y - b.top + h * 0.1) / (h * PAN), 0, 1);
+      this.pan = top < h && top + b.h > 0 ? this.pan + (target - this.pan) * (1 - Math.exp(-dt * 5)) : target;
+      this.strips.forEach((s, i) => {
+        put(s, 'transform', `translate3d(0, ${(-this.travelOf(s, i) * smooth(this.pan)).toFixed(2)}px, 0)`);
+      });
+    },
+    // How far each long image runs past its window, measured with the rest of the layout.
+    travelOf(s, i) {
+      if (!this.travels || this.measured !== boxOf(compareEl)) {
+        this.measured = boxOf(compareEl);
+        this.travels = this.strips.map((q) => Math.max(q.offsetHeight - q.parentElement.clientHeight, 0));
       }
+      return this.travels[i];
     },
   };
 
@@ -841,19 +956,23 @@
     for (const sheet of sheets) sheet.style.marginTop = `${-h}px`;
   }
   size();
+  remeasure();
 
+  const under = sheets.map((sheet) => {
+    const prev = sheet.previousElementSibling;
+    return prev && prev.querySelector(':scope > .pin');
+  });
   function renderSheets() {
     const h = vh();
-    for (const sheet of sheets) {
-      const arrive = clamp(1 - sheet.getBoundingClientRect().top / h, 0, 1);
-      sheet.style.setProperty('--arrive', arrive.toFixed(4));
-      const prev = sheet.previousElementSibling;
-      const pin = prev && prev.querySelector(':scope > .pin');
-      if (!pin) continue;
+    sheets.forEach((sheet, i) => {
+      const arrive = clamp(1 - (docTop(sheet) - scrollY) / h, 0, 1);
+      put(sheet, '--arrive', arrive.toFixed(4));
+      const pin = under[i];
+      if (!pin) return;
       const u = smooth(arrive);
-      pin.style.setProperty('--under', u.toFixed(4));
-      pin.style.transform = u > 0 ? `scale(${(1 - u * 0.07).toFixed(4)}) translateY(${(-u * 3).toFixed(3)}vh)` : '';
-    }
+      put(pin, '--under', u.toFixed(4));
+      put(pin, 'transform', u > 0 ? `scale(${(1 - u * 0.07).toFixed(4)}) translateY(${(-u * 3).toFixed(3)}vh)` : '');
+    });
   }
 
   // ------------------------------------------------------------ hero
@@ -927,13 +1046,13 @@
     aim.x += (aim.tx - aim.x) * k;
     aim.y += (aim.ty - aim.y) * k;
     if (heroRest) {
-      heroRest.style.transform = hp ? `translate3d(0, ${(-hp * 44).toFixed(2)}px, 0)` : '';
-      heroRest.style.opacity = hp ? (1 - hp * 0.6).toFixed(3) : '';
+      put(heroRest, 'transform', hp ? `translate3d(0, ${(-hp * 44).toFixed(2)}px, 0)` : '');
+      put(heroRest, 'opacity', hp ? (1 - hp * 0.6).toFixed(3) : '');
     }
-    if (dialG) dialG.style.transform = `rotate(${(y * 0.035).toFixed(2)}deg)`;
+    if (dialG) put(dialG, 'transform', `rotate(${(y * 0.035).toFixed(2)}deg)`);
     if (typeof Sensor !== 'undefined') Sensor.setFade(1 - hp * 0.5);
     if (reduce || introActive) return;
-    if (finder) finder.style.transform = `translate3d(${(aim.x * -7).toFixed(2)}px, ${(aim.y * -7 - hp * 40).toFixed(2)}px, 0)`;
+    if (finder) put(finder, 'transform', `translate3d(${(aim.x * -7).toFixed(2)}px, ${(aim.y * -7 - hp * 40).toFixed(2)}px, 0)`);
   }
 
   // ------------------------------------------------------------ the rail
@@ -1053,7 +1172,8 @@
       c.offs = c.letters.map((l) => { const r = l.getBoundingClientRect(); return r.left + r.width / 2 - ir.left; });
       for (const f of c.fl) { f.style.fontSize = `${c.f}px`; f.style.transform = 'none'; }
       c.box = c.fl.map((f) => { const r = f.getBoundingClientRect(); return [r.width, r.height]; });
-      for (const f of c.fl) f.style.transform = '';
+      for (const f of c.fl) { f.style.transform = ''; written.delete(f); }
+      written.delete(c.item);
       c.placed = false;
     }
     chapters.forEach((c, i) => {
@@ -1073,7 +1193,7 @@
       c.u = 0;
       c.q = introActive ? 0 : clamp(y / (h * HERO_FLY), 0, 1);
     } else {
-      const top = c.sec.getBoundingClientRect().top;
+      const top = docTop(c.sec) - y;
       c.u = clamp((h * 1.78 - top) / (h * 0.35), 0, 1);
       c.q = clamp((h * 0.98 - top) / (h * 0.78), 0, 1);
     }
@@ -1123,17 +1243,25 @@
     const h = vh(), max = maxY();
     const p = max > 0 ? clamp(railOf(y), 0, 1) : 0;
     const my = NAV_H + 24 + p * (h - 48 - NAV_H);
-    mark.style.transform = `translate3d(0, ${my.toFixed(2)}px, 0)`;
-    strip.style.transform = `translate3d(0, ${(my - NAV_H - p * 100 * pxp).toFixed(2)}px, 0)`;
+    const end = clamp(1 - (max - y) / (h * 0.3), 0, 1);
+    let cur = -1, heroRects = null, heroSize = 0;
+    if (indexOn) {
+      chapters.forEach((c, i) => {
+        progress(c, h, y, end);
+        if (c.q >= 1) cur = i;
+      });
+      // The title's letters are read before anything on the page is written this frame.
+      const c0 = chapters[0];
+      if (c0 && c0.hero && cur < 0 && (c0.u > 0 || c0.q > 0)) {
+        heroRects = c0.srcLetters.map((l) => l.getBoundingClientRect());
+        heroSize = parseFloat(getComputedStyle(c0.src).fontSize);
+      }
+    }
+    put(mark, 'transform', `translate3d(0, ${my.toFixed(2)}px, 0)`);
+    put(strip, 'transform', `translate3d(0, ${(my - NAV_H - p * 100 * pxp).toFixed(2)}px, 0)`);
     setText(pctEl, `${String(Math.round(p * 100)).padStart(3, '0')}%`);
     if (!indexOn) return;
 
-    const end = clamp(1 - (max - y) / (h * 0.3), 0, 1);
-    let cur = -1;
-    chapters.forEach((c, i) => {
-      progress(c, h, y, end);
-      if (c.q >= 1) cur = i;
-    });
     if (cur !== railCur) {
       railCur = cur;
       layoutNow = railLayout(cur);
@@ -1153,13 +1281,13 @@
       }
       const to = off ? 0 : L.o;
       c.o = i >= cur ? to : c.o + (to - c.o) * fade;
-      c.item.style.transform = `translate3d(0, ${c.y.x.toFixed(2)}px, 0) scale(${c.s.x.toFixed(4)})`;
-      c.item.style.opacity = c.o.toFixed(3);
+      put(c.item, 'transform', `translate3d(0, ${c.y.x.toFixed(2)}px, 0) scale(${c.s.x.toFixed(4)})`);
+      put(c.item, 'opacity', c.o.toFixed(3));
     });
 
     chapters.forEach((c, i) => {
       if (!away(c, i)) {
-        if (c.flying) { c.flying = false; for (const f of c.fl) f.style.opacity = '0'; }
+        if (c.flying) { c.flying = false; for (const f of c.fl) put(f, 'opacity', '0'); }
         return;
       }
       c.flying = true;
@@ -1169,17 +1297,18 @@
       const sd = c.s.x, dL = geo.xr - c.w * sd, dy = c.y.x + (c.f * sd) / 2;
       const place = (f, k, x, yy, ang, g, a) => {
         const [bw, bh] = c.box[k];
-        f.style.transform = `translate3d(${(x - bw / 2).toFixed(2)}px, ${(yy - bh / 2).toFixed(2)}px, 0) rotate(${ang.toFixed(2)}deg) scale(${g.toFixed(4)})`;
-        f.style.opacity = a;
+        put(f, 'transform', `translate3d(${(x - bw / 2).toFixed(2)}px, ${(yy - bh / 2).toFixed(2)}px, 0) rotate(${ang.toFixed(2)}deg) scale(${g.toFixed(4)})`);
+        put(f, 'opacity', a);
       };
 
       // The title leaves the page without the rail's dark halo and gathers it on the way, so it lands wearing it.
       if (c.hero) {
-        const R = c.srcLetters.map((l) => l.getBoundingClientRect());
-        const g0 = (parseFloat(getComputedStyle(c.src).fontSize) * heroScale) / c.f;
+        if (!heroRects) return;
+        const R = heroRects;
+        const g0 = (heroSize * heroScale) / c.f;
         c.fl.forEach((f, k) => {
           const e = stagger(c.q, k);
-          f.style.setProperty('--glow', sstep(0.1, 0.9, e).toFixed(3));
+          put(f, '--glow', sstep(0.1, 0.9, e).toFixed(3));
           const sx = R[k].left + R[k].width / 2, sy = R[k].top + R[k].height / 2;
           const dx = dL + c.offs[k] * sd;
           const cx = lerp(sx, dx, 0.72) + c.jx[k], cy = lerp(sy, dy, 0.2) + c.jy[k];
@@ -1744,7 +1873,8 @@
     html.addEventListener('mouseleave', () => { ptr.in = false; });
   }
 
-  function renderCursor(dt) {
+  // What lies under the pointer is looked up at the start of a frame, while the layout is still the last one drawn.
+  function probeCursor() {
     if (!cursorOn) return;
     if (ptr.in && (ptr.dirty || ptr.sy !== scrollY || ptr.selecting || box.live)) {
       ptr.dirty = false;
@@ -1752,37 +1882,48 @@
       ptr.sy = scrollY;
       target();
     }
+    // The tag is set in a monospaced face, so its size changes only with its length.
+    if (box.tag && box.tag.length !== box.sized) {
+      box.sized = box.tag.length;
+      setText(tagEl, box.tag);
+      box.tagW = tagEl.offsetWidth;
+      box.tagH = tagEl.offsetHeight;
+    }
+  }
+
+  function renderCursor(dt) {
+    if (!cursorOn) return;
     const k = reduce ? 1 : 1 - Math.exp(-dt * (box.mode === 'point' || box.mode === 'screen' ? 32 : 20));
     box.x += (box.tx - box.x) * k; box.y += (box.ty - box.y) * k;
     box.w += (box.tw - box.w) * k; box.h += (box.th - box.h) * k;
     const pinch = ptr.down && box.mode !== 'select' ? Math.min(box.w, box.h) * 0.12 : 0;
-    cursorEl.style.transform = `translate3d(${(box.x + pinch).toFixed(2)}px, ${(box.y + pinch).toFixed(2)}px, 0)`;
-    cursorEl.style.width = `${Math.max(box.w - pinch * 2, 6).toFixed(2)}px`;
-    cursorEl.style.height = `${Math.max(box.h - pinch * 2, 6).toFixed(2)}px`;
+    put(cursorEl, 'transform', `translate3d(${(box.x + pinch).toFixed(2)}px, ${(box.y + pinch).toFixed(2)}px, 0)`);
+    put(cursorEl, 'width', `${Math.max(box.w - pinch * 2, 6).toFixed(2)}px`);
+    put(cursorEl, 'height', `${Math.max(box.h - pinch * 2, 6).toFixed(2)}px`);
     cursorEl.classList.toggle('is-hit', box.mode === 'hit' || box.mode === 'select');
     cursorEl.classList.toggle('on', ptr.in && box.mode !== 'type');
     const kc = reduce ? 1 : 1 - Math.exp(-dt * 40), kg = reduce ? 1 : 1 - Math.exp(-dt * 14);
     caret.x += (caret.tx - caret.x) * kc; caret.t += (caret.tt - caret.t) * kc; caret.b += (caret.tb - caret.b) * kc;
-    caretEl.style.transform = `translate3d(${caret.x.toFixed(2)}px, ${caret.t.toFixed(2)}px, 0)`;
-    caretEl.style.height = `${Math.max(caret.b - caret.t, 2).toFixed(2)}px`;
+    put(caretEl, 'transform', `translate3d(${caret.x.toFixed(2)}px, ${caret.t.toFixed(2)}px, 0)`);
+    put(caretEl, 'height', `${Math.max(caret.b - caret.t, 2).toFixed(2)}px`);
     caretEl.classList.toggle('on', ptr.in && caret.on);
     caretEl.classList.toggle('is-type', box.mode === 'type');
     guide.l += (guide.tl - guide.l) * kg; guide.r += (guide.tr - guide.r) * kg;
     guide.c += (guide.tc - guide.c) * kc; guide.b += (guide.tb - guide.b) * kc;
-    guideEl.style.transform = `translate3d(${guide.l.toFixed(2)}px, ${guide.c.toFixed(2)}px, 0)`;
-    guideEl.style.width = `${Math.max(guide.r - guide.l, 0).toFixed(2)}px`;
-    guideEl.style.height = `${Math.max(guide.b - guide.c, 0).toFixed(2)}px`;
+    put(guideEl, 'transform', `translate3d(${guide.l.toFixed(2)}px, ${guide.c.toFixed(2)}px, 0)`);
+    put(guideEl, 'width', `${Math.max(guide.r - guide.l, 0).toFixed(2)}px`);
+    put(guideEl, 'height', `${Math.max(guide.b - guide.c, 0).toFixed(2)}px`);
     guideEl.classList.toggle('on', ptr.in && box.mode === 'type');
-    dotEl.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`;
+    put(dotEl, 'transform', `translate3d(${ptr.x}px, ${ptr.y}px, 0)`);
     dotEl.classList.toggle('on', ptr.in && (box.mode === 'point' || box.mode === 'screen' || box.mode === 'ruler'));
     setText(tagEl, box.tag);
     tagEl.classList.toggle('on', ptr.in && !!box.tag);
     if (box.tag) {
-      const tw = tagEl.offsetWidth, th = tagEl.offsetHeight;
+      const tw = box.tagW || 0, th = box.tagH || 0;
       let tx = box.x + box.w + 8, ty = box.y + box.h + 6;
       if (tx + tw > innerWidth - 8) tx = box.x - tw - 8;
       if (ty + th > vh() - 8) ty = box.y - th - 6;
-      tagEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+      put(tagEl, 'transform', `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`);
     }
   }
 
@@ -1904,7 +2045,8 @@
     dlEl.addEventListener('pointerleave', () => { if (peeking) peekLater(); });
   }
 
-  fetch('https://api.github.com/repos/Jason-JP-Yang/Screenshot-Toolkit/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
+  // Asked for once the page is up, so it never competes with what the first screen needs.
+  const loadBuilds = () => fetch('https://api.github.com/repos/Jason-JP-Yang/Screenshot-Toolkit/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : null))
     .then((list) => {
       if (!Array.isArray(list)) return;
@@ -1994,17 +2136,33 @@
     fitHero();
     fitText();
     size();
+    remeasure();
     measureRail();
     fitColumns();
     sizeBrand();
     showBadge();
   }
 
-  const fontsReady = document.fonts ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
+  // The page is laid out once the fonts are in. While a page loads, its boot script in the head keeps the window black,
+  // and the opening starts when the boot screen has gone; the demos' files start coming then.
+  const boot = window.SSTK_BOOT;
+  const fontsReady = boot ? boot.fonts
+    : document.fonts ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
   fontsReady.then(() => {
     layout();
-    runIntro();
+    const go = () => {
+      runIntro();
+      media.start();
+      setTimeout(loadBuilds, 1200);
+    };
+    if (boot) boot.finish(go); else go();
   });
+
+  // Endless animations stop while their section is out of sight.
+  const away = new IntersectionObserver((entries) => {
+    for (const e of entries) e.target.classList.toggle('is-away', !e.isIntersecting);
+  });
+  $$('main > section, body > footer').forEach((s) => away.observe(s));
 
   let resizeTimer = 0;
   addEventListener('resize', () => {
@@ -2015,19 +2173,24 @@
     }, 150);
   });
 
+  // Each frame first moves everything and reads what it needs from the layout last drawn, then writes, so no frame
+  // makes the browser lay the page out twice.
   let last = performance.now();
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now;
     scroller.frame(dt);
+    for (const s of stories) s.update(dt);
     const y = scrollY;
-    for (const s of stories) s.frame(dt, y);
+    probeCursor();
+    renderRail(dt, y);
+    for (const s of stories) s.draw();
     if (compare) compare.frame(dt, y);
     renderSheets();
     renderHero(dt, y);
-    renderRail(dt, y);
     renderPullZone(y);
     renderCursor(dt);
+    media.pump();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

@@ -10,11 +10,11 @@
     "crf": 30, "out": "../demo-editing.avif" },
 
   { "name": "web-capture", "page": "stage.html", "query": "scene=capture", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "duration": 13.6,
-    "scrub": true, "outWidth": 1600, "crf": 30, "motion": "capture", "out": "../../web/media/capture.mp4", "poster": "../../web/media/capture.jpg" },
+    "scrub": true, "outWidth": 1600, "crf": 27, "motion": "capture", "out": "../../web/media/capture.mp4", "poster": "../../web/media/capture.jpg" },
   { "name": "web-scrolling", "page": "stage.html", "query": "scene=scrolling", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "duration": 9.6,
-    "scrub": true, "outWidth": 1600, "crf": 30, "motion": "scrolling", "out": "../../web/media/scrolling.mp4", "poster": "../../web/media/scrolling.jpg" },
+    "scrub": true, "outWidth": 1600, "crf": 27, "motion": "scrolling", "out": "../../web/media/scrolling.mp4", "poster": "../../web/media/scrolling.jpg" },
   { "name": "web-editing", "page": "stage.html", "query": "scene=editing", "width": 1280, "height": 800, "dpr": 1.25, "fps": 30, "duration": 68.7,
-    "scrub": true, "outWidth": 1600, "crf": 30, "split": [23, 46], "motion": "editing", "out": "../../web/media/editing-{n}.mp4", "poster": "../../web/media/editing.jpg" },
+    "scrub": true, "outWidth": 1600, "crf": 27, "split": [23, 46], "motion": "editing", "out": "../../web/media/editing-{n}.mp4", "poster": "../../web/media/editing.jpg" },
   { "name": "web-naive", "kind": "still", "page": "result.html", "query": "kind=naive", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../web/media/stitch-naive.webp" },
   { "name": "web-ours", "kind": "still", "page": "result.html", "query": "kind=ours", "width": 754, "height": 2310, "dpr": 2, "quality": 80, "out": "../../web/media/stitch-ours.webp" }
 ]

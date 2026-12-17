@@ -5,10 +5,10 @@
 // Every job is cut into runs of frames that many pages render at once, each in an Edge of its own, so that no browser
 // or GPU process is shared, all composited on the graphics card. The scenes run on a simulated clock, so a run can
 // start anywhere and still draw exactly what one page drawing every frame would. A job is encoded as soon as its last
-// run is in, while the others go on; MP4s are encoded on the graphics card. Frames and the browser profiles go to
-// %TEMP%\sstk-media. Outputs are written where each job's "out" points, relative to this folder; a job's "start" skips
-// that many seconds of its scene. SSTK_WORKERS sets how many pages render at once. A job with "motion" also has its
-// frames measured for where the website may rest it; --motion measures the frames already rendered, and renders none.
+// run is in, while the others go on. Frames and the browser profiles go to %TEMP%\sstk-media. Outputs are written
+// where each job's "out" points, relative to this folder; a job's "start" skips that many seconds of its scene.
+// SSTK_WORKERS sets how many pages render at once. A job with "motion" also has its frames measured for where the
+// website may rest it. --motion measures the frames already rendered and --encode encodes them; neither renders.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,11 +20,11 @@ const PORT = 9333;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const work = path.join(os.tmpdir(), 'sstk-media');
 const WORKERS = Number(process.env.SSTK_WORKERS) || Math.max(2, Math.min(16, os.cpus().length - 6));
-const H264 = process.env.SSTK_H264 || 'h264_nvenc';
 
 const jobs = JSON.parse(fs.readFileSync(path.resolve(here, process.argv[2] || 'jobs.json'), 'utf8'));
 const args = process.argv.slice(3);
 const measureOnly = args.includes('--motion');
+const encodeOnly = args.includes('--encode');
 const only = args.filter((a) => !a.startsWith('--'));
 const selected = jobs.filter((j) => !only.length || only.includes(j.name));
 const started = Date.now();
@@ -150,11 +150,11 @@ async function encode(job) {
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-color_range', 'tv',
       '-movie_timescale', String(job.fps), '-loop', '0', out]);
   } else if (job.scrub) {
-    // For the website, where the scroll sets the time: no sound, a key frame every few frames and no frames that refer
-    // ahead, so any moment decodes quickly in either direction.
-    const codec = H264 === 'libx264'
-      ? ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(job.crf ?? 21)]
-      : ['-c:v', H264, '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', String(job.crf ?? 21), '-b:v', '0', '-spatial-aq', '1'];
+    // For the website, where the scroll sets the time: no sound, no frames that refer ahead, and a key frame every
+    // second, from which the website decodes a second at a time in either direction. x264 at its slower preset keeps
+    // more of the frames than the graphics card's encoder did at a key frame every six frames, at under half the size.
+    const codec = ['-c:v', 'libx264', '-preset', job.preset ?? 'slower', '-crf', String(job.crf ?? 27)];
+    const gop = String(job.gop ?? job.fps);
     // A long demo is cut into parts at the times in `split`, each its own file named by "{n}" in "out", since the website's
     // host serves no file over 25 MiB.
     const count = Math.round(job.duration * job.fps);
@@ -163,7 +163,7 @@ async function encode(job) {
     await Promise.all([
       ...parts.map((p) => ffmpeg(['-framerate', String(job.fps), '-start_number', String(p.from), '-i', frameFile(job, '%04d'), '-frames:v', String(p.to - p.from),
         '-vf', `format=rgb24,${scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-an', ...codec,
-        '-g', String(job.gop ?? 6), '-bf', '0', '-profile:v', 'high', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', p.out])),
+        '-g', gop, '-keyint_min', gop, '-sc_threshold', '0', '-bf', '0', '-profile:v', 'high', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', p.out])),
       job.poster ? ffmpeg(['-i', frameFile(job, 0), '-vf', scale, '-q:v', '3', path.resolve(here, job.poster)]) : null,
     ]);
     for (const p of parts) console.log(`${elapsed()}  ${job.name} -> ${path.relative(here, p.out)} ${(fs.statSync(p.out).size / 1048576).toFixed(2)} MB`);
@@ -271,7 +271,13 @@ async function still(page, job) {
 }
 
 async function run() {
-  if (measureOnly) { await Promise.all(selected.filter((j) => j.motion).map(motion)); return; }
+  if (measureOnly || encodeOnly) {
+    await Promise.all([
+      ...(measureOnly ? selected.filter((j) => j.motion).map(motion) : []),
+      ...(encodeOnly ? selected.filter((j) => j.kind !== 'still' && j.out).map(encode) : []),
+    ]);
+    return;
+  }
   const animated = selected.filter((j) => j.kind !== 'still' && !j.encodeOnly);
   const total = animated.reduce((n, j) => n + Math.round(j.duration * j.fps), 0);
   // Runs of frames, longest jobs first, a few per page so the pages finish together.

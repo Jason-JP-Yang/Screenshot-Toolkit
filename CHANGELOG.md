@@ -41,6 +41,13 @@ Built programs are kept per version in the local `release/` folder, created by `
 - A screenshot of the website no longer includes the hidden parts of a demo split into several videos.
 - After Win+Shift+S, a part chosen taller than wide is fitted clear of the markup toolbar. The panel fitted it before the toolbar came in, so its bottom could sit under a toolbar resting along the bottom edge.
 
+### Performance
+
+- The website's pages stay black until their style sheets, fonts, and scripts are in, and the home page's opening starts only then, so nothing shifts or appears half styled. Nothing in the head blocks the first paint any more: the style sheets and fonts load alongside one another, and the scripts load at once but run only when the styles apply. If loading takes more than three seconds, a white progress bar in the style of the program's update bar appears on the black and shows how far it has come; it fills, fades, and the opening follows. The releases list from GitHub is asked for only after the opening has begun.
+- The website's demo videos are 20 MB together instead of 57 MB, and sharper than before: the media pipeline now encodes them with x264 at its slower preset with a key frame every second, instead of the graphics card's encoder with a key frame every six frames. `node render.mjs jobs.json --encode` encodes frames already rendered.
+- The website fetches its demos one at a time, nearest first, starting while the opening plays, and a demo the page has reached starts at once beside the one already coming. Each streams in and plays as far as it has arrived, so a demo starts as soon as its first second is in; scrolling never runs past a demo that has not arrived yet, while a jump elsewhere on the page never waits for one. A lighter band in a demo's time bar shows how much of it has arrived. A demo's still picture is fetched only when the page comes near it.
+- The website no longer reads the page's layout on every frame: section positions, heights, and the window's size are measured once after each change of layout, everything that moves is computed before anything is written, and styles are written only when they change, so a page at rest costs nothing. Sections with demos and the long images are not rendered while far from view, endless animations pause while out of sight, and the pointer looks up what lies under it before the frame writes anything. Taking a screenshot of the page with PrtSc answers at once and copies the page a frame later.
+
 ## 1.1.1
 
 ### Added

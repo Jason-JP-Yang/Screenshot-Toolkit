@@ -633,14 +633,18 @@ const Capture = (() => {
     choose((card.sel + (e.key === 'ArrowRight' ? 1 : -1) + n) % n);
   });
 
+  // A shot copies the page, which takes a while, so it is taken just after the press has been drawn: the key answers
+  // at once, and the flash follows a frame later.
+  const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
+
   addEventListener('keyup', (e) => {
     if (e.key !== 'PrintScreen' && e.code !== 'PrintScreen') return;
-    shoot(null);
     document.dispatchEvent(new CustomEvent('sstk:press'));
+    afterPaint(() => shoot(null));
   });
 
   return {
-    shoot, present, warm: ensureLayer, hasShots: () => cards.length > 0,
+    shoot: (origin) => afterPaint(() => shoot(origin)), present, warm: ensureLayer, hasShots: () => cards.length > 0,
     barButtonAt: (x, y) => (capsule && capsule.visible ? capsule.segmentAt(x, y) : null),
   };
 })();

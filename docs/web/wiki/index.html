@@ -8,10 +8,84 @@
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..600&family=Schibsted+Grotesk:wght@400..800&display=swap">
-<link rel="stylesheet" href="../assets/site.css">
+<link rel="preload" href="../assets/site.css" as="style" fetchpriority="high">
+<link rel="preload" href="../assets/site.js" as="script" fetchpriority="high">
+<style>
+html { background: #0c0d0f; }
+html.is-boot body > :not(.boot) { visibility: hidden; }
+.boot { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0d0f; transition: opacity .26s ease; }
+.boot.is-gone { opacity: 0; pointer-events: none; }
+.boot i { display: block; width: 260px; height: 4px; border-radius: 2px; overflow: hidden; background: #2a2b30; opacity: 0; transition: opacity .26s ease; }
+.boot.is-slow i { opacity: 1; }
+.boot b { display: block; height: 100%; background: #f3f2ef; transform: translateX(-100%); }
+</style>
+<script>
+// The page stays black until what its first screen needs is in, as on the home page, whose head explains it.
+(() => {
+  const d = document, h = d.documentElement;
+  const css = ['../assets/site.css', 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap'];
+  const js = ['../assets/site.js'];
+  const faces = ['300 1em Newsreader', 'italic 300 1em Newsreader', '400 1em "Schibsted Grotesk"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"', '400 1em "IBM Plex Mono"', '760 1em Archivo'];
+  let done = 0, next = null, shown = 0, speed = 0, slow = false, full = 0;
+  const total = css.length + js.length + faces.length + 1, t0 = performance.now();
+  const tick = () => { done++; };
+  h.classList.add('is-boot');
+  const styled = Promise.all(css.map((href, i) => new Promise((ok) => {
+    const l = d.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (!i) l.fetchPriority = 'high';
+    l.onload = l.onerror = () => { tick(); ok(); };
+    d.head.appendChild(l);
+  })));
+  const parsed = new Promise((ok) => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', ok, { once: true }) : ok()));
+  Promise.all([styled, parsed]).then(() => {
+    for (const src of js) {
+      const s = d.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = s.onerror = tick;
+      d.body.appendChild(s);
+    }
+  });
+  const fonts = styled.then(() => (d.fonts ? Promise.all(faces.map((f) => d.fonts.load(f).then(tick, tick))) : faces.forEach(tick)));
+  const end = () => {
+    h.classList.remove('is-boot');
+    const go = next;
+    next = () => {};
+    const el = d.querySelector('[data-boot]');
+    if (!slow) { if (el) el.remove(); go(); return; }
+    el.classList.add('is-gone');
+    setTimeout(() => { el.remove(); go(); }, 260);
+  };
+  let last = t0;
+  const step = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.1), el = d.querySelector('[data-boot]');
+    last = now;
+    if (!slow && now - t0 > 3000 && el) { slow = true; el.classList.add('is-slow'); }
+    if (slow) {
+      const w = (2 * Math.PI) / 0.55, a = shown - Math.max(done / total, shown), e = Math.exp(-w * dt), b = speed + w * a;
+      shown = shown - a + (a + b * dt) * e;
+      speed = (b - w * (a + b * dt)) * e;
+      el.firstElementChild.firstElementChild.style.transform = `translateX(${((Math.min(shown, 1) - 1) * 100).toFixed(2)}%)`;
+    }
+    if (next && (!slow || shown > 0.995)) {
+      if (!slow || (full = full || now) < now - 200) { end(); return; }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  window.SSTK_BOOT = {
+    fonts: Promise.race([fonts, new Promise((r) => setTimeout(r, 15000))]),
+    finish(go) { done = Math.max(done + 1, total); next = go; },
+  };
+})();
+</script>
+<noscript><link rel="stylesheet" href="../assets/site.css"></noscript>
 </head>
 <body>
+
+<div class="boot" data-boot aria-hidden="true"><i><b></b></i></div>
 
 <header class="nav" data-nav>
   <a class="nav-brand" href="../" aria-label="Screenshot Toolkit home">
@@ -71,6 +145,5 @@
 <div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
 <div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
 
-<script src="../assets/site.js"></script>
 </body>
 </html>
