@@ -1012,6 +1012,20 @@ function advance(to) {
   }
 }
 
+// When the scene's actions happen, for render.mjs to find where the website may rest the demo: every timed event, and
+// every stretch the pointer moves, a stroke is drawn, or the page scrolls. Starts the scene over.
+window.marks = () => {
+  reset();
+  const times = clock.events.map((e) => e.t), spans = [];
+  if (scene.path) for (let i = 1; i < scene.path.length; i++) {
+    const a = scene.path[i - 1], b = scene.path[i];
+    times.push(a.t, b.t);
+    if (a.x !== b.x || a.y !== b.y) spans.push([a.t, b.t]);
+  }
+  for (const [a, b] of scene.spans ? scene.spans() : []) { times.push(a, b); spans.push([a, b]); }
+  return { times, spans };
+};
+
 window.frame = (t) => {
   if (!stage || t < clock.now - 1e-6) reset();
   advance(t);

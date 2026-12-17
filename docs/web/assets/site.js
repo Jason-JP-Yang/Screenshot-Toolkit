@@ -47,12 +47,12 @@
   const TAU = Math.PI * 2;
   const NAV_H = parseFloat(getComputedStyle(html).getPropertyValue('--nav-h')) || 60;
 
-  // Scroll lengths, in viewport heights: how early a demo starts, the rest after it ends, the hero, its title's
-  // flight, the comparison's pan, and one second of any demo. A demo plays at one to DEMO_MAX times its own speed,
-  // changing speed by at most DEMO_ACC times a second, and catches up with the scroll over DEMO_LAG seconds; when the
-  // scroll is more than DEMO_FAR seconds of it away, it runs there fast.
-  const ARM = 0.3, HOLD = 0.5, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, SEC = 0.5, FPS = 30;
-  const DEMO_MAX = 3, DEMO_ACC = 4, DEMO_LAG = 0.6, DEMO_FAR = 3;
+  // Scroll lengths, in viewport heights: the rest after a demo ends, the hero, its title's flight, the comparison's
+  // pan, one second of any demo, and how far the wheel may run ahead of a demo. A demo plays at one to DEMO_MAX times
+  // its own speed, changing speed by at most DEMO_ACC times a second, and catches up with the scroll over DEMO_LAG
+  // seconds; when the scroll is more than DEMO_FAR seconds of it away, it runs there fast.
+  const HOLD = 0.5, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, SEC = 0.5, LEAD = 0.6, FPS = 30;
+  const DEMO_MAX = 3, DEMO_ACC = 4, DEMO_LAG = 0.4, DEMO_FAR = 3;
 
   let introActive = !!$('[data-intro]');
 
@@ -208,7 +208,7 @@
       if (this.mode !== 'free') { this.mode = 'free'; this.target = this.pos; this.rate = 0; }
       this.acc += dy;
       const u = this.demo(this.pos);
-      const lead = lerp(clamp(this.cap(u) * 0.55, 140, vh() * 1.4), vh() * 1.4, u);
+      const lead = lerp(clamp(this.cap(u) * 0.55, 140, vh() * 1.4), vh() * LEAD, u);
       this.target = clamp(this.target + dy, Math.max(this.pos - lead, 0), Math.min(this.pos + lead, maxY()));
     },
     to(y, mode = 'nav') {
@@ -419,7 +419,7 @@
       i = clamp(Math.round(i), 0, this.n - 1);
       this.focus = i;
       const top = this.avail - 1;
-      if (this.failed || top < 0 || this.dec.state !== 'configured' || this.pending.size > 8) return;
+      if (this.failed || top < 0 || this.dec.state !== 'configured' || this.pending.size > 12) return;
       const has = (j) => this.cache.has(j) || this.pending.has(j);
       let from = -1, to = -1;
       if (quick) {
@@ -427,8 +427,9 @@
         if (has(from)) return;
       } else {
         let need = -1;
-        if (dir >= 0) { for (let j = Math.min(i, top); j <= Math.min(i + 10, top); j++) if (!has(j)) { need = j; break; } }
-        else for (let j = Math.min(i, top); j >= Math.max(i - 10, 0); j--) if (!has(j)) { need = j; break; }
+        // Far enough ahead that the next second is decoded before a playhead at full speed reaches it.
+        if (dir >= 0) { for (let j = Math.min(i, top); j <= Math.min(i + 20, top); j++) if (!has(j)) { need = j; break; } }
+        else for (let j = Math.min(i, top); j >= Math.max(i - 20, 0); j--) if (!has(j)) { need = j; break; }
         if (need < 0) return;
         from = this.keyBefore(need);
         to = Math.min(this.keyAfter(need) - 1, top);
@@ -588,6 +589,15 @@
       }
       if (this.count) this.count.textContent = `01 / ${String(this.n).padStart(2, '0')}`;
       this.videos.forEach((item, i) => media.add(() => this.rank() + i, () => this.fetchItem(item)));
+      this.waitSince = -1;
+      this.wait = null;
+      if (this.screen) {
+        this.screen.insertAdjacentHTML('beforeend', '<div class="buffer" aria-hidden="true"><div class="buffer-frame"><i></i><i></i><i></i><i></i>' +
+          '<span class="buffer-scan"></span></div><div class="buffer-row"><span class="buffer-bar"><b></b></span><span class="buffer-pct">000%</span>' +
+          '<span class="buffer-mb"></span></div></div>');
+        const el = this.screen.lastElementChild;
+        this.wait = { el, fill: $('.buffer-bar b', el), pct: $('.buffer-pct', el), mb: $('.buffer-mb', el), item: null, p: 0, v: 0 };
+      }
     }
     // How far the page is from the demo, for the order its files are fetched in: nothing while it is within a window
     // of it, and those passed count double.
@@ -610,14 +620,17 @@
           await this.arrive(item, data, data.length, width);
           return;
         }
-        const data = new Uint8Array(total), reader = r.body.getReader();
+        const data = new Uint8Array(total), reader = r.body.getReader(), t0 = performance.now();
         let got = 0;
+        item.total = total;
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           if (got + value.length > total) throw new Error('longer than its length');
           data.set(value, got);
           got += value.length;
+          const spent = (performance.now() - t0) / 1000;
+          if (spent > 0.15) item.rate = got / spent;
           const making = this.arrive(item, data, got, width);
           if (making) await making;
           if (item.noClip) { reader.cancel(); break; }
@@ -655,6 +668,25 @@
       }
       return this.last;
     }
+    // Whether the demo may start its next unit: the part it is in has arrived, or is arriving fast enough that even
+    // played on at full speed it would not catch up with the download, with a second in hand. Otherwise it waits at
+    // the frame it rests on, so it never plays into a stall.
+    partAhead() {
+      const f = Math.min(Math.floor(this.F) + 1, this.last);
+      let item = null;
+      for (const it of this.videos) if (it.fromF <= f) item = it;
+      return item;
+    }
+    flowing() {
+      const item = this.partAhead();
+      if (!item) return true;
+      if (!item.clip) return !!item.v.src;
+      const clip = item.clip;
+      if (clip.avail >= clip.n) return true;
+      const have = item.fromF + clip.avail - 1, end = item.fromF + clip.n - 1;
+      if (have - this.F < FPS || !item.rate) return false;
+      return (item.total - item.got) / item.rate < ((end - have) / (FPS * DEMO_MAX)) * 0.8;
+    }
     useVideo(item, src) {
       item.clip = null;
       item.ready = false;
@@ -663,7 +695,8 @@
     }
     warpOf(f) { return interp(this.wf, this.ww, f); }
     run() { return (vh() * SEC * this.ww[this.ww.length - 1]) / FPS; }
-    start() { return docTop(this.section) - vh() * ARM; }
+    // The demo starts once its page has fully come in, so playing it never drags the page before it along.
+    start() { return docTop(this.section); }
     frameOf(y) {
       const w = clamp(((y - this.start()) / (vh() * SEC)) * FPS, 0, this.ww[this.ww.length - 1]);
       return clamp(interp(this.ww, this.wf, w), 0, this.last);
@@ -735,9 +768,13 @@
         if (this.dir >= 0 ? D > F + near : D >= this.restAfter(F + 1e-3)) this.goal = this.goalFor(D, 1);
         else if (this.dir < 0 ? D < F - near : D <= this.restBefore(F - 1e-3)) this.goal = this.goalFor(D, -1);
       }
-      // It never plays past the frames that have arrived; holding the page, it holds the scroll there too.
-      const top = this.availF();
-      if (this.goal !== null && this.goal > F && this.goal > top) this.goal = Math.max(top, F);
+      // It starts no unit its file can't keep up with, and never plays past the frames that have arrived; holding the
+      // page, it holds the scroll there too.
+      if (this.goal !== null && this.goal > F) {
+        const top = this.availF();
+        if (this.atRest(F) && !this.flowing()) this.goal = null;
+        else if (this.goal > top) this.goal = Math.max(this.restBefore(top), F);
+      }
       if (this.goal === null || Math.abs(this.goal - F) < 1e-3) {
         if (this.goal !== null) this.F = this.goal;
         this.goal = null;
@@ -785,12 +822,32 @@
         scroller.hold(yy, dt > 0 ? (yy - scroller.pos) / dt : 0);
       }
     }
-    draw() {
+    draw(dt) {
       if (this.stage) put(this.stage, '--enter', smooth(this.se).toFixed(4));
       if (this.bar) put(this.bar, '--b', (this.availF() / this.last).toFixed(4));
+      this.drawWait(dt);
       if (this.near) { this.paint(this.F, Math.abs(this.S) / FPS); this.cached = true; }
       else if (this.cached) { for (const item of this.videos) if (item.clip) item.clip.drop(); this.cached = false; this.lastBm = null; }
       if (this.near || this.F !== this.drawnF) { this.drawnF = this.F; this.render(this.F / FPS); }
+    }
+    // While the demo waits for its file, a viewfinder searches over the picture, a line sweeping through it, above a
+    // bar of how much of the part it waits for has come in; once the file can keep up, it fades and the demo plays.
+    drawWait(dt) {
+      if (!this.wait) return;
+      const now = performance.now(), item = this.partAhead();
+      const waiting = this.near && !!item && this.availF() < this.last && !this.flowing();
+      if (!waiting) this.waitSince = -1;
+      else if (this.waitSince < 0) this.waitSince = now;
+      const on = waiting && now - this.waitSince > 150;
+      this.wait.el.classList.toggle('is-on', on);
+      if (!on && !this.wait.p) return;
+      if (item !== this.wait.item) Object.assign(this.wait, { item, p: 0, v: 0 });
+      const total = (item && item.total) || 0, got = (item && item.got) || 0;
+      const want = on ? (total ? got / total : 0) : 0;
+      [this.wait.p, this.wait.v] = on ? springStep(this.wait.p, this.wait.v, Math.max(want, this.wait.p), [0.55, 1], dt) : [0, 0];
+      put(this.wait.fill, 'transform', `translateX(${((Math.min(this.wait.p, 1) - 1) * 100).toFixed(2)}%)`);
+      setText(this.wait.pct, `${String(Math.round(want * 100)).padStart(3, '0')}%`);
+      setText(this.wait.mb, total ? `${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB` : '');
     }
     paint(F, speed) {
       const fi = clamp(Math.round(F), 0, this.last);
@@ -951,7 +1008,7 @@
     const h = vh();
     const tail = (section) => (section.nextElementSibling && section.nextElementSibling.classList.contains('sheet') ? h : 0);
     if (heroEl) heroEl.style.height = `${h + Math.round(h * HERO) + tail(heroEl)}px`;
-    for (const s of stories) s.section.style.height = `${h + Math.round(s.run() - h * ARM + h * HOLD) + tail(s.section)}px`;
+    for (const s of stories) s.section.style.height = `${h + Math.round(s.run() + h * HOLD) + tail(s.section)}px`;
     if (compareEl) compareEl.style.height = `${h + Math.round(h * PAN) + tail(compareEl)}px`;
     for (const sheet of sheets) sheet.style.marginTop = `${-h}px`;
   }
@@ -2184,7 +2241,7 @@
     const y = scrollY;
     probeCursor();
     renderRail(dt, y);
-    for (const s of stories) s.draw();
+    for (const s of stories) s.draw(dt);
     if (compare) compare.frame(dt, y);
     renderSheets();
     renderHero(dt, y);

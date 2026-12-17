@@ -41,6 +41,7 @@ function launch(i) {
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank',
   ], { stdio: 'ignore' });
   edges.push(proc);
+  return proc;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -115,8 +116,9 @@ class Page {
 }
 
 async function openPage(i) {
-  launch(i);
+  const proc = launch(i);
   const page = new Page(await connect(await pageUrl(i)));
+  page.proc = proc;
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   return page;
@@ -180,13 +182,27 @@ async function encode(job) {
 }
 
 // Where a demo may rest. The website plays a demo unit by unit, each from one resting frame to the next at no less than
-// its own speed, so a scroll never stops it in the middle of a movement. Every frame's change from the one before is
-// measured; runs of frames that barely change are stills, which the website passes through at once; and a stretch of
-// motion longer than MAX_UNIT is cut where the picture moves least, into units of MIN_UNIT to MAX_UNIT seconds. The
-// result goes into the website's media/motion.js under the job's "motion".
+// its own speed, so a scroll never stops it in the middle of a movement. A unit is one action of the scene: the scene
+// tells when each of its events happens and when the pointer moves, a stroke is drawn, or the page scrolls. Between
+// one action and the next, the demo rests on the latest frame that moves least, after what the last action set
+// going has settled, and never while the pointer is on its way or a stroke is being drawn; actions closer together
+// than MIN_UNIT make one unit. Every frame's change from the one before is measured for this, and runs of frames that
+// barely change are stills, which the website passes through at once. The result goes into the website's
+// media/motion.js under the job's "motion".
 const MOTION = path.resolve(here, '../../web/media/motion.js');
-const QUIET = 0.005, STILL = 6, MIN_UNIT = 0.3, MAX_UNIT = 2, PAUSE = 0.45;
+const QUIET = 0.005, STILL = 6, MIN_UNIT = 0.25;
 let motionWrite = Promise.resolve();
+
+async function marksOf(job, slot) {
+  const page = await openPage(slot);
+  try {
+    await page.load(job);
+    return await page.evaluate('window.marks()');
+  } finally {
+    page.cdp.close();
+    page.proc.kill();
+  }
+}
 
 function changes(job) {
   return new Promise((resolve, reject) => {
@@ -200,8 +216,8 @@ function changes(job) {
   });
 }
 
-function rests(e, fps) {
-  const n = e.length, minF = Math.round(MIN_UNIT * fps), maxF = Math.round(MAX_UNIT * fps);
+function rests(e, fps, marks) {
+  const n = e.length, minF = Math.round(MIN_UNIT * fps);
   const quiet = (f) => e[f] < QUIET && (f + 1 >= n || e[f + 1] < QUIET);
   const stills = [];
   for (let f = 0; f < n;) {
@@ -211,33 +227,34 @@ function rests(e, fps) {
     if (g - f + 1 >= STILL) stills.push([f, g]);
     f = g + 1;
   }
-  // Resting on a frame shows the motion into it and out of it. A frame moving much less than the half second around
-  // it is a pause between movements, and the cuts take every such pause they can, so units are as short as the
-  // movements themselves.
-  const sum = [0];
-  for (let f = 0; f < n; f++) sum.push(sum[f] + e[f]);
-  const around = (f) => (sum[Math.min(n, f + 8)] - sum[Math.max(0, f - 7)]) / (Math.min(n, f + 8) - Math.max(0, f - 7));
-  const cost = (f) => Math.max(e[f - 1] ?? 0, e[f], e[f + 1] ?? 0, e[f + 2] ?? 0) / (around(f) + 0.01) - PAUSE;
-  const out = new Set();
-  const edges = [0, ...stills.flat(), n - 1];
-  for (let k = 0; k < edges.length; k += 2) {
-    const a = edges[k], b = edges[k + 1], len = b - a;
-    out.add(a);
-    out.add(b);
-    if (len < minF * 2) continue;
-    const best = new Float64Array(len + 1).fill(Infinity), from = new Int32Array(len + 1).fill(-1);
-    best[0] = 0;
-    for (let i = minF; i <= len; i++) {
-      const c = i === len ? 0 : cost(a + i);
-      for (let j = Math.max(0, i - maxF); j <= i - minF; j++) if (best[j] + c < best[i]) { best[i] = best[j] + c; from[i] = j; }
-    }
-    for (let i = from[len]; i > 0; i = from[i]) out.add(a + i);
+  // Resting on a frame shows the motion into it and out of it.
+  const cost = (f) => Math.max(e[f - 1] ?? 0, e[f], e[f + 1] ?? 0, e[f + 2] ?? 0);
+  const busy = new Uint8Array(n);
+  for (const [a, b] of marks.spans) for (let f = Math.floor(a * fps) + 1; f < Math.ceil(b * fps); f++) if (f >= 0 && f < n) busy[f] = 1;
+  const bounds = [...new Set([0, n - 1, ...marks.times.map((t) => clamp(Math.floor(t * fps), 0, n - 1))])].sort((x, y) => x - y);
+  const out = new Set([0, n - 1]);
+  for (const [a, b] of stills) { out.add(a); out.add(b); }
+  let last = 0;
+  for (let k = 0; k + 1 < bounds.length; k++) {
+    const lo = bounds[k] + 1, hi = bounds[k + 1];
+    let low = Infinity;
+    for (let f = lo; f <= hi; f++) if (!busy[f]) low = Math.min(low, cost(f));
+    if (low === Infinity) continue;
+    let pick = -1;
+    for (let f = hi; f >= lo && pick < 0; f--) if (!busy[f] && cost(f) <= low * 1.1 + 1e-3) pick = f;
+    if (pick - last < minF || n - 1 - pick < minF) continue;
+    out.add(pick);
+    last = pick;
   }
   return { fps, frames: n, rests: [...out].sort((x, y) => x - y), stills };
 }
 
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+
+let motionSlot = 40;
 async function motion(job) {
-  const data = rests(await changes(job), job.fps);
+  const marks = await marksOf(job, motionSlot++);
+  const data = rests(await changes(job), job.fps, marks);
   motionWrite = motionWrite.then(() => {
     let all = {};
     try {

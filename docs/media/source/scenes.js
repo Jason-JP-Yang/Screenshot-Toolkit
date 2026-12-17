@@ -235,6 +235,7 @@ SCENES.scrolling = () => {
     ],
     cursors: [[0, 'arrow']],
     scroll,
+    spans: () => plan.map(([a, b]) => [a, b]),
     hud: [FRAME_W / 2, 22],
     tick: (S) => {
       S.reveal?.tick();
@@ -359,6 +360,7 @@ function program(start) {
   return {
     move(t0, t1, to, arc = 0) { segs.push({ kind: 'move', t0, t1, to: typeof to === 'function' ? to : () => to, arc }); },
     draw(t0, t1, path) { segs.push({ kind: 'draw', t0, t1, path }); },
+    spans: () => segs.map((s) => [s.t0, s.t1]),
     at(t, S) {
       let i = -1;
       for (let k = 0; k < segs.length && segs[k].t0 <= t; k++) i = k;
@@ -931,6 +933,7 @@ SCENES.editing = () => {
   return {
     events,
     pointerAt: (t, S) => P.at(t, S),
+    spans: P.spans,
     cursors: [[0, 'arrow']],
     scroll: () => 0,
     hud: HUD_AT.desk,
