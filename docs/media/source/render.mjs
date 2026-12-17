@@ -7,7 +7,8 @@
 // start anywhere and still draw exactly what one page drawing every frame would. A job is encoded as soon as its last
 // run is in, while the others go on; MP4s are encoded on the graphics card. Frames and the browser profiles go to
 // %TEMP%\sstk-media. Outputs are written where each job's "out" points, relative to this folder; a job's "start" skips
-// that many seconds of its scene. SSTK_WORKERS sets how many pages render at once.
+// that many seconds of its scene. SSTK_WORKERS sets how many pages render at once. A job with "motion" also has its
+// frames measured for where the website may rest it; --motion measures the frames already rendered, and renders none.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,7 +23,9 @@ const WORKERS = Number(process.env.SSTK_WORKERS) || Math.max(2, Math.min(16, os.
 const H264 = process.env.SSTK_H264 || 'h264_nvenc';
 
 const jobs = JSON.parse(fs.readFileSync(path.resolve(here, process.argv[2] || 'jobs.json'), 'utf8'));
-const only = process.argv.slice(3);
+const args = process.argv.slice(3);
+const measureOnly = args.includes('--motion');
+const only = args.filter((a) => !a.startsWith('--'));
 const selected = jobs.filter((j) => !only.length || only.includes(j.name));
 const started = Date.now();
 const elapsed = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
@@ -176,6 +179,78 @@ async function encode(job) {
   console.log(`${elapsed()}  ${job.name} -> ${job.out} ${(fs.statSync(out).size / 1048576).toFixed(2)} MB`);
 }
 
+// Where a demo may rest. The website plays a demo unit by unit, each from one resting frame to the next at no less than
+// its own speed, so a scroll never stops it in the middle of a movement. Every frame's change from the one before is
+// measured; runs of frames that barely change are stills, which the website passes through at once; and a stretch of
+// motion longer than MAX_UNIT is cut where the picture moves least, into units of MIN_UNIT to MAX_UNIT seconds. The
+// result goes into the website's media/motion.js under the job's "motion".
+const MOTION = path.resolve(here, '../../web/media/motion.js');
+const QUIET = 0.005, STILL = 6, MIN_UNIT = 0.3, MAX_UNIT = 2, PAUSE = 0.45;
+let motionWrite = Promise.resolve();
+
+function changes(job) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-framerate', String(job.fps), '-i', frameFile(job, '%04d'),
+      '-vf', 'scale=400:250:flags=area,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-',
+      '-f', 'null', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    p.stdout.on('data', (d) => { text += d; });
+    p.on('exit', (code) => (code ? reject(new Error(`ffmpeg exited with ${code}`))
+      : resolve([0, ...[...text.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]))])));
+  });
+}
+
+function rests(e, fps) {
+  const n = e.length, minF = Math.round(MIN_UNIT * fps), maxF = Math.round(MAX_UNIT * fps);
+  const quiet = (f) => e[f] < QUIET && (f + 1 >= n || e[f + 1] < QUIET);
+  const stills = [];
+  for (let f = 0; f < n;) {
+    if (!quiet(f)) { f++; continue; }
+    let g = f;
+    while (g + 1 < n && quiet(g + 1)) g++;
+    if (g - f + 1 >= STILL) stills.push([f, g]);
+    f = g + 1;
+  }
+  // Resting on a frame shows the motion into it and out of it. A frame moving much less than the half second around
+  // it is a pause between movements, and the cuts take every such pause they can, so units are as short as the
+  // movements themselves.
+  const sum = [0];
+  for (let f = 0; f < n; f++) sum.push(sum[f] + e[f]);
+  const around = (f) => (sum[Math.min(n, f + 8)] - sum[Math.max(0, f - 7)]) / (Math.min(n, f + 8) - Math.max(0, f - 7));
+  const cost = (f) => Math.max(e[f - 1] ?? 0, e[f], e[f + 1] ?? 0, e[f + 2] ?? 0) / (around(f) + 0.01) - PAUSE;
+  const out = new Set();
+  const edges = [0, ...stills.flat(), n - 1];
+  for (let k = 0; k < edges.length; k += 2) {
+    const a = edges[k], b = edges[k + 1], len = b - a;
+    out.add(a);
+    out.add(b);
+    if (len < minF * 2) continue;
+    const best = new Float64Array(len + 1).fill(Infinity), from = new Int32Array(len + 1).fill(-1);
+    best[0] = 0;
+    for (let i = minF; i <= len; i++) {
+      const c = i === len ? 0 : cost(a + i);
+      for (let j = Math.max(0, i - maxF); j <= i - minF; j++) if (best[j] + c < best[i]) { best[i] = best[j] + c; from[i] = j; }
+    }
+    for (let i = from[len]; i > 0; i = from[i]) out.add(a + i);
+  }
+  return { fps, frames: n, rests: [...out].sort((x, y) => x - y), stills };
+}
+
+async function motion(job) {
+  const data = rests(await changes(job), job.fps);
+  motionWrite = motionWrite.then(() => {
+    let all = {};
+    try {
+      const text = fs.readFileSync(MOTION, 'utf8');
+      all = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    } catch {}
+    all[job.motion] = data;
+    fs.writeFileSync(MOTION, `// Where each demo may rest, measured by docs/media/source/render.mjs.\nwindow.SSTK_MOTION = ${JSON.stringify(all)};\n`);
+  });
+  await motionWrite;
+  console.log(`${elapsed()}  ${job.name} -> ${data.rests.length} rests, ${data.stills.length} stills`);
+}
+
 async function still(page, job) {
   await page.load(job);
   for (const t of job.times || [job.time]) {
@@ -196,6 +271,7 @@ async function still(page, job) {
 }
 
 async function run() {
+  if (measureOnly) { await Promise.all(selected.filter((j) => j.motion).map(motion)); return; }
   const animated = selected.filter((j) => j.kind !== 'still' && !j.encodeOnly);
   const total = animated.reduce((n, j) => n + Math.round(j.duration * j.fps), 0);
   // Runs of frames, longest jobs first, a few per page so the pages finish together.
@@ -234,6 +310,7 @@ async function run() {
       if (left.get(job) === 0) {
         console.log(`${elapsed()}  ${job.name}: ${Math.round(job.duration * job.fps)} frames`);
         if (job.out) encodes.push(encode(job));
+        if (job.motion) encodes.push(motion(job));
       }
     }
   }));

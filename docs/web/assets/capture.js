@@ -143,7 +143,10 @@ const Capture = (() => {
       canvasCopies[i].replaceWith(c);
     });
     const videos = node.querySelectorAll('video'), videoCopies = copy.querySelectorAll('video');
-    videos.forEach((video, i) => videoCopies[i].replaceWith(video.readyState >= 2 ? frameOf(video) : Object.assign(new Image(), { src: video.poster, style: 'display:block;width:100%' })));
+    videos.forEach((video, i) => {
+      if (video.classList.contains('is-off')) videoCopies[i].remove();
+      else videoCopies[i].replaceWith(video.readyState >= 2 ? frameOf(video) : Object.assign(new Image(), { src: video.poster, style: 'display:block;width:100%' }));
+    });
     const marks = ['id', 'data-nav', 'data-window', 'data-press', 'data-scrub', 'data-steps', 'data-pan', 'data-chapter', 'data-chapter-src', 'data-rail',
       'data-flight', 'data-split', 'data-fit', 'data-marquee', 'data-hero', 'data-menu'];
     for (const e of [copy, ...copy.querySelectorAll('*')]) for (const m of marks) e.removeAttribute(m);

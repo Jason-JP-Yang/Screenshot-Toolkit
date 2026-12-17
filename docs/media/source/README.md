@@ -26,6 +26,12 @@ node render.mjs jobs.json capture
 node render.mjs promo.json
 ```
 
+```powershell
+node render.mjs jobs.json --motion
+```
+
 The second form renders the jobs named, and the third renders the Instagram set. Frames and the browser profiles are kept in `%TEMP%\sstk-media`. Everything takes about a minute.
+
+The website's demos also need `docs/web/media/motion.js`: the frames where each demo may rest between movements, and its stills. Rendering a website demo measures it again; the fourth form measures the frames already rendered and renders none.
 
 When the overlay, the editing panel, or a tool's marks change visibly, update the matching numbers or drawing code in `engine.js`, `editor.js`, `art.js`, or `ink.js` before rendering again.

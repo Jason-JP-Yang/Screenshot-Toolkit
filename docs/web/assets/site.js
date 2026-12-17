@@ -9,6 +9,13 @@
   const smooth = (u) => u * u * (3 - 2 * u);
   const sstep = (a, b, x) => smooth(clamp((x - a) / (b - a), 0, 1));
   const easeIO = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+  // A piecewise-linear map through the points (xs[k], ws[k]), xs rising.
+  const interp = (xs, ws, x) => {
+    let k = 1;
+    while (k < xs.length - 1 && xs[k] < x) k++;
+    const span = xs[k] - xs[k - 1];
+    return span > 0 ? lerp(ws[k - 1], ws[k], clamp((x - xs[k - 1]) / span, 0, 1)) : ws[k];
+  };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const html = document.documentElement;
@@ -19,8 +26,11 @@
   const NAV_H = parseFloat(getComputedStyle(html).getPropertyValue('--nav-h')) || 60;
 
   // Scroll lengths, in viewport heights: how early a demo starts, the rest after it ends, the hero, its title's
-  // flight, and the comparison's pan. A demo's own pace, in viewport heights a second, is on its section.
-  const ARM = 0.3, HOLD = 0.5, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, FPS = 30;
+  // flight, the comparison's pan, and one second of any demo. A demo plays at one to DEMO_MAX times its own speed,
+  // changing speed by at most DEMO_ACC times a second, and catches up with the scroll over DEMO_LAG seconds; when the
+  // scroll is more than DEMO_FAR seconds of it away, it runs there fast.
+  const ARM = 0.3, HOLD = 0.5, HERO = 0.9, HERO_FLY = 0.45, PAN = 1.25, SEC = 0.5, FPS = 30;
+  const DEMO_MAX = 3, DEMO_ACC = 4, DEMO_LAG = 0.6, DEMO_FAR = 3;
 
   let introActive = !!$('[data-intro]');
 
@@ -157,38 +167,71 @@
   $$('.tile').forEach((t) => t.insertAdjacentHTML('beforeend', '<span class="brk" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'));
 
   // ------------------------------------------------------------ scrolling with a top speed
-  // The wheel and the keys move a target, and the page follows it critically damped, at a capped speed. The target
-  // never runs further ahead than the page can follow in about half a second, so stopping the wheel stops the page.
+  // The wheel and the keys move a target, and the page runs after it at the speed the hand turns the wheel, measured
+  // from the time between notches, so a steady hand gives a steady page instead of a lurch at every notch. It brakes
+  // evenly onto the target, so stopping the wheel stops the page, and never passes its top speed. The target never
+  // runs further ahead than the page can follow in about half a second. Inside a demo's run the demo holds the page:
+  // the scroll is where the demo is, and the target is how far the hand wants it to go.
   const scroller = {
     on: fine && !reduce,
-    pos: 0, target: 0, v: 0, mode: 'free', written: NaN,
-    sync() { this.pos = this.target = scrollY; this.v = 0; this.written = NaN; this.mode = 'free'; },
-    cap() { return vh() * (this.mode === 'home' ? 16 : this.mode === 'nav' ? 7 : 3.4); },
+    pos: 0, target: 0, v: 0, rate: 0, acc: 0, last: -1e9, jump: 0, mode: 'free', written: NaN, held: false, outside: 0,
+    demo: () => 0,
+    sync() {
+      this.pos = this.target = scrollY; this.v = this.rate = this.acc = 0; this.written = NaN; this.mode = 'free';
+      this.outside = performance.now() + 400;
+    },
+    cap(u) { return this.mode === 'free' ? lerp(vh() * 3.4, vh() * SEC * DEMO_MAX, u) : this.jump; },
     input(dy) {
       if (introActive) return;
-      if (this.mode !== 'free') { this.mode = 'free'; this.target = this.pos; }
-      const lead = clamp(this.cap(Math.sign(dy)) * 0.55, 140, vh() * 1.4);
+      if (this.mode !== 'free') { this.mode = 'free'; this.target = this.pos; this.rate = 0; }
+      this.acc += dy;
+      const u = this.demo(this.pos);
+      const lead = lerp(clamp(this.cap(u) * 0.55, 140, vh() * 1.4), vh() * 1.4, u);
       this.target = clamp(this.target + dy, Math.max(this.pos - lead, 0), Math.min(this.pos + lead, maxY()));
     },
     to(y, mode = 'nav') {
       y = clamp(y, 0, maxY());
       if (!this.on) { scrollTo(0, y); return; }
+      // A jump of any length lands in under a second; dragging the ruler follows the pointer closely.
+      this.jump = Math.max(vh() * 5, Math.abs(y - this.pos) * (mode === 'drag' ? 6 : 1.5));
       this.mode = mode;
       this.target = y;
+    },
+    hold(y, v) {
+      this.held = true;
+      this.pos = clamp(y, 0, maxY());
+      this.v = clamp(v, -vh() * 3.4, vh() * 3.4);
+      scrollTo(0, this.pos);
+      this.written = this.pos;
     },
     frame(dt) {
       if (!this.on || introActive) return;
       const sy = scrollY;
+      if (this.acc) {
+        const now = performance.now(), gap = (now - this.last) / 1000;
+        this.last = now;
+        const r = this.acc / clamp(gap, Math.max(dt, 1 / 240), 0.12);
+        this.rate = gap > 0.25 || Math.sign(r) !== Math.sign(this.rate) ? r : lerp(this.rate, r, 0.5);
+        this.acc = 0;
+      }
+      const held = this.held;
+      this.held = false;
+      if (held) { if (!Number.isNaN(this.written) && Math.abs(sy - this.written) > 2) this.sync(); return; }
       if (this.target === this.pos && this.v === 0) { this.pos = this.target = sy; this.written = NaN; return; }
       if (!Number.isNaN(this.written) && Math.abs(sy - this.written) > 2) { this.sync(); return; }
-      const d = this.target - this.pos;
-      const cap = this.cap(Math.sign(d));
-      this.v += (clamp(d * 9, -cap, cap) - this.v) * (1 - Math.exp(-dt * 36));
-      this.pos = clamp(this.pos + this.v * dt, 0, maxY());
-      if (Math.abs(this.target - this.pos) < 0.5 && Math.abs(this.v) < 12) {
+      const d = this.target - this.pos, ad = Math.abs(d), dir = Math.sign(d);
+      const u = this.mode === 'free' ? this.demo(this.pos) : 0;
+      const cap = this.cap(u), brake = cap * 5;
+      const hand = Math.sign(this.rate) === dir ? Math.abs(this.rate) * lerp(1, 0.85, u) : 0;
+      const cruise = this.mode === 'free' ? Math.max(hand, ad * lerp(8, 3, u)) : cap;
+      const want = dir * Math.min(cap, Math.sqrt(2 * brake * ad), cruise);
+      const step = brake * 1.2 * dt;
+      this.v += clamp(want - this.v, -step, step);
+      const next = this.pos + this.v * dt;
+      if ((this.target - next) * d <= 0 || (ad < 0.5 && Math.abs(this.v) < 12)) {
         this.pos = this.target; this.v = 0;
         this.mode = 'free';
-      }
+      } else this.pos = clamp(next, 0, maxY());
       scrollTo(0, this.pos);
       this.written = this.pos;
     },
@@ -221,8 +264,160 @@
 
   // ------------------------------------------------------------ demos the scroll plays
   // Each demo is a video rendered from the overlay replica in docs/media/source, with a key frame every few frames,
-  // so any moment decodes quickly. The scroll sets the moment, forwards or backwards; the picture follows it closely,
-  // and a new moment is asked for only once the last one has been drawn, so a fast scroll never queues seeks.
+  // so any moment decodes quickly. The render also measured where the picture may rest (media/motion.js): frames
+  // between movements, which cut the demo into units of a movement each, and stills, where nothing moves. The demo
+  // plays unit by unit, each from rest to rest at no less than its own speed, so the scroll never stops it in the
+  // middle of a movement, and passes through a still at once; a still takes almost none of the scroll. Over the run
+  // the demo holds the page, so the scroll is always where the demo is, and the wheel only says how far to go: a notch
+  // plays the next unit, a steady hand plays them one after another, faster the further ahead it is. A jump runs the
+  // demo there fast instead, on a spring.
+  //
+  // Where the browser decodes video itself (WebCodecs), the frames come from a decoder of the demo's own and are
+  // drawn on a canvas: a key frame's group at a time, ahead of the playhead in either direction, so going backwards is
+  // as smooth as going forwards. Running fast, only the key frames are decoded, and each is laid over the last so the
+  // run blurs instead of flickering; once it stops, the picture settles sharp. Elsewhere the video element plays it.
+  const CACHE = 30;
+
+  function demux(buffer) {
+    const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
+    const name = (s) => String.fromCharCode(u8[s], u8[s + 1], u8[s + 2], u8[s + 3]);
+    const boxes = (s, e) => {
+      const out = {};
+      while (s + 8 <= e) {
+        let size = dv.getUint32(s), head = 8;
+        if (size === 1) { size = Number(dv.getBigUint64(s + 8)); head = 16; } else if (size === 0) size = e - s;
+        if (size < head) break;
+        (out[name(s + 4)] ||= []).push([s + head, s + size]);
+        s += size;
+      }
+      return out;
+    };
+    const moov = boxes(...boxes(0, buffer.byteLength).moov[0]);
+    for (const trak of moov.trak) {
+      const mdia = boxes(...boxes(...trak).mdia[0]);
+      if (name(mdia.hdlr[0][0] + 8) !== 'vide') continue;
+      const stbl = boxes(...boxes(...mdia.minf[0]).stbl[0]);
+      const [ss] = stbl.stsd[0];
+      const entry = ss + 8, body = entry + 8;
+      if (name(entry + 4) !== 'avc1') throw new Error('not H.264');
+      const avcC = boxes(body + 78, entry + dv.getUint32(entry)).avcC[0];
+      const description = u8.slice(avcC[0], avcC[1]);
+      const [zs] = stbl.stsz[0];
+      const fixed = dv.getUint32(zs + 4), count = dv.getUint32(zs + 8);
+      const size = (i) => fixed || dv.getUint32(zs + 12 + i * 4);
+      const co = stbl.stco ? stbl.stco[0][0] : stbl.co64[0][0], wide = !stbl.stco;
+      const chunks = dv.getUint32(co + 4);
+      const [cs] = stbl.stsc[0];
+      const runs = Array.from({ length: dv.getUint32(cs + 4) }, (_, k) => [dv.getUint32(cs + 8 + k * 12) - 1, dv.getUint32(cs + 12 + k * 12)]);
+      const keys = stbl.stss ? new Set(Array.from({ length: dv.getUint32(stbl.stss[0][0] + 4) }, (_, k) => dv.getUint32(stbl.stss[0][0] + 8 + k * 4) - 1)) : null;
+      const samples = [];
+      for (let c = 0, r = 0; c < chunks && samples.length < count; c++) {
+        while (r + 1 < runs.length && runs[r + 1][0] <= c) r++;
+        let o = wide ? Number(dv.getBigUint64(co + 8 + c * 8)) : dv.getUint32(co + 8 + c * 4);
+        for (let j = 0; j < runs[r][1] && samples.length < count; j++) {
+          const i = samples.length, n = size(i);
+          samples.push({ o, n, key: keys ? keys.has(i) : true });
+          o += n;
+        }
+      }
+      const hex = (b) => b.toString(16).padStart(2, '0');
+      return {
+        samples,
+        config: {
+          codec: `avc1.${hex(description[1])}${hex(description[2])}${hex(description[3])}`,
+          codedWidth: dv.getUint16(body + 24), codedHeight: dv.getUint16(body + 26), description, optimizeForLatency: true,
+        },
+      };
+    }
+    throw new Error('no video');
+  }
+
+  async function makeClip(buffer, width) {
+    if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined') return null;
+    try {
+      const track = demux(buffer);
+      const { supported } = await VideoDecoder.isConfigSupported(track.config);
+      return supported ? new Clip(buffer, track, width) : null;
+    } catch { return null; }
+  }
+
+  class Clip {
+    constructor(buffer, track, width) {
+      this.data = new Uint8Array(buffer);
+      this.samples = track.samples;
+      this.n = track.samples.length;
+      this.keys = this.samples.map((s, i) => (s.key ? i : -1)).filter((i) => i >= 0);
+      const { codedWidth: cw, codedHeight: ch } = track.config;
+      this.w = Math.min(cw, Math.max(Math.round(width), 480));
+      this.h = Math.round((this.w * ch) / cw);
+      Object.assign(this, { cache: new Map(), pending: new Set(), focus: 0, failed: false });
+      this.dec = new VideoDecoder({ output: (f) => this.take(f), error: () => { this.failed = true; } });
+      this.dec.configure(track.config);
+    }
+    keyBefore(i) {
+      let lo = 0, hi = this.keys.length - 1;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.keys[m] <= i) lo = m; else hi = m - 1; }
+      return this.keys[lo] ?? 0;
+    }
+    keyAfter(i) {
+      const k = this.keys.find((j) => j > i);
+      return k === undefined ? this.n : k;
+    }
+    take(frame) {
+      const i = frame.timestamp;
+      if (this.cache.has(i) || Math.abs(i - this.focus) > CACHE) { this.pending.delete(i); frame.close(); return; }
+      createImageBitmap(frame, { resizeWidth: this.w, resizeHeight: this.h, resizeQuality: 'medium' })
+        .then((b) => { this.cache.set(i, b); this.trim(); }, () => {})
+        .finally(() => { this.pending.delete(i); frame.close(); });
+    }
+    trim() {
+      while (this.cache.size > CACHE) {
+        let far = -1, d = -1;
+        for (const j of this.cache.keys()) if (Math.abs(j - this.focus) > d) { d = Math.abs(j - this.focus); far = j; }
+        this.cache.get(far).close();
+        this.cache.delete(far);
+      }
+    }
+    drop() {
+      for (const b of this.cache.values()) b.close();
+      this.cache.clear();
+    }
+    feed(i) {
+      const s = this.samples[i];
+      this.dec.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: i, data: this.data.subarray(s.o, s.o + s.n) }));
+      this.pending.add(i);
+    }
+    // Every batch starts at a key frame and is flushed, so no frame waits in the decoder.
+    want(i, dir, quick) {
+      i = clamp(Math.round(i), 0, this.n - 1);
+      this.focus = i;
+      if (this.failed || this.dec.state !== 'configured' || this.pending.size > 8) return;
+      const has = (j) => this.cache.has(j) || this.pending.has(j);
+      let from = -1, to = -1;
+      if (quick) {
+        from = to = this.keyBefore(i);
+        if (has(from)) return;
+      } else {
+        let need = -1;
+        if (dir >= 0) { for (let j = i; j <= Math.min(i + 10, this.n - 1); j++) if (!has(j)) { need = j; break; } }
+        else for (let j = i; j >= Math.max(i - 10, 0); j--) if (!has(j)) { need = j; break; }
+        if (need < 0) return;
+        from = this.keyBefore(need);
+        to = this.keyAfter(need) - 1;
+      }
+      try {
+        for (let j = from; j <= to; j++) this.feed(j);
+        this.dec.flush().catch(() => {});
+      } catch { this.failed = true; }
+    }
+    pick(i) {
+      const exact = this.cache.get(i);
+      if (exact) return exact;
+      let best = null, d = Infinity;
+      for (const [j, b] of this.cache) if (Math.abs(j - i) < d) { d = Math.abs(j - i); best = b; }
+      return best;
+    }
+  }
   const LOGS = {
     capture: [
       [0.68, 'Key', 'PrtSc down'],
@@ -304,10 +499,24 @@
       this.chapters = $$('.chapters li', section).map((li) => ({ li, at: Number(li.dataset.at || 0) }));
       this.n = Math.max(this.chapters.length, 1);
       this.tmax = Number(section.dataset.tmax || 1);
-      this.pace = Number(section.dataset.pace || 0.2);
+      this.last = Math.round(this.tmax * FPS) - 1;
       // A long demo comes in parts, each a video of its own from its moment on.
-      this.videos = $$('video[data-scrub]', section).map((v) => ({ v, from: Number(v.dataset.from || 0), ready: false }));
+      this.videos = $$('video[data-scrub]', section).map((v) => {
+        const from = Number(v.dataset.from || 0);
+        return { v, from, fromF: Math.round(from * FPS), ready: false, clip: null };
+      });
       this.shownVideo = 0;
+      this.screen = $('.screen', section);
+      const motion = window.SSTK_MOTION && window.SSTK_MOTION[section.id];
+      this.rests = motion ? motion.rests : null;
+      this.stills = motion ? motion.stills : [];
+      // The scroll in frames: a still counts as a fifth of a second at most.
+      const fs = [0], ws = [0];
+      const knot = (f, w) => { fs.push(f); ws.push(ws[ws.length - 1] + w); };
+      for (const [a, b] of this.stills) { knot(a, a - fs[fs.length - 1]); knot(b, Math.min(b - a, FPS * 0.2)); }
+      knot(this.last, Math.max(this.last - fs[fs.length - 1], 0));
+      this.wf = fs;
+      this.ww = ws;
       // Lines that roll in word by word, one after another, as the demo reaches each.
       this.rolls = $$('[data-roll]', section).map((el) => ({
         on: -1,
@@ -323,7 +532,8 @@
       this.frameEl = $('[data-frame]', section);
       this.logEl = $('[data-log]', section);
       this.log = LOGS[section.id] || [];
-      Object.assign(this, { shown: -1, t: 0, logN: -1, se: 0, loading: false });
+      Object.assign(this, { shown: -1, F: 0, S: 0, goal: null, dir: 1, fast: false, prevD: 0, logN: -1, se: 0, loading: false });
+      Object.assign(this, { canvas: null, ctx: null, lastBm: null, settled: false, settle: 0, cached: false });
       if (this.bar) for (const c of this.chapters.slice(1)) {
         const tick = document.createElement('b');
         tick.style.left = `${(c.at / this.tmax) * 100}%`;
@@ -335,16 +545,117 @@
     load() {
       if (this.loading || !this.videos.length) return;
       this.loading = true;
+      const width = (this.screen ? this.screen.getBoundingClientRect().width : 1280) * Math.min(devicePixelRatio || 1, 2);
       for (const item of this.videos) {
-        const v = item.v;
-        v.addEventListener('loadeddata', () => { item.ready = true; v.classList.add('is-ready'); }, { once: true });
-        fetch(v.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
-          .then((blob) => { v.src = URL.createObjectURL(blob); })
-          .catch(() => { v.preload = 'auto'; v.src = v.dataset.src; });
+        fetch(item.v.dataset.src).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+          .then(async (buffer) => {
+            item.buffer = buffer;
+            item.clip = await makeClip(buffer, width);
+            if (item.clip) item.ready = true;
+            else this.useVideo(item, URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' })));
+          })
+          .catch(() => { item.v.preload = 'auto'; this.useVideo(item, item.v.dataset.src); });
       }
     }
-    run() { return vh() * this.pace * this.tmax; }
+    useVideo(item, src) {
+      item.clip = null;
+      item.ready = false;
+      item.v.addEventListener('loadeddata', () => { item.ready = true; item.v.classList.add('is-ready'); }, { once: true });
+      item.v.src = src;
+    }
+    warpOf(f) { return interp(this.wf, this.ww, f); }
+    run() { return (vh() * SEC * this.ww[this.ww.length - 1]) / FPS; }
     start() { return docTop(this.section) - vh() * ARM; }
+    frameOf(y) {
+      const w = clamp(((y - this.start()) / (vh() * SEC)) * FPS, 0, this.ww[this.ww.length - 1]);
+      return clamp(interp(this.ww, this.wf, w), 0, this.last);
+    }
+    yOf(f) { return this.start() + (this.warpOf(f) / FPS) * vh() * SEC; }
+    restAfter(x) {
+      if (!this.rests) return clamp(Math.ceil(x - 1e-3), 0, this.last);
+      const r = this.rests.find((j) => j >= x - 1e-3);
+      return r === undefined ? this.last : r;
+    }
+    restBefore(x) {
+      if (!this.rests) return clamp(Math.floor(x + 1e-3), 0, this.last);
+      for (let k = this.rests.length - 1; k >= 0; k--) if (this.rests[k] <= x + 1e-3) return this.rests[k];
+      return 0;
+    }
+    stillAt(f, dir) {
+      for (const s of this.stills) if (dir > 0 ? f >= s[0] - 1e-3 && f < s[1] : f > s[0] && f <= s[1] + 1e-3) return s;
+      return null;
+    }
+    atRest(f) {
+      return Math.abs(this.restAfter(f) - f) < 1e-3 || this.stills.some(([a, b]) => f >= a && f <= b);
+    }
+    // Where a demand takes the playhead: the rest at or past it, and never only across a still, so a notch always
+    // plays a movement.
+    goalFor(D, dir) {
+      let g = dir > 0 ? this.restAfter(D) : this.restBefore(D);
+      const lo = Math.min(this.F, g), hi = Math.max(this.F, g);
+      if (this.stills.some(([a, b]) => a <= lo + 1e-3 && hi <= b + 1e-3)) g = dir > 0 ? this.restAfter(g + 1e-3) : this.restBefore(g - 1e-3);
+      return g;
+    }
+    // The demo holds the page while the page is inside its run, unless it has run out at the end the scroll heads for.
+    owns() {
+      if (!scroller.on || scroller.mode !== 'free' || this.fast || scroller.outside > performance.now()) return false;
+      const a = this.start(), b = a + this.run(), p = scroller.pos, t = scroller.target;
+      if (p < a - 1 || p > b + 1) return false;
+      if (t >= b - 0.5 && this.F >= this.last - 1e-3) return false;
+      if (t <= a + 0.5 && this.F <= 1e-3) return false;
+      return true;
+    }
+    // Moves the playhead `F` (in frames, at `S` frames a second) toward the demand `D`.
+    advance(dt, D, own) {
+      if (reduce) { this.F = D; this.S = 0; return; }
+      const jumping = scroller.on && scroller.mode !== 'free';
+      if (jumping || Math.abs(this.warpOf(D) - this.warpOf(this.F)) > DEMO_FAR * FPS) this.fast = true;
+      if (this.fast) {
+        [this.F, this.S] = springStep(this.F, this.S, D, [0.32, 1], dt);
+        if (this.F <= 0 || this.F >= this.last) { this.F = clamp(this.F, 0, this.last); this.S = 0; }
+        if (!jumping && Math.abs(D - this.F) < 1 && Math.abs(this.S) < FPS * 1.5) {
+          this.fast = false;
+          this.goal = null;
+          if (this.S) this.dir = Math.sign(this.S);
+        }
+        return;
+      }
+      const F = this.F, near = 0.5;
+      if (this.goal !== null) {
+        const dir = Math.sign(this.goal - F);
+        if (dir > 0 && D > this.goal) this.goal = this.restAfter(D);
+        else if (dir < 0 && D < this.goal) this.goal = this.restBefore(D);
+        else if (dir > 0 && D < F - near && (own || D < this.prevD - 1e-3)) this.goal = this.restBefore(D);
+        else if (dir < 0 && D > F + near && (own || D > this.prevD + 1e-3)) this.goal = this.restAfter(D);
+      } else if (!this.atRest(F)) this.goal = this.dir < 0 ? this.restBefore(F) : this.restAfter(F);
+      else if (own) {
+        if (D > F + near) this.goal = this.goalFor(D, 1);
+        else if (D < F - near) this.goal = this.goalFor(D, -1);
+      } else {
+        // Without the page in hand, a demo that ran on to the end of its unit waits there until the scroll passes the
+        // unit before it, so it never swings back and forth around a scroll that stopped in the middle.
+        if (this.dir >= 0 ? D > F + near : D >= this.restAfter(F + 1e-3)) this.goal = this.goalFor(D, 1);
+        else if (this.dir < 0 ? D < F - near : D <= this.restBefore(F - 1e-3)) this.goal = this.goalFor(D, -1);
+      }
+      if (this.goal === null || Math.abs(this.goal - F) < 1e-3) {
+        if (this.goal !== null) this.F = this.goal;
+        this.goal = null;
+        this.S = 0;
+        return;
+      }
+      const dir = Math.sign(this.goal - F);
+      this.dir = dir;
+      const want = clamp(((D - F) * dir) / DEMO_LAG, FPS, FPS * DEMO_MAX);
+      let s = Math.sign(this.S) === dir ? Math.abs(this.S) : 0;
+      s = Math.max(clamp(want, s - DEMO_ACC * FPS * dt, s + DEMO_ACC * FPS * dt), FPS);
+      let f = F;
+      const still = this.stillAt(f, dir);
+      if (still) f = dir > 0 ? Math.min(still[1], this.goal) : Math.max(still[0], this.goal);
+      f += dir * s * dt;
+      if ((this.goal - f) * dir <= 0) { f = this.goal; this.goal = null; s = 0; }
+      this.F = clamp(f, 0, this.last);
+      this.S = dir * s;
+    }
     seg(i) { return [this.chapters[i].at, i + 1 < this.n ? this.chapters[i + 1].at : this.tmax]; }
     chapterOf(t) {
       let i = 0;
@@ -358,23 +669,92 @@
       this.se += (enter - this.se) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
       if (this.stage) this.stage.style.setProperty('--enter', smooth(this.se).toFixed(4));
       if (!this.loading && !introActive && r.top < h * 2.5 && r.bottom > -h) this.load();
-      const target = clamp(((y - this.start()) / this.run()) * this.tmax, 0, this.tmax);
-      this.t += (target - this.t) * (reduce ? 1 : 1 - Math.exp(-dt * 11));
-      if (Math.abs(target - this.t) < 2e-3) this.t = target;
-      // The part the moment falls in is shown once it has loaded; the parts before it wait at their ends and those after
-      // at their starts, so crossing from one to the next shows no stale frame.
+      const own = this.owns();
+      const D = this.frameOf(own ? scroller.target : y);
+      this.advance(dt, D, own);
+      this.prevD = D;
+      if (own) {
+        // The scroll follows the demo, and the target never trails it, so the next notch always plays on.
+        const yy = this.yOf(this.F);
+        if (this.dir > 0) scroller.target = Math.max(scroller.target, yy);
+        else scroller.target = Math.min(scroller.target, yy);
+        scroller.hold(yy, dt > 0 ? (yy - scroller.pos) / dt : 0);
+      }
+      if (r.top < h * 2 && r.bottom > -h) { this.paint(this.F, Math.abs(this.S) / FPS); this.cached = true; }
+      else if (this.cached) { for (const item of this.videos) if (item.clip) item.clip.drop(); this.cached = false; this.lastBm = null; }
+      this.render(this.F / FPS);
+    }
+    paint(F, speed) {
+      const fi = clamp(Math.round(F), 0, this.last);
       let k = 0;
-      this.videos.forEach((item, i) => { if (item.from <= this.t) k = i; });
-      if (this.videos[k]?.ready) this.shownVideo = k;
+      this.videos.forEach((item, i) => { if (item.fromF <= fi) k = i; });
+      const item = this.videos[k];
+      if (!item) return;
+      if (item.clip && item.clip.failed) this.useVideo(item, URL.createObjectURL(new Blob([item.buffer], { type: 'video/mp4' })));
+      if (!item.clip) {
+        if (this.canvas) this.canvas.classList.remove('is-on');
+        this.drive(F / FPS, this.S / FPS);
+        return;
+      }
+      const clip = item.clip, local = Math.min(fi - item.fromF, clip.n - 1), dir = this.S < 0 ? -1 : 1, quick = speed > 5;
+      clip.want(local, dir, quick);
+      const next = this.videos[k + dir];
+      if (next && next.clip && !quick && (dir > 0 ? clip.n - 1 - local : local) < 12) next.clip.want(dir > 0 ? 0 : next.clip.n - 1, dir, false);
+      this.videos.forEach((other, i) => { if (other.clip && Math.abs(i - k) > 1) other.clip.drop(); });
+      const bm = clip.pick(local);
+      if (!bm) return;
+      if (!this.canvas) {
+        this.canvas = document.createElement('canvas');
+        this.canvas.className = 'frames';
+        this.canvas.width = clip.w;
+        this.canvas.height = clip.h;
+        this.ctx = this.canvas.getContext('2d', { alpha: false });
+        this.screen.appendChild(this.canvas);
+      }
+      const fresh = bm !== this.lastBm, on = this.canvas.classList.contains('is-on');
+      if (!fresh && this.settled) return;
+      if (fresh) this.settle = 0;
+      // Fast, each frame is laid over the trail of the ones before; still, the trail fades into the last one.
+      const a = !on ? 1 : fresh ? (speed > 2.5 ? clamp(2.5 / speed, 0.3, 1) : 1) : ++this.settle > 8 ? 1 : 0.45;
+      this.ctx.globalAlpha = a;
+      try { this.ctx.drawImage(bm, 0, 0, this.canvas.width, this.canvas.height); } catch { return; }
+      this.lastBm = bm;
+      this.settled = a === 1;
+      if (!on) {
+        this.canvas.classList.add('is-on');
+        for (const other of this.videos) other.v.classList.add('is-off');
+      }
+    }
+    // The video elements, where the frames can't be decoded here. The part the moment falls in is shown once it has
+    // loaded; the parts before it wait at their ends and those after at their starts. Going forwards the video plays at
+    // the playhead's speed, its rate nudged to hold it on the playhead; otherwise it seeks.
+    drive(t, tv) {
+      let k = 0;
+      this.videos.forEach((item, i) => { if (item.from <= t + 1e-6) k = i; });
+      if (this.videos[k] && this.videos[k].ready) this.shownVideo = k;
       this.videos.forEach((item, i) => {
         const v = item.v;
         v.classList.toggle('is-off', i !== this.shownVideo);
-        if (!item.ready || v.seeking) return;
+        if (!item.ready || item.clip) return;
         const end = (v.duration || this.tmax) - 0.5 / FPS;
-        const want = i < k ? end : i > k ? 0 : Math.min(this.t - item.from, end);
-        if (Math.abs(v.currentTime - want) > 0.5 / FPS) v.currentTime = want;
+        const want = i < k ? end : i > k ? 0 : clamp(t - item.from, 0, end);
+        const speed = i === k && want < end - 1 / FPS ? tv : 0;
+        const playing = !v.paused || item.starting;
+        if (!item.noPlay && speed < 6 && speed > (playing ? 0.12 : 0.3)) {
+          if (v.seeking) return;
+          const drift = want - v.currentTime;
+          if (Math.abs(drift) > 0.4) v.currentTime = want;
+          const rate = clamp(speed + drift * 2.5, 0.25, 4);
+          if (Math.abs(v.playbackRate - rate) > 0.02) v.playbackRate = rate;
+          if (v.paused && !item.starting && !v.ended) {
+            item.starting = true;
+            v.play().then(() => { item.starting = false; }, (e) => { item.starting = false; if (e?.name !== 'AbortError') item.noPlay = true; });
+          }
+          return;
+        }
+        if (!v.paused) v.pause();
+        if (!v.seeking && Math.abs(v.currentTime - want) > 0.5 / FPS) v.currentTime = want;
       });
-      this.render(this.t);
     }
     render(t) {
       const shown = this.chapterOf(Math.max(t - 1e-3, 0));
@@ -420,6 +800,16 @@
   }
 
   const stories = $$('[data-steps]').map((s) => new Story(s));
+  // How far the scroll is inside a demo's run, easing in and out over a quarter of the window at each end.
+  scroller.demo = (y) => {
+    const w = vh() * 0.25;
+    let u = 0;
+    for (const s of stories) {
+      const a = s.start(), b = a + s.run();
+      u = Math.max(u, Math.min(sstep(a - w, a, y), 1 - sstep(b, b + w, y)));
+    }
+    return u;
+  };
 
   // ------------------------------------------------------------ the comparison
   const compareEl = $('[data-pan]');
@@ -561,6 +951,23 @@
   const flightEl = $('[data-flight]');
   const IX_SMALL = 12.5, GAP_S = 5, GAP_B = 10;
   let indexOn = false, pxp = 90, railCur = -2, layoutNow = [];
+  // The ruler reads the page with each demo's run shortened, so a long demo doesn't take most of the percentages and
+  // the rest of the page can still be reached exactly. `ys` are scroll positions, `qs` the lengths the ruler counts.
+  const railMap = { ys: [0, 0], qs: [0, 0], total: 0 };
+  const railOf = (y) => (railMap.total > 0 ? interp(railMap.ys, railMap.qs, y) / railMap.total : 0);
+  const scrollOf = (p) => interp(railMap.qs, railMap.ys, p * railMap.total);
+  function measureMap() {
+    const h = vh(), max = maxY();
+    const ys = [0], qs = [0];
+    const add = (y, q) => { ys.push(y); qs.push(qs[qs.length - 1] + q); };
+    for (const s of stories) {
+      const a = clamp(s.start(), ys[ys.length - 1], max), b = clamp(a + s.run(), a, max);
+      add(a, a - ys[ys.length - 1]);
+      add(b, h * 2 * Math.log(1 + (b - a) / (h * 2)));
+    }
+    add(max, max - ys[ys.length - 1]);
+    Object.assign(railMap, { ys, qs, total: qs[qs.length - 1] });
+  }
   const geo = { xr: 0, xp: 0, y0: 0 };
 
   const chapters = rail && ixRoot && flightEl ? $$('main > [data-chapter]').map((sec) => {
@@ -613,11 +1020,18 @@
 
   function measureRail() {
     if (!rail) return;
+    measureMap();
+    // On a short page the ticks close up until the ruler moves no faster than the page, and thin out to stay legible.
+    const travel = vh() - 48 - NAV_H;
     pxp = Math.max(Math.round(vh() * 0.1), 40);
+    if (railMap.total > 0) pxp = Math.max(Math.min(pxp, (railMap.total + travel) / 100), 2);
+    const minor = [1, 2, 5, 10].find((m) => m * pxp >= 6) || 25;
+    const label = [5, 10, 20, 25, 50, 100].find((l) => l % minor === 0 && l * pxp >= 34) || 100;
     let s = '';
-    for (let i = 0; i <= 100; i++) {
-      s += `<i class="tk${i % 5 ? '' : ' mj'}" style="top:${i * pxp}px"></i>`;
-      if (i % 5 === 0) s += `<b class="tn" style="top:${i * pxp}px">${i}</b>`;
+    for (let i = 0; i <= 100; i += minor) {
+      const top = (i * pxp).toFixed(2);
+      s += `<i class="tk${i % label ? '' : ' mj'}" style="top:${top}px"></i>`;
+      if (i % label === 0) s += `<b class="tn" style="top:${top}px">${i}</b>`;
     }
     strip.innerHTML = s;
     indexOn = chapters.length > 0 && innerWidth >= 1100 && fine && !reduce;
@@ -707,7 +1121,7 @@
   function renderRail(dt, y) {
     if (!rail) return;
     const h = vh(), max = maxY();
-    const p = max > 0 ? clamp(y / max, 0, 1) : 0;
+    const p = max > 0 ? clamp(railOf(y), 0, 1) : 0;
     const my = NAV_H + 24 + p * (h - 48 - NAV_H);
     mark.style.transform = `translate3d(0, ${my.toFixed(2)}px, 0)`;
     strip.style.transform = `translate3d(0, ${(my - NAV_H - p * 100 * pxp).toFixed(2)}px, 0)`;
@@ -807,7 +1221,7 @@
     scaleEl.setPointerCapture(e.pointerId);
     const go = (ev) => {
       const top = NAV_H + 24, bottom = vh() - 24;
-      scroller.to(clamp((ev.clientY - top) / (bottom - top), 0, 1) * maxY());
+      scroller.to(scrollOf(clamp((ev.clientY - top) / (bottom - top), 0, 1)), 'drag');
     };
     const end = () => {
       scaleEl.removeEventListener('pointermove', go);
