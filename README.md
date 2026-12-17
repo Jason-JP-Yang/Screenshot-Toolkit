@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://screenshot-toolkit.jason-yang.top/"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
   <a href="docs/wiki/README.md"><b>Wiki</b></a> &nbsp;·&nbsp;

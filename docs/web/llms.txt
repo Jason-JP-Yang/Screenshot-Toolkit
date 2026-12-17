@@ -1,0 +1,33 @@
+# Screenshot Toolkit
+
+> A free, open-source screenshot tool for Windows 10 and 11 (64-bit), under the Apache License 2.0. PrtSc captures the whole screen the instant the key goes down, without freezing or dimming it; the PNG is saved to Pictures\Screenshots and copied to the clipboard by the time its thumbnail lands in the corner. The region is chosen afterwards, any number of shots can be taken in a row, Win Shift S opens an editing panel for cropping and markup, and scrolling screenshots stitch a long page into one image while keeping sticky headers, fixed elements, and fixed backgrounds intact.
+
+Screenshot Toolkit is one native Win32 program written in C++20 with no third-party dependencies. It runs as the signed-in user with UI Access, so its keys work above Start and over administrator windows, and a small Windows service keeps it running and updates it from GitHub releases. Screenshots never leave the PC; the only network traffic is checking the project's releases.
+
+The whole guide in one file: [llms-full.txt](https://screenshot-toolkit.jason-yang.top/llms-full.txt)
+
+## Using it
+
+- [Installing and uninstalling](https://screenshot-toolkit.jason-yang.top/wiki/installation/): downloading the release, Quick Install, and removing it
+- [Taking screenshots](https://screenshot-toolkit.jason-yang.top/wiki/capturing/): PrtSc and Win Shift S, choosing the region afterwards, and what the thumbnail does
+- [The editing panel](https://screenshot-toolkit.jason-yang.top/wiki/editing/): choosing the part to keep, cropping, zooming, and the markup tools
+- [Scrolling screenshots](https://screenshot-toolkit.jason-yang.top/wiki/scrolling-screenshots/): capturing a page longer than the screen as one image
+- [Keys and gestures](https://screenshot-toolkit.jason-yang.top/wiki/shortcuts/): every key and gesture, and when each applies
+- [Updates](https://screenshot-toolkit.jason-yang.top/wiki/updates/): how and when it updates itself
+- [Settings, privacy, and permissions](https://screenshot-toolkit.jason-yang.top/wiki/settings/): settings.ini, what leaves the PC, and why it needs the permissions it has
+
+## Developing it
+
+- [Building and running](https://screenshot-toolkit.jason-yang.top/developers/building/)
+- [Architecture](https://screenshot-toolkit.jason-yang.top/developers/architecture/)
+- [How scrolling screenshots work](https://screenshot-toolkit.jason-yang.top/developers/scrolling-internals/)
+- [How the editing panel works](https://screenshot-toolkit.jason-yang.top/developers/editor-internals/)
+- [The service, installing, and updating](https://screenshot-toolkit.jason-yang.top/developers/service-and-updates/)
+- [Defaults in code](https://screenshot-toolkit.jason-yang.top/developers/configuration/)
+- [Checking, committing, and releasing](https://screenshot-toolkit.jason-yang.top/developers/contributing/)
+
+## Links
+
+- [Download the latest release](https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest)
+- [Source code on GitHub](https://github.com/Jason-JP-Yang/Screenshot-Toolkit)
+- [Changelog](https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md)

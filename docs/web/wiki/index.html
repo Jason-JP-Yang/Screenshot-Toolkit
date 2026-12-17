@@ -3,7 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Wiki · Screenshot Toolkit</title>
+<!-- meta -->
+<title>Wiki · Screenshot Toolkit, the screenshot tool for Windows</title>
+<meta name="description" content="How to use Screenshot Toolkit on Windows 10 and 11: installing it, taking screenshots with PrtSc, choosing the region, the editing panel, scrolling screenshots, keys, updates, and settings.">
+<link rel="canonical" href="https://screenshot-toolkit.jason-yang.top/wiki/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Screenshot Toolkit">
+<meta property="og:title" content="Screenshot Toolkit wiki">
+<meta property="og:description" content="How to use Screenshot Toolkit on Windows 10 and 11: screenshots with PrtSc, the region afterwards, the editing panel, and scrolling screenshots.">
+<meta property="og:url" content="https://screenshot-toolkit.jason-yang.top/wiki/">
+<meta property="og:image" content="https://screenshot-toolkit.jason-yang.top/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"CollectionPage","name":"Screenshot Toolkit wiki","url":"https://screenshot-toolkit.jason-yang.top/wiki/","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Screenshot Toolkit","url":"https://screenshot-toolkit.jason-yang.top/"}},{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Is Screenshot Toolkit free?","acceptedAnswer":{"@type":"Answer","text":"Yes. It is open source under the Apache License 2.0, and every release is a free download from GitHub."}},
+{"@type":"Question","name":"Which versions of Windows does it run on?","acceptedAnswer":{"@type":"Answer","text":"Windows 10 and Windows 11, 64-bit."}},
+{"@type":"Question","name":"How do I take a scrolling screenshot on Windows?","acceptedAnswer":{"@type":"Answer","text":"Press PrtSc while the page is on screen. When the window has more to scroll through, the region bar above the thumbnail offers Scrolling Screenshot last: select it with Win Shift and the arrow keys and press Win Enter. Scroll at your own pace with the wheel, the touchpad, the scroll bar, or the keyboard, then press Win Enter again or stop scrolling for five seconds. The long image is saved as one PNG."}},
+{"@type":"Question","name":"Where are the screenshots saved?","acceptedAnswer":{"@type":"Answer","text":"As lossless PNGs in Pictures\\Screenshots, and each one is also copied to the clipboard. The folder can be changed with GalleryFolder in settings.ini."}},
+{"@type":"Question","name":"Can I choose the region after taking the screenshot?","acceptedAnswer":{"@type":"Answer","text":"Yes. PrtSc captures the whole screen the instant the key goes down, and the bar above the thumbnail then crops it to the screen without the taskbar, the active window, a window of a Snap layout, or a scrolling screenshot. Win Shift S opens the shot in the editing panel to drag out any rectangle and mark it up."}},
+{"@type":"Question","name":"Does it send my screenshots anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. Screenshots never leave your PC. The only network traffic is checking the project's releases for updates, and AutoUpdate=0 in settings.ini turns the automatic checks off."}},
+{"@type":"Question","name":"How does it stay up to date?","acceptedAnswer":{"@type":"Answer","text":"It checks for a new release at every start and every 12 hours, and installs it once the keyboard and mouse have been idle for a minute, with no administrator prompt."}}
+]}]}</script>
+<!-- /meta -->
 <meta name="theme-color" content="#0c0d0f">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -126,14 +146,26 @@ html.is-boot body > :not(.boot) { visibility: hidden; }
   </section>
   <section class="page-body">
     <ol class="doc-list">
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/installation.md"><span class="doc-no">01</span><b>Installing and uninstalling</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/capturing.md"><span class="doc-no">02</span><b>Taking screenshots</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/editing.md"><span class="doc-no">03</span><b>The editing panel</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/scrolling-screenshots.md"><span class="doc-no">04</span><b>Scrolling screenshots</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/shortcuts.md"><span class="doc-no">05</span><b>Keys and gestures</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/updates.md"><span class="doc-no">06</span><b>Updates</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
-      <li><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/settings.md"><span class="doc-no">07</span><b>Settings, privacy, and permissions</b><span class="doc-go" aria-hidden="true">↗</span></a></li>
+      <!-- pages -->
+      <li><a href="installation/"><span class="doc-no">01</span><b>Installing and uninstalling</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="capturing/"><span class="doc-no">02</span><b>Taking screenshots</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="editing/"><span class="doc-no">03</span><b>The editing panel</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="scrolling-screenshots/"><span class="doc-no">04</span><b>Scrolling screenshots</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="shortcuts/"><span class="doc-no">05</span><b>Keys and gestures</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="updates/"><span class="doc-no">06</span><b>Updates</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <li><a href="settings/"><span class="doc-no">07</span><b>Settings, privacy, and permissions</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+      <!-- /pages -->
     </ol>
+    <h2 class="page-title" id="questions">Questions</h2>
+    <dl class="faq">
+      <div><dt>Is Screenshot Toolkit free?</dt><dd>Yes. It is open source under the Apache License 2.0, and every release is a free download from GitHub.</dd></div>
+      <div><dt>Which versions of Windows does it run on?</dt><dd>Windows 10 and Windows 11, 64-bit.</dd></div>
+      <div><dt>How do I take a scrolling screenshot on Windows?</dt><dd>Press <kbd>PrtSc</kbd> while the page is on screen. When the window has more to scroll through, the region bar above the thumbnail offers Scrolling Screenshot last: select it with <kbd>Win</kbd> <kbd>Shift</kbd> and the arrow keys and press <kbd>Win</kbd> <kbd>Enter</kbd>. Scroll at your own pace with the wheel, the touchpad, the scroll bar, or the keyboard, then press <kbd>Win</kbd> <kbd>Enter</kbd> again or stop scrolling for five seconds. The long image is saved as one PNG.</dd></div>
+      <div><dt>Where are the screenshots saved?</dt><dd>As lossless PNGs in Pictures\Screenshots, and each one is also copied to the clipboard. The folder can be changed with <code>GalleryFolder</code> in settings.ini.</dd></div>
+      <div><dt>Can I choose the region after taking the screenshot?</dt><dd>Yes. <kbd>PrtSc</kbd> captures the whole screen the instant the key goes down, and the bar above the thumbnail then crops it to the screen without the taskbar, the active window, a window of a Snap layout, or a scrolling screenshot. <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> opens the shot in the editing panel to drag out any rectangle and mark it up.</dd></div>
+      <div><dt>Does it send my screenshots anywhere?</dt><dd>No. Screenshots never leave your PC. The only network traffic is checking the project's releases for updates, and <code>AutoUpdate=0</code> in settings.ini turns the automatic checks off.</dd></div>
+      <div><dt>How does it stay up to date?</dt><dd>It checks for a new release at every start and every 12 hours, and installs it once the keyboard and mouse have been idle for a minute, with no administrator prompt.</dd></div>
+    </dl>
   </section>
 </main>
 

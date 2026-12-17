@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- meta -->
+<title>The editing panel · Screenshot Toolkit Wiki</title>
+<meta name="description" content="The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are…">
+<link rel="canonical" href="https://screenshot-toolkit.jason-yang.top/wiki/editing/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Screenshot Toolkit">
+<meta property="og:title" content="The editing panel · Screenshot Toolkit Wiki">
+<meta property="og:description" content="The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are…">
+<meta property="og:url" content="https://screenshot-toolkit.jason-yang.top/wiki/editing/">
+<meta property="og:image" content="https://screenshot-toolkit.jason-yang.top/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"The editing panel","description":"The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are…","url":"https://screenshot-toolkit.jason-yang.top/wiki/editing/","inLanguage":"en","image":"https://screenshot-toolkit.jason-yang.top/media/og.jpg","author":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"publisher":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"dateModified":"2026-12-17","isPartOf":{"@type":"WebSite","name":"Screenshot Toolkit","url":"https://screenshot-toolkit.jason-yang.top/"},"about":{"@type":"SoftwareApplication","name":"Screenshot Toolkit","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Screenshot Toolkit","item":"https://screenshot-toolkit.jason-yang.top/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://screenshot-toolkit.jason-yang.top/wiki/"},{"@type":"ListItem","position":3,"name":"The editing panel","item":"https://screenshot-toolkit.jason-yang.top/wiki/editing/"}]}]}</script>
+<!-- /meta -->
+<meta name="theme-color" content="#0c0d0f">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" href="../../assets/site.css" as="style" fetchpriority="high">
+<link rel="preload" href="../../assets/site.js" as="script" fetchpriority="high">
+<style>
+html { background: #0c0d0f; }
+html.is-boot body > :not(.boot) { visibility: hidden; }
+.boot { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0d0f; transition: opacity .26s ease; }
+.boot.is-gone { opacity: 0; pointer-events: none; }
+.boot i { display: block; width: 260px; height: 4px; border-radius: 2px; overflow: hidden; background: #2a2b30; opacity: 0; transition: opacity .26s ease; }
+.boot.is-slow i { opacity: 1; }
+.boot b { display: block; height: 100%; background: #f3f2ef; transform: translateX(-100%); }
+</style>
+<script>
+// The page stays black until what its first screen needs is in, as on the home page, whose head explains it.
+(() => {
+  const d = document, h = d.documentElement;
+  const css = ['../../assets/site.css', 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap'];
+  const js = ['../../assets/site.js'];
+  const faces = ['300 1em Newsreader', 'italic 300 1em Newsreader', '400 1em "Schibsted Grotesk"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"', '400 1em "IBM Plex Mono"', '760 1em Archivo'];
+  let done = 0, next = null, shown = 0, speed = 0, slow = false, full = 0;
+  const total = css.length + js.length + faces.length + 1, t0 = performance.now();
+  const tick = () => { done++; };
+  h.classList.add('is-boot');
+  const styled = Promise.all(css.map((href, i) => new Promise((ok) => {
+    const l = d.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (!i) l.fetchPriority = 'high';
+    l.onload = l.onerror = () => { tick(); ok(); };
+    d.head.appendChild(l);
+  })));
+  const parsed = new Promise((ok) => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', ok, { once: true }) : ok()));
+  Promise.all([styled, parsed]).then(() => {
+    for (const src of js) {
+      const s = d.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = s.onerror = tick;
+      d.body.appendChild(s);
+    }
+  });
+  const fonts = styled.then(() => (d.fonts ? Promise.all(faces.map((f) => d.fonts.load(f).then(tick, tick))) : faces.forEach(tick)));
+  const end = () => {
+    h.classList.remove('is-boot');
+    const go = next;
+    next = () => {};
+    const el = d.querySelector('[data-boot]');
+    if (!slow) { if (el) el.remove(); go(); return; }
+    el.classList.add('is-gone');
+    setTimeout(() => { el.remove(); go(); }, 260);
+  };
+  let last = t0;
+  const step = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.1), el = d.querySelector('[data-boot]');
+    last = now;
+    if (!slow && now - t0 > 3000 && el) { slow = true; el.classList.add('is-slow'); }
+    if (slow) {
+      const w = (2 * Math.PI) / 0.55, a = shown - Math.max(done / total, shown), e = Math.exp(-w * dt), b = speed + w * a;
+      shown = shown - a + (a + b * dt) * e;
+      speed = (b - w * (a + b * dt)) * e;
+      el.firstElementChild.firstElementChild.style.transform = `translateX(${((Math.min(shown, 1) - 1) * 100).toFixed(2)}%)`;
+    }
+    if (next && (!slow || shown > 0.995)) {
+      if (!slow || (full = full || now) < now - 200) { end(); return; }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  window.SSTK_BOOT = {
+    fonts: Promise.race([fonts, new Promise((r) => setTimeout(r, 15000))]),
+    finish(go) { done = Math.max(done + 1, total); next = go; },
+  };
+})();
+</script>
+<noscript><link rel="stylesheet" href="../../assets/site.css"></noscript>
+</head>
+<body>
+
+<div class="boot" data-boot aria-hidden="true"><i><b></b></i></div>
+
+<header class="nav" data-nav>
+  <a class="nav-brand" href="../../" aria-label="Screenshot Toolkit home">
+    <img src="../../assets/logo.svg" width="26" height="26" alt="">
+    <span>Screenshot <i>Toolkit</i></span>
+  </a>
+  <nav class="nav-links" aria-label="Site">
+    <a class="nav-link" href="../../">Home</a>
+    <a class="nav-link is-on" href="../">Wiki</a>
+    <a class="nav-link" href="../../developers/">Developers</a>
+    <div class="nav-menu" data-menu>
+      <button class="nav-link" type="button" aria-expanded="false">Resources<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="nav-drop">
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </nav>
+  <span class="nav-ver">v<span data-version>1.1.0</span></span>
+  <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
+    <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><span class="cta-ic" aria-hidden="true"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg><svg viewBox="0 0 13 13"><path d="M6.5 1.2v7.6M3.2 5.6l3.3 3.3 3.3-3.3M1.8 11.8h9.4"/></svg></span><span>Download</span></a>
+</header>
+
+<aside class="rail" data-rail aria-hidden="true">
+  <div class="rail-index" data-index></div>
+  <div class="rail-scale" data-scale><div class="rail-strip" data-strip></div></div>
+  <div class="rail-mark" data-mark><i></i><span data-pct>000%</span></div>
+</aside>
+<div class="frame-line" aria-hidden="true"></div>
+
+<main>
+  <section class="page-hero is-doc">
+    <div>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Wiki</a><span aria-hidden="true">/</span><span>03</span></nav>
+      <h1 data-split>The editing panel</h1>
+    </div>
+  </section>
+  <section class="page-body">
+    <article class="doc">
+<p>The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are dimmed, and nothing underneath can be reached while it is open. It follows the Windows light or dark app theme.</p>
+<figure><img src="../../media/editing.jpg" alt="Asked in the team chat to sketch on the article's photograph, Win+Shift+S takes the screen into the editing panel, and the photograph with the start of the article under it is dragged out as the part to keep. The toolbar is dragged to the right edge, and the photograph zoomed in on. The ink brush letters a title and a yellow crayon draws a sun; zoomed in further, the eraser rubs out the part of the sun over the ridge. A pencil adds birds and a cloud, and the object eraser takes one bird away whole. The ink pen names the peaks and points out the ducks, the monoline pen dashes the trail, and zoomed in on the summit a flag goes up and the height is written and highlighted. The brush at 45% opacity lays mist over the water; the pen marks where the walk starts and inks a sailboat, which the brush washes in yellow and red, and red dashes take it to a house on the shore. A line is ruled under the title, the lasso moves the title up and turns it purple, and undo and redo compare. The length of the walk goes under the title, Ctrl 0 shows the whole picture, the highlighter marks the article's title and route, and the pen writes Friday on the page. The toolbar folds away, Done leaves a thumbnail, which is dragged into the chat and sent with a line of text, and the reply comes back." width="1600" height="1000" loading="lazy" decoding="async"></figure>
+<h2 id="opening-and-closing">Opening and closing</h2>
+<p>There are two ways in:</p>
+<ul><li><strong>Click a thumbnail.</strong> The panel grows out of the thumbnail, with the region it showed already chosen.</li><li><strong>Press <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>.</strong> The screen flashes and shrinks into the panel, and you pick the part to keep first, as described below.</li></ul>
+<p>There are two ways out:</p>
+<ul><li><strong>Done</strong>, <kbd>Enter</kbd>, or <kbd>Esc</kbd> settles the result back into the corner as a thumbnail. The edited picture is what gets saved and copied, and clicking that thumbnail again carries on from where you left off.</li><li><strong>Close</strong>, the button at the top left, deletes the shot. The file goes to the Recycle Bin and the image leaves the clipboard, as with a drop on the rubbish bin.</li></ul>
+<h2 id="choosing-the-part-to-keep">Choosing the part to keep</h2>
+<p>After <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, or after choosing <strong>Custom</strong> with no crop of your own yet, the panel waits for a choice:</p>
+<ul><li><strong>Drag</strong> across the picture to keep a rectangle of it.</li><li><strong>Click a window.</strong> The window under the pointer is outlined as you move, and a click keeps it, read by itself as on a thumbnail's region bar.</li><li><strong>Pick a region</strong> from the selector along the top.</li></ul>
+<p><kbd>Esc</kbd> at this point throws the shot away when it came straight from the keys, or goes back to the crop you had when you chose <strong>Custom</strong> again.</p>
+<h2 id="the-controls-along-the-top">The controls along the top</h2>
+<p>From left to right:</p>
+<div class="table"><table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Close</strong></td><td>Deletes the shot, as described above</td></tr><tr><td><strong>Reset</strong></td><td>Goes back to the shot as it came: the region it was opened with, no markup, upright. Undo brings your work back</td></tr><tr><td><strong>Undo</strong> and <strong>Redo</strong></td><td>Step through every change, crops and turns included</td></tr><tr><td><strong>Selector</strong></td><td>The same regions as the thumbnail's bar, with <strong>Custom</strong> first. <strong>Custom</strong> is the crop you drew by hand. Choosing <strong>Scrolling Screenshot</strong> closes the panel into its thumbnail and starts recording</td></tr><tr><td><strong>Turn right</strong> and <strong>Turn left</strong></td><td>Turn the picture a quarter turn. Quick presses add up into one smooth motion</td></tr><tr><td><strong>Done</strong></td><td>Keeps the result</td></tr></tbody></table></div>
+<h2 id="cropping">Cropping</h2>
+<p>Drag the crop frame's corners or edges. Changing the crop by hand makes the region <strong>Custom</strong>.</p>
+<p>When a handle is dragged past the edge of the panel, the view zooms out with it, bringing more of the picture within reach. A moment after you let go, the view zooms in again until the crop fills the panel. The picture outside the crop stays visible under a dark layer, so you can see what you are leaving out.</p>
+<h2 id="marking-up">Marking up</h2>
+<p>The markup toolbar holds six tools that lay down color, two erasers, a lasso, and a ruler.</p>
+<div class="table"><table><thead><tr><th>Tool</th><th>How it draws</th></tr></thead><tbody><tr><td><strong>Ink pen</strong></td><td>A slanted nib. Pressure and tilt shape it; with a mouse it thins a little with speed and narrows where a stroke is flicked</td></tr><tr><td><strong>Monoline</strong></td><td>One even width from end to end</td></tr><tr><td><strong>Highlighter</strong></td><td>A translucent chisel. <kbd>Shift</kbd> with the wheel turns the chisel five degrees a notch</td></tr><tr><td><strong>Pencil</strong></td><td>A fine paper grain. The grain is fixed to the picture, so a second pass over a line lands on the same grain</td></tr><tr><td><strong>Crayon</strong></td><td>A coarser grain and a ragged edge</td></tr><tr><td><strong>Ink brush</strong></td><td>Simulated wet ink. It spreads while the brush is full, pools where the brush rests, is darker at its edges, and breaks into dry streaks as the ink runs out</td></tr><tr><td><strong>Eraser</strong></td><td>Rubs out markup pixel by pixel, or with <strong>Object</strong> chosen in its popover, removes whole strokes it touches. A pixel eraser that cuts right across a stroke splits it, so the object eraser then takes only the piece it touches</td></tr><tr><td><strong>Lasso</strong></td><td>Draw around marks to select them. Drag the selection to move it, pick a color to recolor it, or press <kbd>Delete</kbd> to remove it</td></tr><tr><td><strong>Ruler</strong></td><td>Stays on while another tool draws, and strokes near it run along its edge</td></tr></tbody></table></div>
+<p>Pressing the chosen tool again opens its popover: five widths and an opacity for the tools that lay down color, and five widths and the kind of eraser for the eraser. Each tool keeps its own width, opacity, and color. Five colors sit beside the tools, and the last swatch opens a grid of more.</p>
+<p>With a pen, the eraser end erases, and pressure sizes the eraser. With a mouse, the eraser grows as you sweep faster.</p>
+<p>The pointer shows the mark the tool will lay at the current zoom, as a white ring in a soft dark halo, so it reads on light and dark pictures alike.</p>
+<p>Each stroke adapts to how light the picture is where it begins. Over a dark background the highlighter lightens the dark toward its color and leaves light text light, so it stays visible on dark themes.</p>
+<h3 id="the-ruler">The ruler</h3>
+<ul><li>Drag it to move it.</li><li>Turn the wheel over it to rotate it about the point under the pointer: one degree a notch at an easy pace, up to twelve when spun fast, stopping at every 45 degrees. With <kbd>Shift</kbd>, a tenth of a degree a notch, without stops.</li><li>Drag with the right button to turn it about where you pressed. It settles on every 45 degrees when near, unless <kbd>Shift</kbd> is held.</li></ul>
+<p>The ruler has no ends, and its angle reads out beside the pivot to a tenth of a degree. Drag it over the toolbar and let go to put it away.</p>
+<h3 id="placing-the-toolbar">Placing the toolbar</h3>
+<p>Drag the toolbar by its grip, the short line in the middle of the edge its tools point to. When you let go, it moves to the nearest point of a grid over the screen, about 96 pixels apart, or stands along a side if you let go near one. Its tools always point toward the middle of the screen. Along a side, the picture is fitted so the toolbar doesn't cover it; anywhere else, the toolbar floats over the picture.</p>
+<p>The fold button tucks the toolbar into a round button in the nearest corner, and pressing that button brings it back where it was. The toolbar's place and every tool's settings are kept for the next time the panel opens.</p>
+<h2 id="zooming-and-panning">Zooming and panning</h2>
+<div class="table"><table><thead><tr><th>With the toolbar open</th><th>What happens</th></tr></thead><tbody><tr><td>Wheel, or <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd></td><td>Zooms the view, up to eight times, without changing the crop</td></tr><tr><td>Pinch on a touch screen</td><td>The same</td></tr><tr><td>Drag with the middle or right button, or hold <kbd>Space</kbd> and drag</td><td>Pans the view</td></tr><tr><td>Sideways wheel</td><td>Pans sideways</td></tr><tr><td><kbd>Ctrl</kbd> <kbd>0</kbd></td><td>Fits the picture to the space again</td></tr></tbody></table></div>
+<p>With the toolbar folded, the crop frame stays put and the picture moves under it, as in a photo app's crop tool. Dragging the picture pans the crop, and the wheel or a pinch zooms it.</p>
+<h2 id="keys">Keys</h2>
+<div class="table"><table><thead><tr><th>Keys</th><th>What happens</th></tr></thead><tbody><tr><td><kbd>Enter</kbd></td><td>Done</td></tr><tr><td><kbd>Esc</kbd></td><td>Closes an open popover, cancels a stroke in progress, or clears a selection. With none of those, Done</td></tr><tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd></td><td>Undo</td></tr><tr><td><kbd>Ctrl</kbd> <kbd>Y</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></td><td>Redo</td></tr><tr><td><kbd>Delete</kbd> or <kbd>Backspace</kbd></td><td>Removes the lasso's selection</td></tr></tbody></table></div>
+<p>While the panel is open it has every key to itself, including the capture keys. Should it ever stop answering, keys go back to Windows after two seconds.</p>
+<p class="doc-edit"><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/editing.md" rel="noopener">Edit this page on GitHub</a></p>
+    </article>
+    <ol class="doc-list">
+      <li><a href="../scrolling-screenshots/"><span class="doc-no">04</span><b>Scrolling screenshots</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Apache License 2.0</span></div>
+</footer>
+
+<div class="cursor" data-cursor aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
+<div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
+
+</body>
+</html>

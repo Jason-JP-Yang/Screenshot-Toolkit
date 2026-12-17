@@ -1,0 +1,965 @@
+# Screenshot Toolkit
+
+> A free, open-source screenshot tool for Windows 10 and 11. The full guide, from https://screenshot-toolkit.jason-yang.top/wiki/ and https://screenshot-toolkit.jason-yang.top/developers/.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/installation/
+
+# Installing and uninstalling
+
+
+## Requirements
+
+64-bit Windows 11, or Windows 10 version 2004 or later.
+
+## Installing
+
+1. Download `ScreenshotToolkit-<version>.exe` from the [releases page](https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases), taking the release marked **Latest**. Builds marked as pre-releases are development builds of `main`, published ahead of the next release.
+2. Run it and choose **Quick Install**. Windows asks for administrator approval once.
+3. Press <kbd>PrtSc</kbd>.
+
+> [!NOTE]
+> Releases are signed with a self-signed certificate, so SmartScreen may describe the publisher as unknown the first time you run a download. Choose **More info**, then **Run anyway**. Each release also lists the file's SHA-256 if you would like to check it first.
+
+### What Quick Install does
+
+1. Stops any running copy, including one from an earlier version.
+2. Copies the program to `Program Files\Screenshot Toolkit`.
+3. Writes `%ProgramData%\Screenshot Toolkit\settings.ini`, unless one is already there.
+4. Adds Screenshot Toolkit to **Settings › Apps** and to the Start menu for everyone on the PC. It doesn't add a desktop icon.
+5. Allows the program through Microsoft Defender's **Controlled folder access**, so it can still save to Pictures when that protection is on. Updates renew this, and uninstalling removes it.
+6. Registers and starts the **Screenshot Toolkit** service. From then on the service starts the program whenever someone signs in, and starts it again within a second if it is ended or crashes.
+
+There are no options to choose. Installing, updating, and uninstalling never touch your screenshots.
+
+### Updating by hand
+
+The installed copy [updates itself](updates.md). To update by hand anyway, run a newer download the same way; it replaces the installed one.
+
+## The About window
+
+Opening Screenshot Toolkit from the Start menu shows its **About** window: the version, whether it is running, and two buttons, **Check for Updates** and **Quit**. While the program isn't running, the second button reads **Quick Restart** instead. While an update is being installed, the window shows its progress and hides the second button.
+
+A quit lasts until you choose **Quick Restart** or sign in again. A crash or a program that is ended from Task Manager is different: the service brings it back within a second.
+
+## Uninstalling
+
+Open **Settings › Apps** and choose **Uninstall** next to Screenshot Toolkit, then **Uninstall** in the window that opens. This removes the service, the program, its settings, its Start menu and Settings entries, any update waiting to be installed, and anything earlier versions left behind. Your screenshots stay where they are.
+
+## Command line
+
+| Command | What it does |
+|---|---|
+| *(none)* | Opens the setup window, or the About window when run from the installed copy |
+| `--install` | Opens the setup window. Add `--quiet` to install without it |
+| `--uninstall` | Opens the uninstall window. Add `--quiet` to remove the program without it |
+| `--about` | Opens the About window |
+| `--quit` | Stops the running program until Quick Restart or the next sign-in |
+| `--run` | Runs the program directly, without UI Access. The service starts it this way, adding `--takeover` to replace a running copy |
+| `--apply-update` | Puts a downloaded update in place. Only the service uses it |
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/capturing/
+
+# Taking screenshots
+
+
+## Capturing
+
+| Keys | What happens |
+|---|---|
+| <kbd>PrtSc</kbd> | Captures the monitor the pointer is on, saves it, copies it, and shows a thumbnail in the corner |
+| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Captures the same way, then opens the shot in the [editing panel](editing.md) so you can pick the part to keep |
+| <kbd>Alt</kbd> <kbd>PrtSc</kbd> and <kbd>Win</kbd> <kbd>PrtSc</kbd> | Left to Windows, as before |
+
+The capture is taken the instant the key goes down. Nothing on screen freezes, dims, or waits for you, so you can scroll, type, or switch windows straight away. A short flash marks the shot, and about 50 ms after the press its thumbnail is in the bottom-left corner. By the time it lands, the PNG is saved and the image is on your clipboard.
+
+Screenshots are saved as lossless PNGs in `Pictures\Screenshots`, with names like `Screenshot 2026-11-22 102412.png`. The folder can be changed in [settings.ini](settings.md).
+
+Each press makes a new screenshot, so you can press again as soon as something changes. New thumbnails go on top of the ones still in the corner, each saved separately and each leaving on its own timer. The thumbnails themselves don't appear in the next shot unless `CaptureIncludesThumbnails` is set.
+
+<p align="center">
+  <img src="../media/demo-capture.avif" alt="PrintScreen captures the screen while a teammate keeps typing in the chat, and two more presses stack two more shots in the corner. Win+Shift+Right twice narrows the front one to the browser window, and it is dragged into the chat, where it arrives as an image. The next is dropped on the rubbish bin and the last is swiped away." width="100%">
+</p>
+
+## Choosing the region
+
+The bar above the front thumbnail lists the regions the shot can be cropped to, from largest to smallest:
+
+1. the **whole screen**,
+2. the screen **without the taskbar**,
+3. the **active window**,
+4. each **window of a Snap layout**,
+5. a **scrolling screenshot**, when the active window has more to scroll through. See [Scrolling screenshots](scrolling-screenshots.md).
+
+Each icon is a small picture of the screen with that region filled in, drawn from where the windows really were, so two windows side by side are easy to tell apart. The chosen one shows its name beside the icon.
+
+| Keys | What happens |
+|---|---|
+| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>←</kbd> / <kbd>→</kbd> | Moves to the previous or next region, wrapping around at the ends |
+| <kbd>Win</kbd> <kbd>Shift</kbd> with the mouse's side buttons | The same, with the back and forward buttons |
+| Click an icon | Chooses that region |
+
+These keys only do this while a thumbnail with more than one region is on screen. The rest of the time Windows handles them as usual.
+
+Choosing a region updates the thumbnail, the saved file, and the clipboard together, and gives the thumbnail its full three seconds again. Regions that cover the same area are listed once. When only one is left, as with a fullscreen game, the bar doesn't appear at all.
+
+A window region holds that window alone, read by itself a moment after the shot. A notification or the taskbar lying over it stays out, any part reaching past the edge of the screen is included, and its rounded corners are filled with what the screen showed behind them.
+
+For any other part of the screen, open the shot in the [editing panel](editing.md) and crop it there.
+
+## After the shot
+
+| Gesture | What happens |
+|---|---|
+| **Hover** | The thumbnail stays for as long as the pointer is on it |
+| **Click** | Opens the shot in the [editing panel](editing.md), growing out of the thumbnail |
+| **Drag** into an app | Drops the PNG file there. A cobalt **+** appears when the window under the pointer will accept it. Let go anywhere else and the thumbnail flies back. Thumbnails don't time out while you drag |
+| **Right-click** or <kbd>Esc</kbd> while dragging or swiping | Cancels it, and the thumbnail goes back. The app underneath never sees the click or the key |
+| **Drop on the rubbish bin** | A red bin rises at the bottom of the screen during every drag. Releasing over it removes the image from the clipboard and moves the file to the Recycle Bin. Drag back out before releasing to keep it |
+| **Swipe left** | Dismisses the thumbnail early. The file stays in your screenshots folder |
+
+Left alone, a thumbnail slides away after three seconds. After a drop or a deletion, the thumbnails still in the corner get two more seconds.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/editing/
+
+# The editing panel
+
+
+The editing panel is where a screenshot is cropped, turned, and marked up. It covers the whole monitor and sits above everything else. The other monitors are dimmed, and nothing underneath can be reached while it is open. It follows the Windows light or dark app theme.
+
+<p align="center">
+  <img src="../media/demo-editing.avif" alt="Asked in the team chat to sketch on the article's photograph, Win+Shift+S takes the screen into the editing panel, and the photograph with the start of the article under it is dragged out as the part to keep. The toolbar is dragged to the right edge, and the photograph zoomed in on. The ink brush letters a title and a yellow crayon draws a sun; zoomed in further, the eraser rubs out the part of the sun over the ridge. A pencil adds birds and a cloud, and the object eraser takes one bird away whole. The ink pen names the peaks and points out the ducks, the monoline pen dashes the trail, and zoomed in on the summit a flag goes up and the height is written and highlighted. The brush at 45% opacity lays mist over the water; the pen marks where the walk starts and inks a sailboat, which the brush washes in yellow and red, and red dashes take it to a house on the shore. A line is ruled under the title, the lasso moves the title up and turns it purple, and undo and redo compare. The length of the walk goes under the title, Ctrl 0 shows the whole picture, the highlighter marks the article's title and route, and the pen writes Friday on the page. The toolbar folds away, Done leaves a thumbnail, which is dragged into the chat and sent with a line of text, and the reply comes back." width="100%">
+</p>
+
+## Opening and closing
+
+There are two ways in:
+
+- **Click a thumbnail.** The panel grows out of the thumbnail, with the region it showed already chosen.
+- **Press <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>.** The screen flashes and shrinks into the panel, and you pick the part to keep first, as described below.
+
+There are two ways out:
+
+- **Done**, <kbd>Enter</kbd>, or <kbd>Esc</kbd> settles the result back into the corner as a thumbnail. The edited picture is what gets saved and copied, and clicking that thumbnail again carries on from where you left off.
+- **Close**, the button at the top left, deletes the shot. The file goes to the Recycle Bin and the image leaves the clipboard, as with a drop on the rubbish bin.
+
+## Choosing the part to keep
+
+After <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, or after choosing **Custom** with no crop of your own yet, the panel waits for a choice:
+
+- **Drag** across the picture to keep a rectangle of it.
+- **Click a window.** The window under the pointer is outlined as you move, and a click keeps it, read by itself as on a thumbnail's region bar.
+- **Pick a region** from the selector along the top.
+
+<kbd>Esc</kbd> at this point throws the shot away when it came straight from the keys, or goes back to the crop you had when you chose **Custom** again.
+
+## The controls along the top
+
+From left to right:
+
+| Control | What it does |
+|---|---|
+| **Close** | Deletes the shot, as described above |
+| **Reset** | Goes back to the shot as it came: the region it was opened with, no markup, upright. Undo brings your work back |
+| **Undo** and **Redo** | Step through every change, crops and turns included |
+| **Selector** | The same regions as the thumbnail's bar, with **Custom** first. **Custom** is the crop you drew by hand. Choosing **Scrolling Screenshot** closes the panel into its thumbnail and starts recording |
+| **Turn right** and **Turn left** | Turn the picture a quarter turn. Quick presses add up into one smooth motion |
+| **Done** | Keeps the result |
+
+## Cropping
+
+Drag the crop frame's corners or edges. Changing the crop by hand makes the region **Custom**.
+
+When a handle is dragged past the edge of the panel, the view zooms out with it, bringing more of the picture within reach. A moment after you let go, the view zooms in again until the crop fills the panel. The picture outside the crop stays visible under a dark layer, so you can see what you are leaving out.
+
+## Marking up
+
+The markup toolbar holds six tools that lay down color, two erasers, a lasso, and a ruler.
+
+| Tool | How it draws |
+|---|---|
+| **Ink pen** | A slanted nib. Pressure and tilt shape it; with a mouse it thins a little with speed and narrows where a stroke is flicked |
+| **Monoline** | One even width from end to end |
+| **Highlighter** | A translucent chisel. <kbd>Shift</kbd> with the wheel turns the chisel five degrees a notch |
+| **Pencil** | A fine paper grain. The grain is fixed to the picture, so a second pass over a line lands on the same grain |
+| **Crayon** | A coarser grain and a ragged edge |
+| **Ink brush** | Simulated wet ink. It spreads while the brush is full, pools where the brush rests, is darker at its edges, and breaks into dry streaks as the ink runs out |
+| **Eraser** | Rubs out markup pixel by pixel, or with **Object** chosen in its popover, removes whole strokes it touches. A pixel eraser that cuts right across a stroke splits it, so the object eraser then takes only the piece it touches |
+| **Lasso** | Draw around marks to select them. Drag the selection to move it, pick a color to recolor it, or press <kbd>Delete</kbd> to remove it |
+| **Ruler** | Stays on while another tool draws, and strokes near it run along its edge |
+
+Pressing the chosen tool again opens its popover: five widths and an opacity for the tools that lay down color, and five widths and the kind of eraser for the eraser. Each tool keeps its own width, opacity, and color. Five colors sit beside the tools, and the last swatch opens a grid of more.
+
+With a pen, the eraser end erases, and pressure sizes the eraser. With a mouse, the eraser grows as you sweep faster.
+
+The pointer shows the mark the tool will lay at the current zoom, as a white ring in a soft dark halo, so it reads on light and dark pictures alike.
+
+Each stroke adapts to how light the picture is where it begins. Over a dark background the highlighter lightens the dark toward its color and leaves light text light, so it stays visible on dark themes.
+
+### The ruler
+
+- Drag it to move it.
+- Turn the wheel over it to rotate it about the point under the pointer: one degree a notch at an easy pace, up to twelve when spun fast, stopping at every 45 degrees. With <kbd>Shift</kbd>, a tenth of a degree a notch, without stops.
+- Drag with the right button to turn it about where you pressed. It settles on every 45 degrees when near, unless <kbd>Shift</kbd> is held.
+
+The ruler has no ends, and its angle reads out beside the pivot to a tenth of a degree. Drag it over the toolbar and let go to put it away.
+
+### Placing the toolbar
+
+Drag the toolbar by its grip, the short line in the middle of the edge its tools point to. When you let go, it moves to the nearest point of a grid over the screen, about 96 pixels apart, or stands along a side if you let go near one. Its tools always point toward the middle of the screen. Along a side, the picture is fitted so the toolbar doesn't cover it; anywhere else, the toolbar floats over the picture.
+
+The fold button tucks the toolbar into a round button in the nearest corner, and pressing that button brings it back where it was. The toolbar's place and every tool's settings are kept for the next time the panel opens.
+
+## Zooming and panning
+
+| With the toolbar open | What happens |
+|---|---|
+| Wheel, or <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd> | Zooms the view, up to eight times, without changing the crop |
+| Pinch on a touch screen | The same |
+| Drag with the middle or right button, or hold <kbd>Space</kbd> and drag | Pans the view |
+| Sideways wheel | Pans sideways |
+| <kbd>Ctrl</kbd> <kbd>0</kbd> | Fits the picture to the space again |
+
+With the toolbar folded, the crop frame stays put and the picture moves under it, as in a photo app's crop tool. Dragging the picture pans the crop, and the wheel or a pinch zooms it.
+
+## Keys
+
+| Keys | What happens |
+|---|---|
+| <kbd>Enter</kbd> | Done |
+| <kbd>Esc</kbd> | Closes an open popover, cancels a stroke in progress, or clears a selection. With none of those, Done |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd> <kbd>Y</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | Redo |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Removes the lasso's selection |
+
+While the panel is open it has every key to itself, including the capture keys. Should it ever stop answering, keys go back to Windows after two seconds.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/scrolling-screenshots/
+
+# Scrolling screenshots
+
+
+When the active window has more content than fits on screen, the region bar offers one more option at the end, **Scrolling Screenshot**. Choose it, scroll the way you normally would, and the thumbnail grows as the page is stitched together.
+
+<p align="center">
+  <img src="../media/demo-scrolling.avif" alt="Win+Shift+Left selects Scrolling Screenshot, Win+Enter starts it, and the page is scrolled while the thumbnail grows. Win+Enter finishes, and the bar turns green: Scrolling Screenshot Saved. The long image then appears beside the one a frame-by-frame stitcher would make, with what differs marked: fixed buttons once instead of repeated, the background rebuilt instead of broken at seams, the carousel whole instead of torn, and the hover effect left out." width="560">
+</p>
+
+## Taking one
+
+1. **Start.** Select the option on the thumbnail's bar, then click it again or press <kbd>Win</kbd> <kbd>Enter</kbd>. <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> also works, so <kbd>Shift</kbd> can stay down after choosing the region with <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>←</kbd>. Choosing it in the [editing panel](editing.md) closes the panel into the thumbnail and starts straight away.
+2. **Scroll.** The bar reads *Scroll to capture*, and *Recording* once the first scroll picks the area. Use the mouse wheel, the touchpad, the scroll bar, or the keyboard. Whatever you scroll first is what gets captured. The thumbnail grows to about half the height of the screen and then follows along. Scrolling up past where you started adds content above as well.
+3. **Finish.** Press <kbd>Win</kbd> <kbd>Enter</kbd>, <kbd>PrtSc</kbd>, or <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, click the bar, or stop scrolling for five seconds.
+
+You can also end the capture by pressing the thumbnail. It responds at once, so you can drag, swipe, or open it while the long image is still being finished in the background. A drop or the editing panel gets the long image as soon as it is saved.
+
+## What it gets right
+
+A simple stitcher appends each frame's new rows, which breaks on most real pages. The end of the demo above shows both results side by side.
+
+- **Sticky and floating elements appear once.** A header or share bar that stays at the top is kept at the top of the image, and floating buttons at the bottom, where they were when scrolling stopped. None of them repeats down the page.
+- **A fixed background is rebuilt.** A background that stays still while the page scrolls is assembled from everywhere it showed between and beside the content, and continues behind the whole image without seams.
+- **Moving parts stay whole.** A carousel or animation that changes during the scroll is taken from a single frame, not from two cut together.
+- **See-through bars don't tint the content.** Text and photos that passed under a translucent header are taken from frames where they were clear of it.
+- **Hover effects stay out.** Links and cards that lit up as they passed under the pointer are taken from frames where they weren't lit.
+- **Fast or uneven scrolling is fine.** Each frame is matched against everything captured so far, so errors don't add up. Frames blurred by motion are replaced once the page settles.
+- **Nothing passing over the window gets in.** The window is read by itself, so a notification sliding over it stays out, and an area reaching past the edge of the screen is captured whole.
+
+## How it ends
+
+When it ends, the bar shows the result for a moment, then turns back into the region bar with the long image kept as a region of its own.
+
+| Result | Meaning |
+|---|---|
+| **Saved** | It finished normally. The long image is saved and on the clipboard |
+| **Stopped Early, Saved** | It ended before you finished, but had already grown by at least 10%, so what it had is kept |
+| **Failed** | There was nothing worth keeping. The thumbnail returns to the region chosen before |
+
+A capture ends early if the window moves or closes, if you turn the wheel outside the window, or if the content stops matching for a moment, for example after a click opens a different page. A video playing inside the page doesn't end it. Each screenshot can hold one scrolling screenshot.
+
+## When the option is offered
+
+Right after a shot, the program checks in the background whether the active window has content out of view. It never scrolls or clicks anything to find out, so nothing on screen reacts. It relies only on what the app reports through UI Automation:
+
+- A control reports that it shows only part of its content. This covers native lists and documents, and in browsers and apps built on them, any element that scrolls.
+- Items in a container run past the edge that clips them, or a list reports more items than it has drawn.
+- A text document, such as a terminal or a code editor, reports text out of view.
+
+The candidate also has to be what is actually visible at that spot. A page behind a dialog, behind a fullscreen video, or under another window doesn't count. Games, videos, short pages, and dialogs that already fit get no scrolling option. Scroll bars play no part in the decision.
+
+The option stays while the window still shows what the shot did. After a click, a scroll, or a key press anywhere but on the thumbnail or its region bar, the window is compared with the shot a few times a second. Scrolling within reach of it, typing, or a part changing by itself, such as a playing video, keeps the option. Content replaced across nearly all of what scrolls, as when a link opens another page, takes it away, and so does the window moving or changing size.
+
+For how detection and stitching work inside, see [How scrolling screenshots work](scrolling-internals.md).
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/shortcuts/
+
+# Keys and gestures
+
+
+Every key below is handled only while Screenshot Toolkit is running, and only in the situation listed. The rest of the time Windows keeps its own meaning for it. The defaults are set in [`include/sstk/config/hooks.h`](../../include/sstk/config/hooks.h).
+
+## Anywhere
+
+| Keys | What happens |
+|---|---|
+| <kbd>PrtSc</kbd> | Takes a screenshot of the monitor the pointer is on |
+| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Takes a screenshot and opens it in the editing panel to choose the part to keep |
+
+## While a thumbnail is on screen
+
+| Keys or gesture | What happens |
+|---|---|
+| <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>←</kbd> / <kbd>→</kbd> | Previous or next region |
+| <kbd>Win</kbd> <kbd>Shift</kbd> with the back or forward mouse button | Previous or next region |
+| <kbd>Win</kbd> <kbd>Enter</kbd> | Starts a scrolling screenshot when that option is selected |
+| Hover | Holds the thumbnail on screen |
+| Click | Opens the editing panel |
+| Drag | Drops the PNG into another app |
+| Drag onto the rubbish bin | Deletes the screenshot |
+| Swipe left | Dismisses the thumbnail early |
+| Right-click or <kbd>Esc</kbd> during a drag or swipe | Cancels it |
+
+## During a scrolling screenshot
+
+| Keys or gesture | What happens |
+|---|---|
+| <kbd>Win</kbd> <kbd>Enter</kbd>, <kbd>PrtSc</kbd>, or <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Finishes it |
+| Click the bar | Finishes it |
+| Press the thumbnail | Finishes it and acts on the thumbnail at once |
+| Five seconds without scrolling | Finishes it |
+
+## In the editing panel
+
+| Keys or gesture | What happens |
+|---|---|
+| <kbd>Enter</kbd> | Done |
+| <kbd>Esc</kbd> | Closes a popover, cancels a stroke, or clears a selection, and otherwise Done |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd> <kbd>Y</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | Redo |
+| <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd>, or the wheel | Zoom |
+| <kbd>Ctrl</kbd> <kbd>0</kbd> | Fit the picture to the space |
+| <kbd>Space</kbd> and drag, or drag with the middle or right button | Pan |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Remove the lasso's selection |
+| <kbd>Shift</kbd> and the wheel | Turn the highlighter's chisel |
+| Wheel over the ruler | Turn the ruler, by a tenth of a degree with <kbd>Shift</kbd> |
+| Right-drag on the ruler | Turn the ruler about where you pressed |
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/updates/
+
+# Updates
+
+
+The installed service keeps Screenshot Toolkit up to date from this repository's releases, including the development builds of `main`. There is nothing to click and no administrator prompt.
+
+- It checks each time the program starts and every 12 hours after that, and retries an hour after a failed check. **Check for Updates** in the About window checks immediately and installs whatever it finds.
+- A build counts as newer only if its build number, the number of commits on `main` up to it, is higher. A build made from a commit that isn't on GitHub is never replaced.
+- Downloads run in the background at low priority, through the proxy set in your Windows settings. A file is only used once its size and SHA-256 match the release.
+- The update is installed when no thumbnail, drag, or scrolling capture is on screen and the keyboard and mouse have been idle for a minute. The new version starts before the old one exits, so screenshots are unavailable for at most a few tens of milliseconds.
+
+Set `AutoUpdate=0` in [settings.ini](settings.md) to turn off the automatic checks. **Check for Updates** still works.
+
+How the service downloads and swaps the file is described in [The service, installing, and updating](service-and-updates.md).
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/wiki/settings/
+
+# Settings, privacy, and permissions
+
+
+## settings.ini
+
+Most people never need to change anything. If you do, the settings for everyone on the PC are in `%ProgramData%\Screenshot Toolkit\settings.ini`. Editing the file requires administrator rights, and changes take effect after **Quit** and **Quick Restart** in the About window.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `GalleryFolder` | *(empty)* | Where screenshots are saved. Empty means `Pictures\Screenshots`. Variables such as `%USERPROFILE%` work |
+| `DwellSeconds` | `3` | How many seconds a thumbnail stays on screen |
+| `CaptureIncludesThumbnails` | `0` | Set to `1` to let screenshots include the program's own thumbnails |
+| `DeleteToRecycleBin` | `1` | Set to `0` to delete screenshots dropped on the rubbish bin permanently |
+| `AutoUpdate` | `1` | Set to `0` to turn off the automatic update checks |
+
+Everything else is set when the program is built. See [Defaults in code](configuration.md).
+
+## Privacy
+
+Screenshots never leave your PC. The only network traffic is checking this repository's releases for updates and downloading them, and `AutoUpdate=0` turns off the automatic part.
+
+## Permissions
+
+The program runs under your own account without administrator rights, so drag and drop, the clipboard, and opening files work just as they do for any other app.
+
+To be useful everywhere, a screenshot tool has to see its keys even while an administrator window has focus, and its thumbnails have to stay visible over Start and Task View. Windows allows that only for programs with the **UI Access** right, such as Magnifier and the on-screen keyboard. That right can only be granted by SYSTEM, which is why a small service starts the program. It is also why the program is installed in Program Files: the service starts it without asking, so it must be a file only administrators can replace.
+
+The keys are only intercepted while the program is running. When it isn't, Windows behaves as usual.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/building/
+
+# Building and running
+
+
+Screenshot Toolkit is a single native Win32 program written in C++20, with no third-party dependencies. Rendering uses DirectComposition and Direct3D 11, images go through WIC, downloads through WinHTTP, and the long-image work is plain C++ with SSE2. It builds and runs on Windows only.
+
+## Requirements
+
+Windows 10 or 11 x64 with:
+
+- Visual Studio 2022 or later, or the Build Tools, with the **Desktop development with C++** workload (MSVC and a current Windows SDK)
+- CMake 3.21 or later and Ninja (the copies installed with Visual Studio work)
+- Git, which is used to stamp each build with its commit
+
+## Building
+
+From the repository root:
+
+```powershell
+scripts\build.cmd Release
+```
+
+The script locates the newest Visual Studio installation with `vswhere`, sets up its x64 environment, configures `build\Release` with Ninja, and builds `build\Release\ScreenshotToolkit.exe`. Pass `Debug` instead of `Release` for an unoptimized build in `build\Debug`.
+
+Configuring also writes `compile_commands.json`, so clangd, VS Code, and CLion pick up the project without extra setup. Visual Studio can open the folder directly as a CMake project.
+
+### What happens during a build
+
+1. `scripts/version.cmake` runs on every build and writes two files under `build/<config>/generated/`: a header with the version name and build number, and a source file with the build time in UTC. Each file is only rewritten when its content changes, so only a new commit triggers a recompile.
+2. `sstk_iconbake` is built and run. It draws the icon with the same code the program uses for its other graphics and writes `app.ico`, which `res/app.rc` embeds. There is no image file to keep in sync.
+3. The program is linked, with link-time code generation in Release builds. The graphics, imaging, shell, and networking DLLs are delay-loaded, so the service, which runs from the same executable, never loads them.
+
+### Version names
+
+Builds are named `vX.Y.Z[-dev]-<commit>`, for example `v1.1.0-dev-1a2b3c4d`. The `dev` part is dropped only when `HEAD` is exactly the commit tagged `vX.Y.Z`. Versions before 1.0.0 were betas and end in `-beta`. The build number is the count of commits leading to `HEAD`, and installed copies only ever [update](service-and-updates.md#updating) to a higher one.
+
+A build made before a commit carries the previous commit's name, so build once more after committing when the name matters.
+
+## Running a development build
+
+Only one copy can run in a session, so stop the installed one first. A copy stopped this way stays stopped, and the service won't restart it.
+
+```powershell
+& "$env:ProgramFiles\Screenshot Toolkit\ScreenshotToolkit.exe" --quit
+```
+
+```powershell
+.\build\Release\ScreenshotToolkit.exe --run
+```
+
+A build started with `--run` behaves like the installed program, except that it doesn't have UI Access. Its thumbnails stay below Start and Task View, and its hooks don't see keys pressed while an administrator window has focus. To test either of those, install the build with `--install` instead, and set `AutoUpdate=0` in settings.ini while you do, so that a newer release doesn't replace it.
+
+When you are done, stop the development build with `--quit` and start the installed one again with **Quick Restart** in its About window, or by signing out and back in.
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `SSTK_TRACE` | Appends timings and lifecycle events to `%TEMP%\ScreenshotToolkit.log` |
+| `SSTK_GALLERY_DIR` | Saves screenshots to a different folder, overriding `settings.ini`, so test shots stay out of your own |
+| `SSTK_DEBUG_VISIBLE` | Makes the thumbnails visible to screen recorders and frame-capture tools. Screenshots then include the thumbnails too, so don't use it for builds other people will run |
+
+```powershell
+$env:SSTK_TRACE = '1'; $env:SSTK_GALLERY_DIR = "$env:TEMP\sstk-shots"; .\build\Release\ScreenshotToolkit.exe --run
+```
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/architecture/
+
+# Architecture
+
+
+## Repository layout
+
+```text
+.
+├── CMakeLists.txt            Build definition; the version number is set here
+├── CHANGELOG.md              User-facing changes, newest first, starting with "Unreleased"
+├── include/sstk/<module>/    Headers, one folder per module
+│   └── config/               Default values for the whole program (headers only)
+├── src/<module>/             Sources, in the same folders as their headers
+├── res/                      Application manifest (UI Access) and version resource
+├── scripts/                  Build, local release, version stamping, signing, release notes
+├── docs/
+│   ├── wiki/                 This wiki
+│   ├── media/                Demos and images for the README and this wiki, and source/ that renders them
+│   └── web/                  The website, with its own rendered demos in media/
+├── wrangler.jsonc            The website's Cloudflare Worker, built by Cloudflare from each push
+└── .github/workflows/        The release pipeline
+```
+
+Headers are included by module, as in `#include "sstk/overlay/capsule.h"`. A new file goes into the module it belongs to, never directly under `src/`, and has to be added to the source list in `CMakeLists.txt`.
+
+## Modules
+
+| Module | Contents |
+|---|---|
+| `app` | `main.cpp`: choosing the mode from the arguments, the message loop, installing clipboard data, returning memory when idle |
+| `base` | Win32 includes and tracing (`platform`), product names and install paths (`product`), reading `settings.ini` (`settings`), the worker threads used by scrolling screenshots (`workers`) |
+| `brand` | `iconbake.cpp`, a build tool that draws the icon in code and saves it as an `.ico` |
+| `capture` | The low-level keyboard and mouse hooks (`hook`), the capture thread (`capture`), window geometry, taskbar state, Snap layouts, and the list of regions (`screen`), and reading a window by itself through Windows Graphics Capture or its own rendering (`window`) |
+| `config` | Default animation, colors, behavior, hotkeys, layout, and markup tools |
+| `editor` | The editing panel (`editor`), its controls along the top (`chrome`), the markup toolbar (`toolbar`), what an edit holds (`document`), the picture with its markup in tiles (`canvas`), how each tool lays its marks (`brush`), drawn parts such as icons and tools (`art`), and sharpening and export on a thread of their own (`jobs`) |
+| `graphics` | Resampling, frosted glass, shadows, icons, and text (`image`), pixel helpers (`pixels.h`), springs turned into DirectComposition animations (`motion`), the WARP device and frame pacing (`compositor`) |
+| `overlay` | The thumbnails on each monitor (`overlay`), a single screenshot (`card`), the region bar (`capsule`), a thumbnail being dragged (`sprite`), the rubbish bin (`bin`), the drag loop thread (`dragdrop`) |
+| `scroll` | Detecting content out of view (`scrollable`), checking that the app still shows the shot (`guard`), recording (`recorder`), measuring how far content moved between frames (`tracker`), building the long image (`stitcher`), and storing it compactly (`longimage`) |
+| `service` | The LocalSystem service that starts the program in each session, restarts it, and installs updates |
+| `setup` | The elevated install and uninstall steps (`installer`), and the setup, uninstall, and About window (`window`) |
+| `storage` | PNG encoding, safe saving, clipboard data, and the in-memory copy of each frame (`store`) |
+| `update` | Deciding when to check and what to download (`updater`), installing it (`apply.cpp`), progress shared through the registry (`state`), HTTPS with the user's proxy plus SHA-256 (`http`), and a small JSON reader (`json`) |
+
+## One executable, several roles
+
+Everything ships as a single file, and the command-line arguments decide what it does. Installing and updating replace one file, and the SYSTEM service loads nothing from disk beyond Windows' own DLLs.
+
+```mermaid
+flowchart LR
+    GH[("GitHub releases")] --> SVC["Service<br/>session 0, LocalSystem<br/>supervises and updates"]
+    SVC --> APP["Application<br/>each signed-in session<br/>as the user, with UI Access"]
+    WIN["Setup, About, and<br/>Uninstall window"] --> SVC
+    WIN --> ELEV["Install and uninstall steps<br/>elevated after one prompt"]
+```
+
+- The **service** starts the application in every session that signs in and watches it. See [The service, installing, and updating](service-and-updates.md).
+- The **application** is everything a user sees while taking screenshots: hooks, capture, thumbnails, scrolling screenshots, and the editing panel.
+- The **window** asks the service to restart the application or to check for updates, and runs the elevated install steps after a single UAC prompt.
+
+## Inside the application
+
+Each kind of work has its own thread, so nothing slow can delay the first frame of a screenshot.
+
+```mermaid
+flowchart TB
+    HOOK["Hook thread<br/>keyboard hook, plus a mouse hook when needed"] --> CAP["Capture thread<br/>copies the monitor"]
+    CAP --> UI["UI thread<br/>the overlay, the editing panel,<br/>and DirectComposition"]
+    CAP --> WIN["Window reader<br/>each window region by itself"]
+    WIN --> UI
+    UI --> STORE["Store worker<br/>PNG encoding, saving, clipboard"]
+    UI --> DET["Scroll detector<br/>UI Automation"]
+    UI --> GUARD["Offer guard<br/>is the shot still current"]
+    UI --> REC["Scroll recorder<br/>with its worker pool"]
+    UI --> DRAG["Drag thread<br/>the system drag loop"]
+    UI --> JOBS["Editor jobs<br/>sharpening and export"]
+```
+
+Messages between threads are posted to a hidden controller window on the UI thread; their names are listed in `include/sstk/base/platform.h`.
+
+This is what happens after a press of <kbd>PrtSc</kbd>:
+
+```mermaid
+sequenceDiagram
+    participant H as Hook
+    participant C as Capture
+    participant U as UI
+    participant D as DWM
+    participant S as Store
+    H->>C: PrintScreen
+    C->>U: start flash
+    U->>D: flash curve
+    C->>C: copy monitor
+    C->>U: frame and regions
+    U->>D: card and bar curves
+    U->>S: encode and save
+    S-->>U: saved
+```
+
+The flash is on screen about 4 ms after the key press. Copying a 2560×1600 monitor takes 25 to 40 ms, and the thumbnail is on screen about 50 ms after the press. Encoding, saving, and preparing the clipboard happen after that first frame, so they never delay it.
+
+<kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> takes the same path, except that the shot is marked to open in the editing panel, and the UI thread opens the panel from the full-screen frame instead of flying it into the corner.
+
+## Rendering and motion
+
+Everything you see is a DirectComposition visual. Spring motion has an exact formula, so each animated value is handed to DWM once as a chain of curve segments, and DWM plays it at the display's refresh rate. The process sleeps while things move, and CPU load can't make an animation stutter. Values that follow the pointer, such as a thumbnail being dragged or a stroke in the editing panel, are updated once per composed frame instead. Those frame requests always yield to input already waiting, so frames never hold input back.
+
+A thumbnail is a moving window over the whole screenshot, an "image plane", so switching regions is one camera move: every point of the picture travels in a straight line, all on the same spring, and nothing reverses on the way. The plane holds several bitmaps in exact registration, so crossfading between them only ever changes sharpness: the full frame for the start of the flight, a base copy filtered for thumbnail scales that is always underneath, and a crisp 1:1 thumbnail per region.
+
+Past the screen's edge only a window read by itself or a scrolling screenshot has anything to show, and a copy of it lies there at full strength beneath the screen's own picture, so what lies past the edge slides in with the move instead of fading in. Where a move passes over a corner that no picture covers, the colors around it are carried across and blurred until the move ends.
+
+The program draws with WARP, a software device that only passes finished pixels to DirectComposition, while DWM composes them on the GPU. On an RTX 4060 laptop this makes creating the device about ten times faster than using the graphics driver (8 to 18 ms instead of 100 to 200 ms) and saves about 80 MB of committed memory.
+
+## Where the time and memory go
+
+- **Idle.** After each screenshot the process hands its working set back to Windows, leaving about 0.2 MB of private working set. The pages stay cached in RAM, so the next press only takes soft page faults. The only recurring wake-up is a keyboard hook refresh every five minutes, because Windows silently drops hooks it once found slow.
+- **With a screenshot on screen.** A thumbnail is prepared for every region when the shot is taken, and the raw frame is released as soon as the PNG is saved. That leaves about 15 MB for one screenshot, and five in a row stay around 8 MB. Switching regions uploads nothing new; crops come from the PNG kept in memory.
+- **Dragging.** The system drag loop calls into whatever app is under the pointer, which can block, so it runs on its own thread. The UI thread wakes once per frame only while a thumbnail is being dragged.
+- **Window regions.** Each is read by itself on its own thread once the thumbnail is up, and packed like a long image. Windows Graphics Capture needs a hardware device, which is opened for it and closed 30 seconds after the last shot. Where Windows would draw a capture border around the window, the window renders itself into a bitmap instead.
+- **The mouse hook.** A low-level mouse hook wakes the process on every pointer move, so it is only installed while a thumbnail with several regions, a scrolling screenshot on offer, a drag, or the editing panel is on screen.
+- **Scrolling screenshots.** See [How scrolling screenshots work](scrolling-internals.md).
+- **The editing panel.** The picture is kept in tiles that are made only where a stroke reaches, and the sharpened picture for a view at rest is made on the editor's job thread. See [How the editing panel works](editor-internals.md).
+- **Leaving the taskbar alone.** The overlay stops one pixel short of covering the whole monitor. A window that covers it entirely counts as a fullscreen app, and Windows would push the taskbar behind everything.
+
+## Why a single executable
+
+One file keeps installing and updating simple and gives the service nothing extra to load. Each part already lives in its own module, so splitting it up would be mechanical. It becomes worthwhile when one of these comes along:
+
+- **A larger interface**, such as a settings window. It would move into its own executable running as the user, so the program that stays resident gets smaller.
+- **Updating while the program runs.** A small separate service executable could replace the program's file without stopping itself.
+- **Code shared with other programs**, such as plugins. That code would become a DLL with a plain C interface, loaded only from the install folder.
+
+A split would also need a list of installed files for the uninstaller, which today simply removes one folder.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/scrolling-internals/
+
+# How scrolling screenshots work
+
+
+A scrolling screenshot passes through four stages, each in its own file under `src/scroll/`: detection decides whether to offer one, the guard decides whether the offer still stands, the recorder reads the window while it scrolls, and the tracker and stitcher turn those readings into one long image. The tunable numbers for all of them are in [`include/sstk/config/core.h`](../../include/sstk/config/core.h).
+
+```mermaid
+flowchart LR
+    SHOT["Screenshot"] --> DET["Detection<br/>scrollable"]
+    DET --> OFFER["Option on the bar"]
+    OFFER --> GUARD["Guard<br/>guard"]
+    OFFER --> REC["Recorder<br/>recorder"]
+    REC --> TRK["Tracker<br/>tracker"]
+    TRK --> STI["Stitcher<br/>stitcher"]
+    STI --> LONG["Long image<br/>longimage"]
+```
+
+## Detection
+
+`ScrollDetector` runs on its own thread after the thumbnail is on screen. It never scrolls, clicks, or sends input to the app. It only reads what the app reports through UI Automation, and it reads the **raw view** rather than the default control view, because the control view leaves out the plain `overflow: auto` boxes that most web pages scroll in. In the raw view, Chromium reports every real scroller with its true rectangle and view percentage.
+
+Four kinds of report count:
+
+- A scroller showing less than `kScrollMaxViewPercent` of its content.
+- Content stacked past the edge of the box that clips it, by at least `kScrollHiddenMinHeight`. This catches lists driven by script that report no scroll pattern.
+- A list whose reported size exceeds what it has rendered by more than `kScrollHiddenSetItems` items.
+- A text document, such as a terminal, with hidden text covering at least `kScrollTextMinShare` of the window.
+
+An app that describes none of its content is taken at its windows' word instead, when a window says it scrolls further than it shows. A window that reports none of this, such as a game, gets no offer. Drawn content that nobody describes is never enough on its own, because that is exactly what games look like.
+
+Each candidate must also be what the screen really shows at that spot. It is checked with `WindowFromPoint` and UI Automation's `ElementFromPoint`, walking up from the element found to the candidate. A page behind a dialog, an overlay, or a fullscreen video fails this check. Inside a window that covers its monitor, something as large as the whole area counts as covering the content.
+
+Only areas that overflow vertically are hints. A code block or table that scrolls sideways must never win as the smallest hint and shrink the area. A hinted area is kept whole, as wide as the app lays it out, less a scroll bar at its edge.
+
+Some apps only build their accessibility tree once asked, so the detector asks again after the delays in `kScrollDetectRetryMs`, and posts what it finds whenever it learns more.
+
+Scroll bars play no part in any of this.
+
+## The offer guard
+
+Once something reaches the app after the shot, such as a click, a scroll, or a key press anywhere but on the thumbnail or its bar, `OfferGuard` compares the app with the shot's own pixels every `kScrollGuardSeconds`, on its own thread. The app keeps its offer while it shows the shot as it was, scrolled within reach of it, or changed only in parts, as by typing or a playing video. Content replaced across `kScrollReplacedShare` or more of what scrolls, as when a link opens another page, withdraws the offer, and so does the window moving or changing size.
+
+## Recording
+
+`ScrollRecorder` owns a thread for the length of the capture. It reads the window by itself through Windows Graphics Capture, falling back to the screen where the window can't be read, so a notification passing over the window stays out and an area reaching past the screen is captured whole.
+
+It samples every `kScrollRestingMs` while the content rests and every `kScrollActiveMs` while it moves, and faster still while a reading can't be lined up. A view must have moved at least `kScrollMinStep` rows, or stopped short of that, before it is read, so slow and fast scrolls read alike.
+
+What really moves decides which area is being scrolled, with the pointer settling it when several could be. The area the app reported is used whole. Without a report, the display's own divisions around everything seen to move bound it. Whatever the window shows right above and below the area, across the same columns, goes on the two ends of the image as it is.
+
+The heavy loops are shared with worker threads that exist only while a capture runs (`base/workers`), each taking rows or columns of its own.
+
+## Tracking
+
+`Tracker` finds how far content moved between two readings. Whole-row matching was tried first and failed: a single fixed element in a row, such as a sticky sidebar, kills the match for the whole row. The tracker instead works only with pixels that changed, so whatever holds still, a background or a bar, can't pull the answer toward "nothing moved".
+
+1. Rows are hashed in 32-pixel pieces. Pieces of changed rows are looked up among the earlier reading's rows, and each one found votes for a shift.
+2. The best candidates are verified pixel by pixel. A shift counts when it explains nearly everything that changed, clearly better than any other.
+3. Something that changes by itself, like a video, need not be explained: a shift also counts when whole 32×32 blocks of the view follow it exactly, whatever the rest does.
+4. Rows in a band around the pointer (`kScrollPointerBand`) have no say, since hover effects change them.
+
+Each reading is placed against everything captured so far, not just the previous reading, so small errors never add up.
+
+## Stitching
+
+`Stitcher` builds the long image a row at a time without ever holding it as one bitmap. Every pixel of a reading is compared with the reading before it, which the tracker has placed a known number of rows away:
+
+- a pixel that shows what scrolled to it is **content**,
+- one that holds still although something else scrolled to it shows something **still** in the view,
+- one that does neither **changed by itself**.
+
+Over the capture, each pixel of the view settles into one of three layers.
+
+**Content.** The image shows it as it last looked when seen to scroll, or else as most clear sights of it showed it. Pixels keep a running majority vote, so a first sight under a see-through bar loses to later clear ones. A see-through bar makes two tinted readings appear to follow the scroll, so viewport pixels that keep dissenting from a settled majority are treated as an overlay. Readings at rest never vote, and readings near the pointer or outside the range that followed the scroll only fill gaps. Blur is judged on sharp edges only, so a hover tint over a plain area doesn't count as blur, and frames blurred in motion are retaken once the page rests.
+
+**A fixed background** behind the content, such as a chat's wallpaper or a page's pattern. It is found where content was seen to pass in front of it, and rebuilt from wherever it showed between and beside the content. It repeats down the image one band of the view at a time, top-aligned at the top end and bottom-aligned at the bottom end, so it meets each end's screen exactly. When the background changes as a whole, later bands show it as it then was. A plain background just keeps its color, and nothing in the image is ever left black.
+
+**Something fixed in front** of the content, such as a header, a bar to type in, a sidebar, or a floating button. It shows once, whole, as the screen at its end showed it: what reaches the bottom of the view without reaching its top belongs at the bottom end, and everything else at the top end. Fixed things are found by hiding content, by tinting it, or by standing out from a plain column or from the fixed background's palette. Ones closer together than `kScrollClusterGap` are treated as one cluster.
+
+Within a view of each end, the image is that end's screen as it was, less what belongs at the other end. Content that changes by itself is taken whole from the last reading that shows all of it. A scroll bar runs down the whole image as its plain track, with its arrows at the ends; its thumb, which only said where the view was, is left out.
+
+## Memory
+
+- Readings are shared, not copied. The screens at the two ends are the readings they were, until something changes them in place.
+- Rows within a view of either end are held until the capture finishes, packed 32 rows to a block once rows stop coming to it. All other rows are handed on as they leave the view.
+- `RowPlane` reserves address space for the whole height up front and commits pages only where rows are written.
+- The finished `LongImage` is kept in strips of 128 rows, each row stored as the difference from the row above and then compressed. A scrolling screenshot of any length takes the memory of a small part of its pixels, and readers unpack a few rows at a time.
+- Only the thumbnail rows that changed are drawn again, and held rows near the ends are redrawn only when something they come from has changed.
+
+The longest image is capped by `kScrollMaxHeight` and `kScrollMaxPixels`.
+
+## Ending
+
+The recorder finishes after `kScrollIdleSeconds` without scrolling, or when asked. It ends early when the window moves or closes, when the wheel turns outside the window, or when content can't be lined up for `kScrollMismatchSeconds` (longer while a wheel is still turning). An early end keeps the image if it had grown by at least `kScrollPartialShare` of a view.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/editor-internals/
+
+# How the editing panel works
+
+
+The editing panel lives in `src/editor/`. `Editor` owns the panel and its phases; the other files each hold one part of it.
+
+| File | Role |
+|---|---|
+| `editor` | The panel: opening and landing, choosing a part, cropping, turning, zoom and pan, strokes, the lasso, the ruler, undo |
+| `chrome` | The controls along the top. The selector between them is the overlay's own `Capsule` |
+| `toolbar` | The markup toolbar, its popovers, its grip, and where it rests |
+| `document` | `EditDocument`, what an edit holds, and `ToolBox`, the tools as last left |
+| `canvas` | The picture with its markup laid in, kept in tiles |
+| `brush` | How each tool turns a stroke's points into marks |
+| `art` | Icons, the tools as they stand in the toolbar, swatches, handles, the ruler |
+| `jobs` | Sharpening and export, on a thread of their own |
+
+## Phases
+
+```mermaid
+stateDiagram-v2
+    [*] --> Opening
+    Opening --> Choosing
+    Opening --> Editing
+    Choosing --> Editing
+    Editing --> Choosing
+    Editing --> Landing
+    Editing --> Deleting
+    Choosing --> Deleting
+    Landing --> Gone
+    Deleting --> Gone
+```
+
+- **Opening** grows the picture out of the thumbnail, or shrinks the whole screen into the panel when the capture keys asked for it.
+- **Choosing** waits for a part to be dragged out, a window clicked, or a region picked. It is entered first after <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, and again when **Custom** is chosen with no crop of its own.
+- **Editing** is everything else.
+- **Landing** settles the result into the card the overlay has made for it. **Deleting** pulls it into the rubbish bin.
+
+While the panel is open the hook is in its editor mode, which sends every key and wheel turn to the panel and to nothing else. The panel calls `EditorHeartbeat` as it runs, and should it stop answering, keys go back to Windows after `kEditorKeyTimeoutMs`. The other monitors are covered by shields that dim and block them.
+
+The overlay and the panel talk through `EditorHost`: the overlay makes or updates the card for an outcome out of sight, the panel lands exactly on it, and only then does the card show.
+
+## Coordinates
+
+The picture lies in **plane pixels**, the same numbering a card uses: the screen's own pixels, reaching past the screen for a window read by itself or a scrolling screenshot. A picture is turned by quarter turns and shown at `screen = scale × turned + offset`, inside a rotor that animates a quarter turn about the middle of the picture's space. The crop frame is drawn in screen pixels and moves on the same springs as the picture, so both agree at rest.
+
+A turn lays the picture in its new orientation at once and turns it back to where it was with springs that start at the moment of the press, so the first frame already shows it where it was. Turning again mid-turn carries on from the current angle and speed, and no more than one whole turn is ever left to go.
+
+## The document and undo
+
+`EditDocument` is small: a list of strokes, the crop, which option it came from (0 for **Custom**), which picture it is cut from, and the number of quarter turns. Strokes are immutable and shared through `shared_ptr`, so a document is cheap to copy, and undo and redo are simply stacks of whole documents. Reset applies the document the panel opened with, as one more undoable step.
+
+A card keeps the document it was edited into, so opening the panel again carries on where it was left. `ToolBox` keeps each tool's width, opacity, and color, the eraser's kind, the highlighter's chisel angle, and the toolbar's place for every panel that follows.
+
+## Strokes and the canvas
+
+A stroke is its input points, with pressure, tilt, and time, and the **stamps** laid along a smooth path through them. Each tool's spacing, pressure response, flow, paper grain, and taper are in [`include/sstk/config/markup.h`](../../include/sstk/config/markup.h).
+
+- With a mouse, the ink pen and the brush take their width from the hand's speed on screen, followed gradually along the stroke so a gap between mouse reports shows no bump. Ends narrow only where the stroke was flicked.
+- The highlighter's chisel is swept from each mark to the next, so its edges run as smooth as the path.
+- Pencil, crayon, and brush take a paper grain fixed to the picture, so going over a mark finds the same grain.
+- The ink brush keeps a wetness that makes it bleed, soak in where it rests, darken at its edges, and break into dry streaks.
+- A stroke looks at how light the picture is where it begins. Over a dark ground the highlighter lifts the dark toward its color, and translucent ink mixes as light does.
+
+`InkCanvas` keeps the picture with its markup laid in, in 256×256 tiles. A tile is made the first time a stroke reaches it and holds the finished pixels there, so markup multiplied into the picture or rubbed out of it shows exactly as it will be saved. A stroke in progress is laid over the tiles as they were when it began, and only the parts of tiles it changed are uploaded. Shared tiles are never changed in place, so a `CanvasSnapshot` can be read safely on another thread.
+
+The pixel eraser is a stroke like any other that rubs out to the picture underneath. Where eraser strokes cut across a stroke's whole width, the stroke is split into pieces that draw exactly as the whole did, so the object eraser can then take one piece.
+
+## Sharpening and export
+
+DirectComposition's own filtering leaves a shrunken picture rough and loses the dark of fine text. Once a view comes to rest, `EditorJobs` makes an area-averaged copy of exactly what the screen shows, and it comes in over the moving picture. The sharpened copy lies on the picture and moves, grows, and turns with it, so changing the view never drops it before its replacement is ready. A newer sharpening replaces one not yet started.
+
+On **Done**, an export job lays the crop of the turned canvas into a `LongImage` and makes the card's thumbnail, and the store saves and copies the result like any other shot.
+
+## Frame pacing
+
+Strokes, pans, and the ruler follow the pointer, so they are drawn once per composed frame rather than handed to DWM as curves. The compositor's pacing thread asks the UI thread for a frame each time DWM composes one; a request yields to input already waiting, and a stroke sends its new points once a frame rather than on every mouse move. The pacing thread stays idle between strokes instead of being started and stopped for each.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/service-and-updates/
+
+# The service, installing, and updating
+
+
+## Why there is a service
+
+The application needs the **UI Access** right. Only that puts its topmost windows above Start and Task View, and lets its keyboard hook see keys typed into administrator windows. Setting the right takes SYSTEM, so the **Screenshot Toolkit** service, running as LocalSystem from Program Files where only administrators can write, starts the application in each signed-in session with it. The application itself runs as the signed-in user without administrator rights. `res/` holds the manifest that asks for UI Access.
+
+## Supervising the application
+
+The service (`src/service/`) starts the application with `--run` in every session that signs in, as that session's user, and watches it.
+
+- Ended or crashed, the application is back within a second, more slowly if it keeps failing right away.
+- Exited cleanly, as after **Quit** or at sign-out, it stays down until the next sign-in or until the About window asks for it again.
+- If the service itself fails, Windows restarts it, and it picks up the applications already running.
+
+The About window reaches the service through requests the service's security allows a signed-in user to make: restart the application, or check for updates now.
+
+## Installing and uninstalling
+
+`src/setup/installer.cpp` holds the steps. They run in an elevated copy of the program, started after one UAC prompt, which reports each step back to the setup window; messages may go from a higher integrity level to a lower one, but not the other way.
+
+Installing copies the program to Program Files, writes `%ProgramData%\Screenshot Toolkit\settings.ini` if there is none, adds the entry in **Settings › Apps** and a Start menu shortcut for everyone, lets the program through Defender's Controlled folder access so it can save to Pictures, and registers and starts the service. Uninstalling removes all of that, and anything earlier versions left, apart from the screenshots.
+
+The uninstall and About windows must never hold the installed file, which they may see removed or replaced. When the installed copy is opened, it hands off to a copy in `%TEMP%` with the same arguments, and that copy deletes itself once it exits.
+
+## Updating
+
+`src/update/` holds the updater. The service checks at each start of the application and every 12 hours, and an hour after a check fails, through the GitHub releases API.
+
+### Choosing a release
+
+Every release's notes end with a hidden line written by `scripts/release-notes.ps1`:
+
+```text
+<!-- sstk-update {...} -->
+```
+
+It carries the release's build number, which is the count of commits on `main`, and the SHA-256 of its file. A release is newer only when its build number is higher, so a copy built from a commit GitHub has not seen is never replaced. Dev builds of `main` count like any other release.
+
+### Downloading
+
+The download runs at background priority into `update\` under the install folder, where only administrators and SYSTEM can write, and takes its final name only once its size and hash match.
+
+SYSTEM has no proxy settings of its own, so the service borrows those of the signed-in users, then falls back to Windows' own; a proxy tool such as Clash sets them for the user only. TLS is checked against Windows' trusted roots whatever the proxy, so a proxy can route a download but never change it.
+
+### Applying
+
+The update goes in when nothing is on screen and nobody has touched the keyboard or mouse for a minute, which the application reports, or at once when no application runs or the About window asked. The apply step then runs from the downloaded file as SYSTEM, with `--apply-update`:
+
+1. It stops the service.
+2. It hands each application over to the new copy, which starts fully before the old one lets go.
+3. It replaces the installed file in one rename.
+4. It starts the service again, which hands the applications back to the installed file and deletes the download.
+
+The installed file is whole at every moment, whatever is stopped.
+
+### Reporting progress
+
+The service and the apply step write where an update stands to `HKLM\SOFTWARE\Screenshot Toolkit\Update`: idle, checking, downloading with progress, ready, installing, up to date, updated, or failed with a message. The application and the About window only read it, and a change wakes them through the registry's own change notification, so watching costs nothing.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/configuration/
+
+# Defaults in code
+
+
+The default behavior is defined in six headers under [`include/sstk/config/`](../../include/sstk/config). Change a value and rebuild. Tunable values belong in these headers, not in source files, so the whole default build can be read and changed in one place.
+
+| Header | What it controls |
+|---|---|
+| `animation.h` | Every spring, written as `{response, damping}`, and the timing of the flash, the stack of thumbnails, the region bar, dragging, the rubbish bin, and the editing panel |
+| `colors.h` | The palette, shadows, the result colors for scrolling screenshots, the icon, the setup window, and the editing panel, in both themes |
+| `core.h` | How long thumbnails stay, what a screenshot includes, how deleting works, which windows become regions, how scrolling screenshots sample, match, and end, and the editing panel's zoom and ruler |
+| `hooks.h` | The keys and mouse buttons for capturing, switching regions, starting and finishing a scrolling screenshot, and cancelling a drag |
+| `layout.h` | Sizes, spacing, label text, and fonts, including those of the setup window and the editing panel |
+| `markup.h` | Each markup tool's widths, color, and opacity, and how it lays its marks: pressure, grain, taper, the brush's ink, and smoothing |
+
+A spring's response is the seconds for one undamped oscillation, so smaller is faster. A damping of 1 never overshoots, and less than 1 does.
+
+## Overridden at run time
+
+A few values in `core.h` can also be changed without rebuilding, in [settings.ini](settings.md):
+
+| settings.ini | Header value |
+|---|---|
+| `DwellSeconds` | `kDwellSeconds` |
+| `CaptureIncludesThumbnails` | `kCaptureIncludesThumbnails` |
+| `DeleteToRecycleBin` | `kDeleteToRecycleBin` |
+| `AutoUpdate` | `kAutoUpdate` |
+| `GalleryFolder` | *(Pictures\Screenshots when empty)* |
+
+`src/base/settings.cpp` reads them once at start.
+
+## Visual style
+
+The visual style is deliberately quiet: warm graphite and off-white, so the screenshot is the most colorful thing on screen.
+
+- The one brand color is cobalt, `#2342FF`, lightened to `#3D5AFF` on dark faces. It appears in only a few places: the action that finishes a window (Quick Install, Check for Updates, and the editor's Done), and the badge that says a drop will land.
+- Red, a deep `#8E1519`, says a drop will delete.
+- The icon and every selection, including the region bar's, stay graphite and off-white.
+- Colors are flat, shadows are neutral, and there are no gradients or glows.
+
+Please keep new interface work within that style.
+
+---
+
+Source: https://screenshot-toolkit.jason-yang.top/developers/contributing/
+
+# Checking, committing, and releasing
+
+
+## Before opening a pull request
+
+Screenshot Toolkit is meant to stay small. For anything that adds something new to the interface, such as a window, a setting, or a gesture, please open an issue first to discuss whether it fits. For pull requests:
+
+- Keep each change focused, and say what you checked and on which Windows version and display setup.
+- Put new tunable values in `include/sstk/config/`, not in source files. See [Defaults in code](configuration.md).
+- Performance changes should produce exactly the same results: the same pixels, the same decisions, and no lower sampling rates.
+- Keep comments short, and use them to explain why rather than what.
+- Keep new interface work within the [visual style](configuration.md#visual-style).
+
+## Checking changes
+
+There is no automated test suite. Most of the program sits between input hooks, the compositor, and other applications, so changes are checked by running them. Before opening a pull request, it helps to go through:
+
+- **The build.** `scripts\build.cmd Release` finishes without warnings at `/W4`.
+- **Capturing.** <kbd>PrtSc</kbd> and <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> on each monitor, including monitors with different scaling, and quick bursts of presses.
+- **Regions.** A Snap layout, a maximized window, a fullscreen app (no region bar), and the taskbar on another edge or set to hide automatically.
+- **Gestures.** Dragging into Explorer, a browser, and a chat app; cancelling with right-click and <kbd>Esc</kbd>; the rubbish bin with `DeleteToRecycleBin` on and off; swiping and clicking.
+- **The editing panel.** Opening from a thumbnail and from <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>; cropping past the picture's edge; turning quickly in a row; every markup tool with a mouse and with a pen; undo and redo across crops and turns; the toolbar folded, moved, and along each side; both themes.
+- **Shell surfaces.** With an installed build, thumbnails above Start, Task View, and Quick Settings, and the hotkeys while an administrator window has focus.
+- **Scrolling screenshots.** A web page with scrolling boxes, a sticky header, and a fixed background; a native list; the Settings app with its translucent background; a terminal. And the cases that should not offer one: a game, a video, a page that fits.
+- **Memory.** With `SSTK_TRACE` set, the log reports committed memory after each trim, which should return to its idle level once the thumbnails are gone.
+
+## Commits and the changelog
+
+- **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/), such as `feat(scroll): …` or `fix(overlay): …`. The scope is usually a module name.
+- **Every commit records its change in `CHANGELOG.md`**, in the same commit, under `## Unreleased` and the right heading: Added, Changed, Fixed, or Performance. The dev pre-release notes are taken from that section, so a commit without an entry leaves them silent about it.
+- Entries are written for people who use the program: what they will notice, in plain sentences.
+
+## Versions and releases
+
+The version is set in `project(... VERSION X.Y.Z)` in `CMakeLists.txt`. The build number is the count of commits leading to `HEAD`, and installed copies only ever move to a higher one. See [Version names](building.md#version-names).
+
+GitHub Actions publishes every release through `.github/workflows/release.yml`.
+
+- Every push to `main` publishes the newest commit as the current dev build, a pre-release with the changelog's Unreleased section and a comparison link, and removes the previous dev build. When several pushes arrive close together, only the newest is published.
+- Every `vX.Y.Z` tag that has no release yet is built from that tag and published with its section of the changelog, as a full release marked as the latest. The 0.x betas stay pre-releases. Running the workflow by hand with **rebuild** checked publishes every version again, for example after the signing certificate changes.
+
+To release a version, move the Unreleased entries under a new `## X.Y.Z` heading, set the same version in `CMakeLists.txt`, commit, tag the commit `vX.Y.Z`, and push the branch and the tag. `scripts\release.cmd` builds the same thing locally into `release\<version>\`, which git ignores; tag first so the build name has no `dev`.
+
+### Signing
+
+Releases are signed with a self-signed certificate and timestamped by `scripts/sign.ps1`. The signature shows that the file hasn't changed and which certificate signed it, but Windows doesn't trust a self-signed certificate, so SmartScreen can still report an unknown publisher.
+
+By default every build is signed with a certificate made just for it. To sign all releases with the same certificate, run this once on your own machine:
+
+```powershell
+powershell -File scripts\new-signing-cert.ps1
+```
+
+Then add the two values it prints as repository secrets named `SIGNING_PFX` and `SIGNING_PASSWORD`, under **Settings › Secrets and variables › Actions**. Importing its `signing.cer` into a machine's Trusted Root Certification Authorities makes that machine show the signature as valid.
+
+## Images and demos
+
+The images and demos in `docs/media` and `docs/web/media` are rendered by the pages in [`docs/media/source`](../media/source). They contain replicas of the overlay and the editing panel that use the springs, sizes, and colors from `include/sstk/config`, shown over a made-up desktop, and a script that renders each animation frame by frame in several headless Edge processes at once and encodes the result with ffmpeg. If the interface changes visibly, update the replica and run `node render.mjs jobs.json` in that folder. The folder's own README lists every page and output.
+
+## Documentation
+
+The [README](../../README.md) is the project's front page: what it is, why it is worth using, and how to install it and start. Everything in depth belongs in this wiki, under `docs/wiki/`. When a change alters what a user sees or how a part works, update the page that describes it in the same commit.

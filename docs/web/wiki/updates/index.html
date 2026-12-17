@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- meta -->
+<title>Updates · Screenshot Toolkit Wiki</title>
+<meta name="description" content="The installed service keeps Screenshot Toolkit up to date from this repository's releases, including the development builds of main. There is nothing to…">
+<link rel="canonical" href="https://screenshot-toolkit.jason-yang.top/wiki/updates/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Screenshot Toolkit">
+<meta property="og:title" content="Updates · Screenshot Toolkit Wiki">
+<meta property="og:description" content="The installed service keeps Screenshot Toolkit up to date from this repository's releases, including the development builds of main. There is nothing to…">
+<meta property="og:url" content="https://screenshot-toolkit.jason-yang.top/wiki/updates/">
+<meta property="og:image" content="https://screenshot-toolkit.jason-yang.top/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Updates","description":"The installed service keeps Screenshot Toolkit up to date from this repository's releases, including the development builds of main. There is nothing to…","url":"https://screenshot-toolkit.jason-yang.top/wiki/updates/","inLanguage":"en","image":"https://screenshot-toolkit.jason-yang.top/media/og.jpg","author":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"publisher":{"@type":"Person","name":"Jason-JP-Yang","url":"https://github.com/Jason-JP-Yang"},"dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"Screenshot Toolkit","url":"https://screenshot-toolkit.jason-yang.top/"},"about":{"@type":"SoftwareApplication","name":"Screenshot Toolkit","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Screenshot Toolkit","item":"https://screenshot-toolkit.jason-yang.top/"},{"@type":"ListItem","position":2,"name":"Wiki","item":"https://screenshot-toolkit.jason-yang.top/wiki/"},{"@type":"ListItem","position":3,"name":"Updates","item":"https://screenshot-toolkit.jason-yang.top/wiki/updates/"}]}]}</script>
+<!-- /meta -->
+<meta name="theme-color" content="#0c0d0f">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" href="../../assets/site.css" as="style" fetchpriority="high">
+<link rel="preload" href="../../assets/site.js" as="script" fetchpriority="high">
+<style>
+html { background: #0c0d0f; }
+html.is-boot body > :not(.boot) { visibility: hidden; }
+.boot { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #0c0d0f; transition: opacity .26s ease; }
+.boot.is-gone { opacity: 0; pointer-events: none; }
+.boot i { display: block; width: 260px; height: 4px; border-radius: 2px; overflow: hidden; background: #2a2b30; opacity: 0; transition: opacity .26s ease; }
+.boot.is-slow i { opacity: 1; }
+.boot b { display: block; height: 100%; background: #f3f2ef; transform: translateX(-100%); }
+</style>
+<script>
+// The page stays black until what its first screen needs is in, as on the home page, whose head explains it.
+(() => {
+  const d = document, h = d.documentElement;
+  const css = ['../../assets/site.css', 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Schibsted+Grotesk:wght@400..800&display=swap'];
+  const js = ['../../assets/site.js'];
+  const faces = ['300 1em Newsreader', 'italic 300 1em Newsreader', '400 1em "Schibsted Grotesk"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"', '400 1em "IBM Plex Mono"', '760 1em Archivo'];
+  let done = 0, next = null, shown = 0, speed = 0, slow = false, full = 0;
+  const total = css.length + js.length + faces.length + 1, t0 = performance.now();
+  const tick = () => { done++; };
+  h.classList.add('is-boot');
+  const styled = Promise.all(css.map((href, i) => new Promise((ok) => {
+    const l = d.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    if (!i) l.fetchPriority = 'high';
+    l.onload = l.onerror = () => { tick(); ok(); };
+    d.head.appendChild(l);
+  })));
+  const parsed = new Promise((ok) => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', ok, { once: true }) : ok()));
+  Promise.all([styled, parsed]).then(() => {
+    for (const src of js) {
+      const s = d.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = s.onerror = tick;
+      d.body.appendChild(s);
+    }
+  });
+  const fonts = styled.then(() => (d.fonts ? Promise.all(faces.map((f) => d.fonts.load(f).then(tick, tick))) : faces.forEach(tick)));
+  const end = () => {
+    h.classList.remove('is-boot');
+    const go = next;
+    next = () => {};
+    const el = d.querySelector('[data-boot]');
+    if (!slow) { if (el) el.remove(); go(); return; }
+    el.classList.add('is-gone');
+    setTimeout(() => { el.remove(); go(); }, 260);
+  };
+  let last = t0;
+  const step = (now) => {
+    const dt = Math.min((now - last) / 1000, 0.1), el = d.querySelector('[data-boot]');
+    last = now;
+    if (!slow && now - t0 > 3000 && el) { slow = true; el.classList.add('is-slow'); }
+    if (slow) {
+      const w = (2 * Math.PI) / 0.55, a = shown - Math.max(done / total, shown), e = Math.exp(-w * dt), b = speed + w * a;
+      shown = shown - a + (a + b * dt) * e;
+      speed = (b - w * (a + b * dt)) * e;
+      el.firstElementChild.firstElementChild.style.transform = `translateX(${((Math.min(shown, 1) - 1) * 100).toFixed(2)}%)`;
+    }
+    if (next && (!slow || shown > 0.995)) {
+      if (!slow || (full = full || now) < now - 200) { end(); return; }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  window.SSTK_BOOT = {
+    fonts: Promise.race([fonts, new Promise((r) => setTimeout(r, 15000))]),
+    finish(go) { done = Math.max(done + 1, total); next = go; },
+  };
+})();
+</script>
+<noscript><link rel="stylesheet" href="../../assets/site.css"></noscript>
+</head>
+<body>
+
+<div class="boot" data-boot aria-hidden="true"><i><b></b></i></div>
+
+<header class="nav" data-nav>
+  <a class="nav-brand" href="../../" aria-label="Screenshot Toolkit home">
+    <img src="../../assets/logo.svg" width="26" height="26" alt="">
+    <span>Screenshot <i>Toolkit</i></span>
+  </a>
+  <nav class="nav-links" aria-label="Site">
+    <a class="nav-link" href="../../">Home</a>
+    <a class="nav-link is-on" href="../">Wiki</a>
+    <a class="nav-link" href="../../developers/">Developers</a>
+    <div class="nav-menu" data-menu>
+      <button class="nav-link" type="button" aria-expanded="false">Resources<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="nav-drop">
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases">Releases</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/issues">Issues</a>
+        <a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </nav>
+  <span class="nav-ver">v<span data-version>1.1.0</span></span>
+  <a class="nav-gh" href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit" aria-label="Source on GitHub">
+    <svg width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <a class="nav-cta" data-download href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/releases/latest"><span class="cta-ic" aria-hidden="true"><svg viewBox="0 0 13 13"><g fill="currentColor"><rect width="6" height="6" rx="1"/><rect x="7" width="6" height="6" rx="1"/><rect y="7" width="6" height="6" rx="1"/><rect x="7" y="7" width="6" height="6" rx="1"/></g></svg><svg viewBox="0 0 13 13"><path d="M6.5 1.2v7.6M3.2 5.6l3.3 3.3 3.3-3.3M1.8 11.8h9.4"/></svg></span><span>Download</span></a>
+</header>
+
+<aside class="rail" data-rail aria-hidden="true">
+  <div class="rail-index" data-index></div>
+  <div class="rail-scale" data-scale><div class="rail-strip" data-strip></div></div>
+  <div class="rail-mark" data-mark><i></i><span data-pct>000%</span></div>
+</aside>
+<div class="frame-line" aria-hidden="true"></div>
+
+<main>
+  <section class="page-hero is-doc">
+    <div>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Wiki</a><span aria-hidden="true">/</span><span>06</span></nav>
+      <h1 data-split>Updates</h1>
+    </div>
+  </section>
+  <section class="page-body">
+    <article class="doc">
+<p>The installed service keeps Screenshot Toolkit up to date from this repository's releases, including the development builds of <code>main</code>. There is nothing to click and no administrator prompt.</p>
+<ul><li>It checks each time the program starts and every 12 hours after that, and retries an hour after a failed check. <strong>Check for Updates</strong> in the About window checks immediately and installs whatever it finds.</li><li>A build counts as newer only if its build number, the number of commits on <code>main</code> up to it, is higher. A build made from a commit that isn't on GitHub is never replaced.</li><li>Downloads run in the background at low priority, through the proxy set in your Windows settings. A file is only used once its size and SHA-256 match the release.</li><li>The update is installed when no thumbnail, drag, or scrolling capture is on screen and the keyboard and mouse have been idle for a minute. The new version starts before the old one exits, so screenshots are unavailable for at most a few tens of milliseconds.</li></ul>
+<p>Set <code>AutoUpdate=0</code> in <a href="../settings/">settings.ini</a> to turn off the automatic checks. <strong>Check for Updates</strong> still works.</p>
+<p>How the service downloads and swaps the file is described in <a href="../../developers/service-and-updates/">The service, installing, and updating</a>.</p>
+<p class="doc-edit"><a href="https://github.com/Jason-JP-Yang/Screenshot-Toolkit/blob/main/docs/wiki/updates.md" rel="noopener">Edit this page on GitHub</a></p>
+    </article>
+    <ol class="doc-list">
+      <li><a href="../settings/"><span class="doc-no">07</span><b>Settings, privacy, and permissions</b><span class="doc-go" aria-hidden="true">→</span></a></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-bottom"><span>© 2026 Jason-JP-Yang</span><span>Apache License 2.0</span></div>
+</footer>
+
+<div class="cursor" data-cursor aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="cursor-dot" data-cursor-dot aria-hidden="true"></div>
+<div class="cursor-tag" data-cursor-tag aria-hidden="true"></div>
+
+</body>
+</html>
