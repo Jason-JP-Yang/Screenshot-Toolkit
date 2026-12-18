@@ -1015,7 +1015,7 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent, bool live) {
       case kExtensionsPage: {
         look_ = Observe();
         if (card_text_.empty()) {
-          const Card best = BestCard();
+          const GraphicsCard best = BestCard();
           card_text_ = best.memory >= config::kEraseCardMemory ? Fill(config::kDescCard, {best.name}) : std::wstring(config::kDescNoCard);
         }
         heading(config::kHeadEraser, false);

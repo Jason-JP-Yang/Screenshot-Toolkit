@@ -54,10 +54,10 @@ Volume ExamineVolume(const std::wstring& folder);
 bool FolderWritable(const std::wstring& folder);
 
 // The graphics card an erase would run on: the one with the most memory of its own, and that memory.
-struct Card {
+struct GraphicsCard {
   std::wstring name;
   uint64_t memory = 0;
 };
-Card BestCard();
+GraphicsCard BestCard();
 
 }  // namespace sstk

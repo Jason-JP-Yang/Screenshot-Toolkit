@@ -348,8 +348,8 @@ bool FolderWritable(const std::wstring& folder) {
   return true;
 }
 
-Card BestCard() {
-  Card best;
+GraphicsCard BestCard() {
+  GraphicsCard best;
   ComPtr<IDXGIFactory1> factory;
   if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return best;
   ComPtr<IDXGIAdapter1> adapter;

@@ -38,6 +38,10 @@ Built programs are kept per version in the local `release/` folder, created by `
 - Quit and Quick Restart moved from the About window to General in Settings.
 - Screenshot Toolkit has a brand color, cobalt (#2342FF), used in only three places so that the rest stays graphite and porcelain. The main button of the setup and About windows, Quick Install or Check for Updates, is cobalt with white text, and so is the progress bar it turns into. The editor's Done button is cobalt with a white tick. The + badge that shows a drop will land is cobalt instead of the lighter system blue, so the interface has one blue. In the dark theme, the buttons use a lighter cobalt (#3D5AFF). The icon, the region bar's chosen option, the editor's other controls, the chosen width, the crop frame, the markup colors, and the deep red of the rubbish bin and Uninstall are unchanged.
 
+### Fixed
+
+- The program links with MSVC: the graphics card the AI eraser would run on is a `GraphicsCard`, no longer a second `Card` beside the thumbnail's.
+
 ## 1.1.0
 
 ### Added
