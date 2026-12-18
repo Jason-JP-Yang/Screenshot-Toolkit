@@ -247,17 +247,21 @@ std::wstring RuntimeDirectory() {
   return InstallDirectory() + L"\\ggml";
 }
 
+// The installed runtime says its revision in runtime.txt; one put beside a build being worked on is taken by its files.
 bool RuntimeInstalled() {
   const std::wstring folder = RuntimeDirectory();
   HANDLE file = CreateFileW((folder + L"\\runtime.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-  if (file == INVALID_HANDLE_VALUE) return false;
-  char text[64] = {};
-  DWORD read = 0;
-  ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
-  CloseHandle(file);
-  std::string revision(text, read);
-  while (!revision.empty() && (revision.back() == '\r' || revision.back() == '\n' || revision.back() == ' ')) revision.pop_back();
-  if (Wide(revision) != config::kRuntimeRevision) return false;
+  if (file != INVALID_HANDLE_VALUE) {
+    char text[64] = {};
+    DWORD read = 0;
+    ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
+    CloseHandle(file);
+    std::string revision(text, read);
+    while (!revision.empty() && (revision.back() == '\r' || revision.back() == '\n' || revision.back() == ' ')) revision.pop_back();
+    if (Wide(revision) != config::kRuntimeRevision) return false;
+  } else if (_wcsicmp(folder.c_str(), (InstallDirectory() + L"\\ggml").c_str()) == 0) {
+    return false;
+  }
   for (const config::RuntimeFile& pinned : config::kRuntimeFiles) {
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (!GetFileAttributesExW((folder + L"\\" + pinned.name).c_str(), GetFileExInfoStandard, &data)) return false;
