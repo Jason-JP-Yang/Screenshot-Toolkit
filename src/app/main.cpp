@@ -10,6 +10,8 @@
 //   --elevated <install|uninstall> <window>   The setup steps, run elevated for the window.
 //   --quit          Asks the running application to exit. It stays down until the next sign-in.
 //   --erase [cpu]   The editor's AI erase, one picture over standard handles. See erase/worker.h.
+//   --fetch-model   Downloads or moves the AI eraser's model. See extension/fetch.h.
+//   --about --settings extensions   The About window, gone on into Settings at its Extensions page.
 #include "sstk/base/platform.h"
 #include "sstk/base/product.h"
 #include "sstk/base/settings.h"
@@ -18,6 +20,8 @@
 #include "sstk/config/core.h"
 #include "sstk/editor/jobs.h"
 #include "sstk/erase/worker.h"
+#include "sstk/extension/fetch.h"
+#include "sstk/extension/state.h"
 #include "sstk/graphics/compositor.h"
 #include "sstk/overlay/dragdrop.h"
 #include "sstk/overlay/overlay.h"
@@ -369,6 +373,11 @@ int Serve(App& app) {
   WatchUpdate(app);
   ReloadSettings();
   ApplySettings(app);
+  // The AI eraser's model, still on its way when the last sign-in ended, goes on, unless the user paused it.
+  if (const ModelState fetch = ReadModelStatus().state;
+      fetch == ModelState::kDownloading || fetch == ModelState::kWaiting || fetch == ModelState::kChecking || fetch == ModelState::kMoving) {
+    StartModelFetch();
+  }
 
   std::thread hook_thread([&app, quit] { RunKeyboardHook(app.controller, quit); });
   std::thread capture_thread([&app, trigger, edit, quit] { RunCaptureLoop(app.controller, trigger, edit, quit); });
@@ -486,9 +495,9 @@ int Find(const std::vector<std::wstring>& arguments, const wchar_t* name) {
   return -1;
 }
 
-int RunWindow(SetupWindowMode mode) {
+int RunWindow(SetupWindowMode mode, bool extensions = false) {
   SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
-  return RunSetupWindow(mode);
+  return RunSetupWindow(mode, extensions);
 }
 
 int RunElevatedSteps(const std::vector<std::wstring>& arguments, int at) {
@@ -500,9 +509,8 @@ int RunElevatedSteps(const std::vector<std::wstring>& arguments, int at) {
 
 int Dispatch() {
   const std::vector<std::wstring> arguments = Arguments();
-#ifdef SSTK_AI_ERASER
   if (Find(arguments, L"--erase") >= 0) return RunEraseWorker(Find(arguments, L"cpu") >= 0);
-#endif
+  if (Find(arguments, L"--fetch-model") >= 0) return RunModelFetch();
   const bool quiet = Find(arguments, L"--quiet") >= 0;
   if (Find(arguments, L"--service") >= 0) return RunService();
   if (Find(arguments, L"--run") >= 0) return RunApplication(Find(arguments, L"--takeover") >= 0);
@@ -517,8 +525,10 @@ int Dispatch() {
   const bool uninstall = Find(arguments, L"--uninstall") >= 0;
   if (uninstall && quiet) return RunQuietSetup(SetupAction::kUninstall);
   if (uninstall || Find(arguments, L"--about") >= 0 || IsInstalledCopy()) {
-    if (HandOffToTemporaryCopy(uninstall ? L"--uninstall" : L"--about")) return 0;
-    const int result = RunWindow(uninstall ? SetupWindowMode::kUninstall : SetupWindowMode::kAbout);
+    const int settings = Find(arguments, L"--settings");
+    const bool extensions = !uninstall && settings >= 0 && Find(arguments, L"extensions") == settings + 1;
+    if (HandOffToTemporaryCopy(uninstall ? L"--uninstall" : extensions ? L"--about --settings extensions" : L"--about")) return 0;
+    const int result = RunWindow(uninstall ? SetupWindowMode::kUninstall : SetupWindowMode::kAbout, extensions);
     RemoveTemporaryCopyAtExit();
     return result;
   }

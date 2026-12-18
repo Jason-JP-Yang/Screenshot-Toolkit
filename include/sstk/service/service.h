@@ -25,6 +25,11 @@ bool AskServiceToStart();        // Start the application in this session.
 bool AskServiceToCheck();        // Check for an update now, and install one found at once.
 bool AskServiceToApplyUpdate();  // The application is idle: an update waiting may go in now.
 bool AskServiceToSetAutoUpdate(bool on);  // Writes AutoUpdate for everyone, which only the service may.
+// The AI eraser's runtime. See extension/runtime.h.
+bool AskServiceToDownloadRuntime();
+bool AskServiceToInstallRuntime();  // The package this user named in RuntimePackage.
+bool AskServiceToCancelRuntime();
+bool AskServiceToRemoveRuntime();
 
 // Applications running `image` with UI Access, as the service starts them. The caller closes the handles.
 struct RunningCopy {

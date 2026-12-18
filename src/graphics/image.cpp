@@ -1013,6 +1013,16 @@ Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color) {
         const float bar = SegmentDistance(x, y, 9.0f, 15.0f, 15.0f, 15.0f);
         return std::max({line(body), line(bar), Coverage((keys - 0.95f) * scale)});
       }
+      case SettingsIcon::kExtensions: {
+        // Three tiles, and a fourth turned on its corner as it comes to join them.
+        float tiles = 1e9f;
+        for (const auto& [cx, cy] : {std::pair{7.0f, 17.0f}, std::pair{17.0f, 17.0f}, std::pair{7.0f, 7.0f}}) {
+          tiles = std::min(tiles, std::fabs(RoundedBoxDistance(x, y, cx, cy, 3.6f, 3.6f, 1.3f)));
+        }
+        const float u = (x - 17.0f) * 0.70710678f - (y - 7.0f) * 0.70710678f;
+        const float v = (x - 17.0f) * 0.70710678f + (y - 7.0f) * 0.70710678f;
+        return line(std::min(tiles, std::fabs(RoundedBoxDistance(u, v, 0.0f, 0.0f, 3.4f, 3.4f, 1.3f))));
+      }
       case SettingsIcon::kGrip: {
         float dots = 1e9f;
         for (const float gx : {9.5f, 14.5f}) {

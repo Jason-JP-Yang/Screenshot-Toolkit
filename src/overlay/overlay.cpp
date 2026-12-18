@@ -5,12 +5,14 @@
 #include "sstk/config/animation.h"
 #include "sstk/config/colors.h"
 #include "sstk/config/core.h"
+#include "sstk/config/extension.h"
 #include "sstk/config/layout.h"
 #include "sstk/overlay/bin.h"
 #include "sstk/overlay/capsule.h"
 #include "sstk/overlay/card.h"
 #include "sstk/overlay/dragdrop.h"
 #include "sstk/overlay/sprite.h"
+#include "sstk/setup/installer.h"
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -19,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <thread>
 
 namespace sstk {
 
@@ -2106,6 +2109,12 @@ void Overlay::CloseEditor() {
   if (!editor_) return;
   const bool scroll = scroll_after_editor_ && editor_->finished();
   scroll_after_editor_ = false;
+  if (editor_->finished() && editor_->wants_extension()) {
+    std::thread([] {
+      Sleep(config::kExtensionsPauseMs);
+      OpenExtensionsPage();
+    }).detach();
+  }
   if (!editor_->finished()) editor_->Abort();
   editor_.reset();
   Deck* owner = nullptr;

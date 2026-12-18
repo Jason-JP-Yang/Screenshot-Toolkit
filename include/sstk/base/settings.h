@@ -41,7 +41,7 @@ struct Settings {
   std::array<int, config::kMarkupTools> tool_order = config::kToolOrder;
   std::array<bool, config::kMarkupTools> tools_shown = config::kToolsShown;
   bool erase_on_processor = config::kEraseOnProcessor;  // The AI eraser runs on the processor even where there is a graphics card.
-  std::wstring erase_model;                              // Empty for models\ beside the program.
+  std::wstring erase_model;                              // Empty for the downloaded model in its default folder.
   std::array<config::Chord, config::kHotkeyCount> hotkeys = config::kHotkeys;
   bool auto_update = config::kAutoUpdate;
 

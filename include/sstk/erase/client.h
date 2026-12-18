@@ -11,13 +11,10 @@
 
 namespace sstk {
 
-inline constexpr wchar_t kEraseModelFile[] = L"osor-flux-phase2-f8.gguf";
-inline constexpr wchar_t kEraseRuntimeFolder[] = L"ggml";
-
-// The runtime is built in, its DLLs are in ggml\ beside the program, and the weights are in place.
+// The AI eraser extension is in place: its runtime, and a model this build reads. See extension/model.h.
 bool EraseAvailable();
 
-// settings.ini's EraseModel, or models\ beside the program.
+// settings.ini's EraseModel, or the pinned model in the default folder.
 std::wstring EraseModelPath();
 
 // The folder of the runtime's DLLs.

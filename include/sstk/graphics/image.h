@@ -196,7 +196,7 @@ Image RenderFade(int width, int height, uint32_t color);
 
 // The Settings window's sections, and the grip a markup tool is dragged by, as line icons on a 24-unit grid. Color is
 // 0xRRGGBB.
-enum class SettingsIcon { kGeneral, kCapture, kEditor, kHotkeys, kGrip };
+enum class SettingsIcon { kGeneral, kCapture, kEditor, kHotkeys, kExtensions, kGrip };
 Image RenderSettingsIcon(SettingsIcon icon, int size, uint32_t color);
 
 // The program's icon: three viewfinder brackets on a graphite tile, the fourth corner a screenshot. Each size is

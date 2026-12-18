@@ -4,7 +4,8 @@
 // Installing copies the program to Program Files, writes %ProgramData%\Screenshot Toolkit\settings.ini if there is
 // none, adds the entry in Settings > Apps and a Start menu shortcut for everyone, lets the program through Defender's
 // Controlled folder access so it can save to Pictures, and registers and starts the service.
-// Uninstalling removes all of that, and anything earlier versions left, apart from the screenshots themselves.
+// Uninstalling removes all of that, and anything earlier versions left, apart from the screenshots themselves. The AI
+// eraser's runtime goes with the program's folder, and the model with it where the user uninstalling downloaded it.
 #pragma once
 
 #include "sstk/base/platform.h"
@@ -52,5 +53,9 @@ bool HandOffToTemporaryCopy(const wchar_t* arguments);
 
 // A copy started by HandOffToTemporaryCopy removes itself once it exits.
 void RemoveTemporaryCopyAtExit();
+
+// Opens the About window gone on into Settings at its Extensions page. Started through Explorer, so that it takes
+// nothing of the application's rights, as a window it started itself would.
+void OpenExtensionsPage();
 
 }  // namespace sstk

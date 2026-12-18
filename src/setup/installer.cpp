@@ -2,11 +2,13 @@
 
 #include "sstk/base/product.h"
 #include "sstk/base/settings.h"
-#include "sstk/erase/client.h"
+#include "sstk/extension/state.h"
 #include "sstk/version.h"
 
+#include <exdisp.h>
 #include <knownfolders.h>
 #include <oleauto.h>
+#include <shldisp.h>
 #include <propsys.h>
 #include <sddl.h>
 #include <shellapi.h>
@@ -151,37 +153,16 @@ bool CopyProgram() {
   return false;
 }
 
-std::wstring FolderOf(const std::wstring& path) { return path.substr(0, path.find_last_of(L"\\/")); }
-
-bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
-
-// The AI erase runtime beside this copy goes beside the installed one. Without it the editor has no AI erase.
-void CopyEraseRuntime() {
-  const std::wstring from = FolderOf(ExecutablePath()) + L"\\" + kEraseRuntimeFolder;
-  const std::wstring to = InstallDirectory() + L"\\" + kEraseRuntimeFolder;
-  if (SamePath(from, to) || !Exists(from)) return;
-  CreateDirectoryW(to.c_str(), nullptr);
-  WIN32_FIND_DATAW entry{};
-  HANDLE find = FindFirstFileW((from + L"\\*").c_str(), &entry);
-  if (find == INVALID_HANDLE_VALUE) return;
-  do {
-    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
-    CopyFileW((from + L"\\" + entry.cFileName).c_str(), (to + L"\\" + entry.cFileName).c_str(), FALSE);
-  } while (FindNextFileW(find, &entry));
-  FindClose(find);
-}
-
-// The weights are linked into models\, never copied. Across volumes, where a link cannot go, the settings point at them.
-void PlaceEraseModel() {
-  const std::wstring source = FolderOf(ExecutablePath()) + L"\\models\\" + kEraseModelFile;
-  const std::wstring folder = InstallDirectory() + L"\\models";
-  const std::wstring target = folder + L"\\" + kEraseModelFile;
-  if (SamePath(source, target) || !Exists(source)) return;
-  CreateDirectoryW(folder.c_str(), nullptr);
-  DeleteFileW(target.c_str());
-  if (CreateHardLinkW(target.c_str(), source.c_str(), nullptr)) return;
-  RemoveDirectoryW(folder.c_str());
-  WritePrivateProfileStringW(L"General", L"EraseModel", source.c_str(), SettingsPath().c_str());
+// The AI eraser's model this user downloaded, with what a download left half done; a model they linked stays.
+void RemoveDownloadedModel() {
+  const std::wstring ours = ReadModelText(kValueModelOurs);
+  if (!ours.empty()) DeleteFileW(ours.c_str());
+  const ModelStatus status = ReadModelStatus();
+  if (!status.path.empty() && status.state != ModelState::kMoving) {
+    DeleteFileW((status.path + L".part").c_str());
+    DeleteFileW((status.path + L".part.done").c_str());
+  }
+  RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Screenshot Toolkit\\Extension");
 }
 
 // An existing file is the user's and stays as it is.
@@ -443,10 +424,8 @@ int Install(HWND window) {
   RemoveProductKey();
   step(1);
   if (!CopyProgram()) return kFailCopy;
-  CopyEraseRuntime();
   step(2);
   if (!WriteSettings()) return kFailSettings;
-  PlaceEraseModel();
   step(3);
   if (!WriteUninstallEntry(target) || !CreateStartShortcut(target)) return kFailRegister;
   AllowThroughFolderProtection(true);
@@ -470,6 +449,7 @@ int Uninstall(HWND window) {
   RemoveLegacyTasks();
   step(2);
   DeleteTree(DataDirectory());
+  RemoveDownloadedModel();
   // The choices made in Settings by whoever uninstalls; anyone else's stay in their own profile.
   if (const std::wstring own = UserSettingsPath(); !own.empty()) DeleteTree(own.substr(0, own.find_last_of(L'\\')));
   RemoveTraceFiles();
@@ -614,6 +594,46 @@ bool HandOffToTemporaryCopy(const wchar_t* arguments) {
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return true;
+}
+
+// The desktop's view hands out the shell's own ShellExecute, which runs in Explorer.
+void OpenExtensionsPage() {
+  const std::wstring program = InstalledExecutablePath();
+  const wchar_t arguments[] = L"--about --settings extensions";
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  bool opened = false;
+  ComPtr<IShellWindows> windows;
+  if (SUCCEEDED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows)))) {
+    VARIANT empty{};
+    long window = 0;
+    ComPtr<IDispatch> desktop;
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> view;
+    ComPtr<IDispatch> background;
+    ComPtr<IShellFolderViewDual> folder_view;
+    ComPtr<IDispatch> application;
+    ComPtr<IShellDispatch2> shell;
+    if (SUCCEEDED(windows->FindWindowSW(&empty, &empty, SWC_DESKTOP, &window, SWFO_NEEDDISPATCH, &desktop)) && desktop != nullptr &&
+        SUCCEEDED(desktop.As(&services)) && SUCCEEDED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser))) &&
+        SUCCEEDED(browser->QueryActiveShellView(&view)) && SUCCEEDED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background))) &&
+        SUCCEEDED(background.As(&folder_view)) && SUCCEEDED(folder_view->get_Application(&application)) && SUCCEEDED(application.As(&shell))) {
+      VARIANT parameters{};
+      parameters.vt = VT_BSTR;
+      parameters.bstrVal = SysAllocString(arguments);
+      VARIANT none{};
+      VARIANT show{};
+      show.vt = VT_I4;
+      show.lVal = SW_SHOWNORMAL;
+#pragma push_macro("ShellExecute")
+#undef ShellExecute
+      opened = SUCCEEDED(shell->ShellExecute(Bstr(program.c_str()), parameters, none, none, show));
+#pragma pop_macro("ShellExecute")
+      VariantClear(&parameters);
+    }
+  }
+  if (SUCCEEDED(com)) CoUninitialize();
+  if (!opened) Trace("extensions: the shell didn't open Settings");
 }
 
 void RemoveTemporaryCopyAtExit() {

@@ -53,11 +53,16 @@ class HttpClient {
   bool Get(const std::wstring& url, const wchar_t* headers, std::string* body, size_t limit);
 
   // A GET answered with 200, streamed into `file` and hashed on the way. `keep_going` hears the bytes so far, and
-  // stops the download by returning false.
-  bool Download(const std::wstring& url, HANDLE file, Sha256* hash, uint64_t* written, const std::function<bool(uint64_t)>& keep_going);
+  // stops the download by returning false. `length`, when given, is the size the answer says it has, or 0.
+  bool Download(const std::wstring& url, HANDLE file, Sha256* hash, uint64_t* written, const std::function<bool(uint64_t)>& keep_going,
+                uint64_t* length = nullptr);
+
+  // `count` bytes from `from` on, a GET with a Range answered with 206 for exactly that range, each piece handed to
+  // `sink` as it comes, which stops it by returning false. `total` is the whole file's size, as the answer gives it.
+  bool Range(const std::wstring& url, uint64_t from, uint64_t count, const std::function<bool(const void*, size_t)>& sink, uint64_t* total);
 
  private:
-  void* Open(const std::wstring& url, const wchar_t* headers, void** connection);
+  void* Open(const std::wstring& url, const wchar_t* headers, void** connection, DWORD expected = 200);
 
   void* session_ = nullptr;
   ProxyChoice choice_;

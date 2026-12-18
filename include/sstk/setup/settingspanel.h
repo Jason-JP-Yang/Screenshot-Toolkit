@@ -1,4 +1,4 @@
-// Settings, as the About window opens into it: four sections down the left, and the chosen one's page. A page's title
+// Settings, as the About window opens into it: five sections down the left, and the chosen one's page. A page's title
 // stands in the band along the top; below it the page scrolls, its rows on cards under subheadings. Each row has a
 // title, most a few grey lines saying what it does, and at its right a switch, a choice, buttons, or a hotkey's keys.
 // The markup tools' rows also carry a grip to drag them into another order by. Every choice is saved to this user's
@@ -44,6 +44,7 @@ class SettingsPanel {
   // While a hotkey waits for new keys, every key pressed comes to the owner window as this, for OnRecordKey, and goes no
   // further.
   static constexpr UINT kMsgRecordKey = WM_APP + 72;
+  static constexpr int kExtensionsPage = 4;
 
   SettingsPanel(Compositor& compositor, Host& host);
   ~SettingsPanel();
@@ -58,6 +59,11 @@ class SettingsPanel {
   bool BuiltFor(SIZE size, float scale, bool light) const;
   // The sections and page rise in, one after another.
   void Arrive(const TimeBase& now);
+  // The page shown once it is first built.
+  void StartAt(int page) { page_ = page; }
+  // Where the AI eraser extension stands, read again on the window's timer: its page follows a download, and is laid out
+  // again when what it offers changes.
+  void Poll();
 
   // A place's rect is in the page's content, which scrolls: ToContent turns a client point into it, and a point outside
   // the page's view far away. A line's rect is its row's title, its text going at the row's left inset, its capitals
@@ -88,8 +94,40 @@ class SettingsPanel {
   std::vector<ReadableText> Readable() const;
 
  private:
-  enum class Action { kOpenGallery, kChangeGallery, kDefaultGallery, kOpenModel, kChangeModel, kDefaultModel, kReset, kRestoreHotkeys };
+  enum class Action {
+    kOpenGallery, kChangeGallery, kDefaultGallery, kReset, kRestoreHotkeys,
+    kUseLocal, kDownload, kPause, kResume, kCancel, kRetry,
+    kOpenFolder, kChangeFolder, kDefaultFolder, kLicense,
+    kOpenModel, kTransferModel, kDefaultModel, kRemove,
+  };
   enum class Kind { kSection, kSwitch, kChoice, kButton, kHotkey, kTool };
+
+  // What the extension's first row offers. Each stage has its own buttons, so a new one lays the page out again.
+  enum class Stage {
+    kAbsent,           // Use local files, Download
+    kRuntimeMissing,   // Use local files, Download missing
+    kModelMissing,     // Use local files, Download missing
+    kNewer,            // Use local files, Update
+    kDownloading,      // Pause, and the bar
+    kWorking,          // Cancel, and the bar: the runtime alone, or a Transfer
+    kPaused,           // Cancel, Resume
+    kWaiting,          // Cancel, Retry
+    kChecking,         // The bar
+    kReady,
+  };
+  struct Look {
+    Stage stage = Stage::kAbsent;
+    bool setup = true;       // Rows for getting the model, rather than for using it.
+    std::wstring text;       // The first row's.
+    float progress = -1.0f;  // Of the bar, where there is one.
+  };
+  // The model in use, read as far as its header once for each path, size, and time.
+  struct ModelFacts {
+    std::wstring key;
+    std::wstring name;
+    bool good = false;
+    bool pinned = false;
+  };
 
   // A line of text or a picture as uploaded, with a line's metrics as its TextLine had them and where its carets fall.
   struct Drawn {
@@ -218,7 +256,7 @@ class SettingsPanel {
     float center = 0.0f;  // Of the first line's capitals.
     float width = 0.0f;
     int lines = 0;        // The room it has.
-    bool path = false;    // One line, cut short in the middle where too long.
+    bool path = false;    // One line, cut short in the middle where too long, and what follows a \n on the next.
     std::function<std::wstring()> text;
     std::wstring shown;
     Fader fader;
@@ -309,6 +347,8 @@ class SettingsPanel {
   // Returns its left edge.
   float AddButton(int page, Action action, const wchar_t* label, const wchar_t* confirm, float right, float middle, bool shown, bool danger);
   void AddPathButtons(int page, bool model, float right, float middle);
+  void AddStageButtons(int page, float right, float middle);
+  void AddBar(int page, float right, float middle);
   void AddNote(int page, const Row& row, float left, float center, float width, int lines);
   void AddHotkey(int page, int which, float right, float middle);
 
@@ -332,6 +372,17 @@ class SettingsPanel {
   void CarryTool(POINT content);
   void SettleTool();
   std::wstring PathText(bool model) const;
+  Look Observe();
+  const ModelFacts& Facts();
+  void ShowLook(bool animate);
+  // A few words on the first row in place of what it says, until the stage changes.
+  void Notice(const std::wstring& text);
+  void UseLocalFiles();
+  void Download();
+  // Room on the folder's drive for `size` more bytes, a file that large allowed, and leave to write there.
+  bool FolderTakes(const std::wstring& folder, uint64_t size);
+  void TransferModel();
+  void RemoveExtension();
   void RunAction(Action action);
   void Save(const wchar_t* key, const std::wstring& value);
   Button* FindButton(Action action);
@@ -401,6 +452,18 @@ class SettingsPanel {
   int carried_ = -1;
   float grab_ = 0.0f;
   float press_y_ = 0.0f;
+
+  // The extension's page, as last laid out and shown.
+  Look look_;
+  ModelFacts facts_;
+  std::wstring notice_;
+  Stage notice_stage_ = Stage::kAbsent;
+  std::wstring card_text_;  // This PC's, found once.
+  int extension_note_ = -1;
+  int polled_model_ = -1;  // The model's state at the last Poll.
+  ComPtr<IDCompositionRectangleClip> bar_clip_;
+  AnimFloat bar_right_;
+  float bar_width_ = 0.0f;
 
   int recording_ = -1;  // The hotkey field waiting for keys.
   bool taken_ = false;  // It was offered a screenshot key.

@@ -6,6 +6,7 @@
 #include <wtsapi32.h>
 
 #include <algorithm>
+#include <cwchar>
 
 namespace sstk {
 
@@ -27,6 +28,20 @@ std::wstring ReadText(HKEY key, const wchar_t* name) {
   return buffer;
 }
 
+void AddChoicesFrom(HKEY root, const std::wstring& path, std::vector<ProxyChoice>& choices) {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(root, path.c_str(), 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+  const std::wstring script = ReadText(key, L"AutoConfigURL");
+  if (!script.empty()) choices.push_back({WINHTTP_ACCESS_TYPE_NO_PROXY, {}, {}, script});
+  DWORD enabled = 0;
+  DWORD length = sizeof(enabled);
+  if (RegQueryValueExW(key, L"ProxyEnable", nullptr, nullptr, reinterpret_cast<BYTE*>(&enabled), &length) == ERROR_SUCCESS && enabled != 0) {
+    const std::wstring server = ReadText(key, L"ProxyServer");
+    if (!server.empty()) choices.push_back({WINHTTP_ACCESS_TYPE_NAMED_PROXY, server, ReadText(key, L"ProxyOverride"), {}});
+  }
+  RegCloseKey(key);
+}
+
 void AddUserChoices(DWORD session, std::vector<ProxyChoice>& choices) {
   HANDLE token = nullptr;
   if (!WTSQueryUserToken(session, &token)) return;
@@ -35,19 +50,7 @@ void AddUserChoices(DWORD session, std::vector<ProxyChoice>& choices) {
   wchar_t* sid = nullptr;
   if (GetTokenInformation(token, TokenUser, buffer, sizeof(buffer), &size) &&
       ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer)->User.Sid, &sid)) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_USERS, (std::wstring(sid) + kInternetSettings).c_str(), 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
-      const std::wstring script = ReadText(key, L"AutoConfigURL");
-      if (!script.empty()) choices.push_back({WINHTTP_ACCESS_TYPE_NO_PROXY, {}, {}, script});
-      DWORD enabled = 0;
-      DWORD length = sizeof(enabled);
-      if (RegQueryValueExW(key, L"ProxyEnable", nullptr, nullptr, reinterpret_cast<BYTE*>(&enabled), &length) == ERROR_SUCCESS &&
-          enabled != 0) {
-        const std::wstring server = ReadText(key, L"ProxyServer");
-        if (!server.empty()) choices.push_back({WINHTTP_ACCESS_TYPE_NAMED_PROXY, server, ReadText(key, L"ProxyOverride"), {}});
-      }
-      RegCloseKey(key);
-    }
+    AddChoicesFrom(HKEY_USERS, std::wstring(sid) + kInternetSettings, choices);
     LocalFree(sid);
   }
   CloseHandle(token);
@@ -57,6 +60,8 @@ void AddUserChoices(DWORD session, std::vector<ProxyChoice>& choices) {
 
 std::vector<ProxyChoice> ProxyChoices() {
   std::vector<ProxyChoice> choices;
+  // A process of the user's own reads their settings as they are; only SYSTEM can borrow another's.
+  AddChoicesFrom(HKEY_CURRENT_USER, kInternetSettings + 1, choices);
   WTS_SESSION_INFOW* sessions = nullptr;
   DWORD count = 0;
   if (WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &sessions, &count)) {
@@ -133,7 +138,7 @@ HttpClient::~HttpClient() {
   if (session_ != nullptr) WinHttpCloseHandle(session_);
 }
 
-void* HttpClient::Open(const std::wstring& url, const wchar_t* headers, void** connection) {
+void* HttpClient::Open(const std::wstring& url, const wchar_t* headers, void** connection, DWORD expected) {
   *connection = nullptr;
   if (session_ == nullptr) return nullptr;
   URL_COMPONENTS parts{sizeof(parts)};
@@ -171,13 +176,12 @@ void* HttpClient::Open(const std::wstring& url, const wchar_t* headers, void** c
       WinHttpReceiveResponse(request, nullptr) &&
       WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
                           WINHTTP_NO_HEADER_INDEX);
-  if (!answered || status != 200) {
+  if (!answered || status != expected) {
     WinHttpCloseHandle(request);
     return nullptr;
   }
   return request;
 }
-
 bool HttpClient::Get(const std::wstring& url, const wchar_t* headers, std::string* body, size_t limit) {
   body->clear();
   void* connection = nullptr;
@@ -197,11 +201,18 @@ bool HttpClient::Get(const std::wstring& url, const wchar_t* headers, std::strin
 }
 
 bool HttpClient::Download(const std::wstring& url, HANDLE file, Sha256* hash, uint64_t* written,
-                          const std::function<bool(uint64_t)>& keep_going) {
+                          const std::function<bool(uint64_t)>& keep_going, uint64_t* length) {
   *written = 0;
   void* connection = nullptr;
   HINTERNET request = Open(url, L"Accept: application/octet-stream\r\n", &connection);
   bool ok = request != nullptr;
+  if (ok && length != nullptr) {
+    wchar_t text[32] = {};
+    DWORD size = sizeof(text);
+    *length = WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, text, &size, WINHTTP_NO_HEADER_INDEX)
+                  ? wcstoull(text, nullptr, 10)
+                  : 0;
+  }
   std::vector<BYTE> buffer(kChunk);
   while (ok) {
     DWORD read = 0;
@@ -218,6 +229,39 @@ bool HttpClient::Download(const std::wstring& url, HANDLE file, Sha256* hash, ui
   if (request != nullptr) WinHttpCloseHandle(request);
   if (connection != nullptr) WinHttpCloseHandle(connection);
   return ok;
+}
+
+// A server that ignores the Range answers 200 with the whole file, which is turned away like any other wrong answer.
+bool HttpClient::Range(const std::wstring& url, uint64_t from, uint64_t count, const std::function<bool(const void*, size_t)>& sink,
+                       uint64_t* total) {
+  wchar_t headers[96];
+  swprintf_s(headers, L"Range: bytes=%llu-%llu\r\n", static_cast<unsigned long long>(from), static_cast<unsigned long long>(from + count - 1));
+  void* connection = nullptr;
+  HINTERNET request = Open(url, headers, &connection, 206);
+  bool ok = request != nullptr;
+  if (ok) {
+    wchar_t text[96] = {};
+    DWORD size = sizeof(text);
+    ok = WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX, text, &size, WINHTTP_NO_HEADER_INDEX) != FALSE;
+    unsigned long long first = 0, last = 0, whole = 0;
+    ok = ok && swscanf_s(text, L"bytes %llu-%llu/%llu", &first, &last, &whole) == 3 && first == from && last == from + count - 1;
+    if (ok) *total = whole;
+  }
+  std::vector<BYTE> buffer(kChunk);
+  uint64_t got = 0;
+  while (ok) {
+    DWORD read = 0;
+    if (!WinHttpReadData(request, buffer.data(), kChunk, &read)) ok = false;
+    else if (read == 0) break;
+    else if (got + read > count) ok = false;
+    else {
+      got += read;
+      ok = sink(buffer.data(), read);
+    }
+  }
+  if (request != nullptr) WinHttpCloseHandle(request);
+  if (connection != nullptr) WinHttpCloseHandle(connection);
+  return ok && got == count;
 }
 
 }  // namespace sstk

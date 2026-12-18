@@ -2,13 +2,17 @@
 
 #include "sstk/base/settings.h"
 #include "sstk/config/animation.h"
+#include "sstk/config/extension.h"
 #include "sstk/config/layout.h"
 #include "sstk/editor/art.h"
 #include "sstk/editor/brush.h"
 #include "sstk/erase/client.h"
+#include "sstk/extension/model.h"
+#include "sstk/extension/state.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 
 namespace sstk {
 
@@ -88,14 +92,13 @@ MarkupToolbar::MarkupToolbar(Compositor& compositor, IDCompositionVisual* parent
   const LONG swatch_gap = Px(config::kSwatchGap, scale);
   const LONG section = Px(config::kToolbarSection, scale);
   const LONG fold = Px(config::kToolbarFold, scale);
-  // The tools Settings shows, in its order. The AI eraser stands only where this program carries its model. The tool in
-  // hand and the last ink are moved onto shown ones, of which Settings always leaves an ink.
+  // The tools Settings shows, in its order. The tool in hand and the last ink are moved onto shown ones, of which
+  // Settings always leaves an ink.
   static_assert(kToolCount == config::kMarkupTools && kInkTools == config::kMarkupInkTools);
   const Settings settings = CurrentSettings();
   std::vector<Tool> tools_here;
   for (int index : settings.tool_order) {
-    const Tool tool = static_cast<Tool>(index);
-    if (settings.tools_shown[static_cast<size_t>(index)] && (tool != Tool::kAiEraser || EraseAvailable())) tools_here.push_back(tool);
+    if (settings.tools_shown[static_cast<size_t>(index)]) tools_here.push_back(static_cast<Tool>(index));
   }
   auto here = [&](Tool tool) { return std::find(tools_here.begin(), tools_here.end(), tool) != tools_here.end(); };
   ToolBox& box = Tools();
@@ -820,6 +823,7 @@ void MarkupToolbar::OpenPopover(Popover kind, POINT anchor, const TimeBase& now)
   float width = pad * 2.0f + config::kWidthCell * 5.0f;
   float height = pad * 2.0f + config::kWidthCell + config::kPopoverGap + (kind == Popover::kEraser ? config::kModeHeight : config::kOpacityTrack);
   if (kind == Popover::kAiEraser) height = pad * 2.0f + config::kWidthCell;
+  if (kind == Popover::kExtension) height = pad * 2.0f + config::kExtensionLine * 2.0f + config::kPopoverGap + config::kExtensionButton;
   if (kind == Popover::kColors) {
     width = pad * 2.0f + config::kGridCell * config::kGridColumns;
     height = pad * 2.0f + config::kGridCell * config::kGridRows;
@@ -861,6 +865,7 @@ void MarkupToolbar::OpenPopover(Popover kind, POINT anchor, const TimeBase& now)
   modes_[0] = Inner(pad, row, config::kWidthCell * 2.5f, config::kModeHeight);
   modes_[1] = Inner(pad + config::kWidthCell * 2.5f, row, config::kWidthCell * 2.5f, config::kModeHeight);
   grid_ = Inner(pad, pad, config::kGridCell * config::kGridColumns, config::kGridCell * config::kGridRows);
+  extension_button_ = Inner(pad, pad + config::kExtensionLine * 2.0f + config::kPopoverGap, config::kWidthCell * 5.0f, config::kExtensionButton);
 
   popover_root_->SetOffsetX(static_cast<float>(x));
   popover_root_->SetOffsetY(static_cast<float>(y));
@@ -908,6 +913,43 @@ void MarkupToolbar::RenderPopover() {
     }
     const POINT at = local(grid_);
     Over(body, RenderColorGrid(config::kGridColumns, config::kGridRows, static_cast<int>(Px(config::kGridCell, scale_)), scale_, chosen_column, chosen_row), at.x, at.y);
+    knob_->SetContent(nullptr);
+  } else if (popover_ == Popover::kExtension) {
+    // Its size before anything is fetched; once something is, where that stands, and Settings to see to it.
+    wchar_t status[64] = {};
+    bool started = true;
+    switch (ExtensionNow()) {
+      case Extension::kWorking: {
+        const ModelStatus model = ReadModelStatus();
+        const int percent = model.total > 0 ? static_cast<int>(std::min<uint64_t>(model.done * 100 / model.total, 100)) : 0;
+        swprintf_s(status, config::kLabelDownloading, percent);
+        break;
+      }
+      case Extension::kRuntimeMissing: wcscpy_s(status, config::kLabelRuntimeMissing); break;
+      case Extension::kModelMissing: wcscpy_s(status, config::kLabelModelMissing); break;
+      default:
+        swprintf_s(status, config::kLabelExtensionSize, static_cast<double>(config::kModel.size) / static_cast<double>(uint64_t{1} << 30));
+        started = false;
+        break;
+    }
+    const int font = static_cast<int>(Px(config::kEditorFontSize, scale_));
+    const int left = static_cast<int>(Px(config::kPopoverPadding, scale_));
+    const float line = config::kExtensionLine * scale_;
+    const auto write = [&](const wchar_t* text, uint32_t color, float center) {
+      const TextLine words = RenderText(text, font, color);
+      Over(body, words.image, left - static_cast<int>(std::lround(words.origin)),
+           static_cast<int>(std::lround(center - (words.baseline - words.cap_height * 0.5f))));
+    };
+    write(config::kLabelAiEraser, palette_.control_ink, static_cast<float>(left) + line * 0.5f);
+    write(status, palette_.text, static_cast<float>(left) + line * 1.5f);
+    const POINT at = local(extension_button_);
+    const int button_w = extension_button_.right - extension_button_.left;
+    const int button_h = extension_button_.bottom - extension_button_.top;
+    Over(body, RenderBox(button_w, button_h, static_cast<float>(button_h) * 0.5f, palette_.control, 1.0f), at.x, at.y);
+    const TextLine label = RenderText(started ? config::kLabelOpenSettings : config::kLabelGetExtension, font, palette_.control_ink);
+    const RECT ink = InkBounds(label.image);
+    Over(body, label.image, at.x + (button_w - (ink.right + ink.left)) / 2,
+         at.y + static_cast<int>(std::lround(static_cast<float>(button_h) * 0.5f - (label.baseline - label.cap_height * 0.5f))));
     knob_->SetContent(nullptr);
   } else {
     const bool eraser = popover_ == Popover::kEraser;
@@ -995,6 +1037,11 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
     return ToolbarEvent::kErase;
   }
   if (popover_ != Popover::kNone && PtInRect(&popover_rect_, point)) {
+    if (popover_ == Popover::kExtension) {
+      if (!PtInRect(&extension_button_, point)) return ToolbarEvent::kNone;
+      ClosePopover(now);
+      return ToolbarEvent::kGetExtension;
+    }
     if (popover_ == Popover::kColors) {
       if (!PtInRect(&grid_, point)) return ToolbarEvent::kNone;
       const int cell = static_cast<int>(Px(config::kGridCell, scale_));
@@ -1068,6 +1115,11 @@ ToolbarEvent MarkupToolbar::Press(POINT point, const TimeBase& now) {
       ClosePopover(now);
       SetRuler(!ruler_, now);
       return ToolbarEvent::kRuler;
+    }
+    // Not ready, the AI eraser isn't taken up: its popover says what it needs.
+    if (slot.tool == Tool::kAiEraser && !EraseAvailable()) {
+      OpenPopover(Popover::kExtension, center, now);
+      return ToolbarEvent::kNone;
     }
     if (slot.tool == tools.tool) {
       if (IsInk(slot.tool)) OpenPopover(Popover::kInk, center, now);

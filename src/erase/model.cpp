@@ -192,7 +192,8 @@ bool RingReader::Allocate(size_t size, size_t& position) {
 }
 
 void RingReader::Read() {
-  HANDLE file = CreateFileW(model_.path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+  // Shared for deleting too, so that removing the extension or moving the model is never held up by an erase.
+  HANDLE file = CreateFileW(model_.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                             FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_NO_BUFFERING, nullptr);
   if (file == INVALID_HANDLE_VALUE) {
     std::lock_guard lock(mutex_);

@@ -2,8 +2,11 @@
 
 #include "sstk/config/animation.h"
 #include "sstk/config/colors.h"
+#include "sstk/config/extension.h"
 #include "sstk/config/layout.h"
 #include "sstk/erase/client.h"
+#include "sstk/extension/model.h"
+#include "sstk/extension/state.h"
 #include "sstk/graphics/image.h"
 #include "sstk/service/service.h"
 
@@ -33,12 +36,14 @@ constexpr SectionSpec kSections[] = {
     {config::kSectionCapture, SettingsIcon::kCapture},
     {config::kSectionEditor, SettingsIcon::kEditor},
     {config::kSectionHotkeys, SettingsIcon::kHotkeys},
+    {config::kSectionExtensions, SettingsIcon::kExtensions},
 };
 
 constexpr int kGeneralPage = 0;
 constexpr int kCapturePage = 1;
 constexpr int kEditorPage = 2;
 constexpr int kHotkeysPage = 3;
+static_assert(SettingsPanel::kExtensionsPage == 4);
 
 uint32_t Argb(uint32_t rgb, float alpha = 1.0f) {
   return (static_cast<uint32_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)) << 24) | (rgb & 0xFFFFFF);
@@ -105,6 +110,77 @@ std::wstring Fill(const wchar_t* pattern, std::initializer_list<std::wstring> va
   return text;
 }
 
+// Bytes in gigabytes to a tenth, as Windows counts them.
+std::wstring Tenths(uint64_t bytes) {
+  wchar_t text[32];
+  swprintf_s(text, L"%.1f", static_cast<double>(bytes) / static_cast<double>(uint64_t{1} << 30));
+  return text;
+}
+
+std::wstring Gigabytes(uint64_t bytes) { return Fill(config::kGigabytes, {Tenths(bytes)}); }
+
+std::wstring Speed(uint64_t bytes) {
+  const double megabytes = static_cast<double>(bytes) / static_cast<double>(1 << 20);
+  wchar_t text[32];
+  swprintf_s(text, megabytes < 10.0 ? L"%.1f" : L"%.0f", megabytes);
+  return Fill(config::kMegabytesASecond, {text});
+}
+
+std::wstring TimeLeft(uint64_t left, uint64_t speed) {
+  const double minutes = static_cast<double>(left) / static_cast<double>(speed) / 60.0;
+  if (minutes < 1.5) return config::kDescMinuteLeft;
+  if (minutes < 90.0) return Fill(config::kDescMinutesLeft, {std::to_wstring(std::lround(minutes))});
+  return Fill(config::kDescHoursLeft, {std::to_wstring(std::lround(minutes / 60.0))});
+}
+
+float Fraction(uint64_t done, uint64_t total) {
+  return total == 0 ? 0.0f : static_cast<float>(std::min(static_cast<double>(done) / static_cast<double>(total), 1.0));
+}
+
+uint64_t RuntimeBytes() {
+  uint64_t total = 0;
+  for (const config::RuntimeFile& file : config::kRuntimeFiles) total += file.size;
+  return total;
+}
+
+uint64_t FileBytes(const std::wstring& path) {
+  WIN32_FILE_ATTRIBUTE_DATA data{};
+  if (path.empty() || !GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+  return static_cast<uint64_t>(data.nFileSizeHigh) << 32 | data.nFileSizeLow;
+}
+
+bool Exists(const std::wstring& path) { return !path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+bool SamePath(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
+
+std::wstring FolderOf(const std::wstring& path) { return path.substr(0, path.find_last_of(L'\\')); }
+
+// A drive's root, as C:\, named as C:.
+std::wstring DriveName(std::wstring root) {
+  if (root.size() > 1 && root.back() == L'\\') root.pop_back();
+  return root;
+}
+
+// The model the download makes in a folder, which an empty EraseModel means in the default one.
+std::wstring ModelIn(const std::wstring& folder) { return folder + L"\\" + config::kModel.file; }
+
+std::wstring ModelSetting(const std::wstring& path) { return SamePath(path, ModelIn(DefaultModelFolder())) ? std::wstring() : path; }
+
+// What a file picked is, by how it begins rather than by its name.
+enum class Picked { kOther, kPackage, kModel };
+
+Picked Recognize(const std::wstring& path) {
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return Picked::kOther;
+  char magic[4] = {};
+  DWORD read = 0;
+  const bool whole = ReadFile(file, magic, sizeof(magic), &read, nullptr) && read == sizeof(magic);
+  CloseHandle(file);
+  if (whole && std::memcmp(magic, "MSCF", 4) == 0) return Picked::kPackage;
+  if (whole && std::memcmp(magic, "GGUF", 4) == 0) return Picked::kModel;
+  return Picked::kOther;
+}
+
 std::wstring KeyActionText(config::KeyAction action, const wchar_t* key) {
   switch (action) {
     case config::KeyAction::kQuick: return config::kDescKeyQuick;
@@ -149,35 +225,44 @@ std::wstring Fit(const std::wstring& text, float width, int pixels, const TextSt
   return start + text.substr(text.size() - low);
 }
 
-std::wstring Pick(HWND owner, bool folder, const std::wstring& current, const wchar_t* title) {
+// A folder, or with `files` any number of files, chosen in Windows' own dialog.
+std::vector<std::wstring> Pick(HWND owner, bool files, const std::wstring& start, const wchar_t* title) {
   const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-  std::wstring chosen;
+  std::vector<std::wstring> chosen;
   {
     ComPtr<IFileOpenDialog> dialog;
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
       DWORD options = 0;
       dialog->GetOptions(&options);
-      dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+      dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (files ? FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT : FOS_PICKFOLDERS));
       dialog->SetTitle(title);
-      if (!folder) {
-        const COMDLG_FILTERSPEC types[] = {{L"GGUF", L"*.gguf"}};
+      if (files) {
+        const COMDLG_FILTERSPEC types[] = {{config::kPickLocalTypes, L"*.cab;*.gguf"}, {config::kPickAllTypes, L"*.*"}};
         dialog->SetFileTypes(ARRAYSIZE(types), types);
       }
-      const std::wstring start = folder ? current : current.substr(0, current.find_last_of(L'\\'));
       ComPtr<IShellItem> place;
       if (!start.empty() && SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         dialog->SetFolder(place.Get());
       }
-      ComPtr<IShellItem> item;
-      PWSTR path = nullptr;
-      if (SUCCEEDED(dialog->Show(owner)) && SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-        chosen = path;
+      ComPtr<IShellItemArray> items;
+      DWORD count = 0;
+      if (SUCCEEDED(dialog->Show(owner)) && SUCCEEDED(dialog->GetResults(&items)) && SUCCEEDED(items->GetCount(&count))) {
+        for (DWORD i = 0; i < count; ++i) {
+          ComPtr<IShellItem> item;
+          PWSTR path = nullptr;
+          if (SUCCEEDED(items->GetItemAt(i, &item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) chosen.emplace_back(path);
+          CoTaskMemFree(path);
+        }
       }
-      CoTaskMemFree(path);
     }
   }
   if (SUCCEEDED(com)) CoUninitialize();
   return chosen;
+}
+
+std::wstring PickFolder(HWND owner, const std::wstring& start, const wchar_t* title) {
+  std::vector<std::wstring> chosen = Pick(owner, false, start, title);
+  return chosen.empty() ? std::wstring() : chosen.front();
 }
 
 const config::SetupPalette& Body(bool light) { return light ? config::kSetupLight : config::kSetupDark; }
@@ -407,6 +492,9 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
   tool_list_.clear();
   tool_holder_.Reset();
   tool_page_ = -1;
+  extension_note_ = -1;
+  bar_clip_.Reset();
+  bar_right_ = AnimFloat{};
   for (PlaceSpot& place : places_) place = PlaceSpot{};
   page_count_ = ARRAYSIZE(kSections);
   page_ = std::clamp(page_, 0, page_count_ - 1);
@@ -416,9 +504,12 @@ void SettingsPanel::Build(IDCompositionVisual* parent, SIZE size, float scale, b
     divider_ = std::round(column_right_ + Px(config::kPageGap) * 0.5f);
 
     // Every button, the window's own too, is as wide as the longest label needs.
-    const wchar_t* const labels[] = {config::kButtonOpen,       config::kButtonChange,  config::kButtonDefault,     config::kButtonReset,
-                                     config::kButtonConfirm,    config::kButtonRestore, config::kSetupCheckUpdates, config::kSetupQuit,
-                                     config::kSetupRestart};
+    const wchar_t* const labels[] = {
+        config::kButtonOpen,     config::kButtonChange,   config::kButtonDefault,         config::kButtonReset,    config::kButtonConfirm,
+        config::kButtonRestore,  config::kButtonUseLocal, config::kButtonDownload,        config::kButtonDownloadMissing,
+        config::kButtonUpdate,   config::kButtonPause,    config::kButtonResume,          config::kButtonCancel,   config::kButtonRetry,
+        config::kButtonView,     config::kButtonTransfer, config::kButtonRemove,          config::kSetupCheckUpdates,
+        config::kSetupQuit,      config::kSetupRestart};
     const int label_pixels = static_cast<int>(Px(config::kControlFontSize));
     const TextStyle label_face = LabelFace(Body(light).title);
     float widest = 0.0f;
@@ -580,7 +671,8 @@ float SettingsPanel::AddCard(int page, float top, std::vector<Row>& rows, bool d
     const float width = inner_right - row.control - Px(config::kRowTextGap) - inner_left;
     int lines = 0;
     if (row.path) {
-      lines = 1;
+      const std::wstring text = row.text();
+      lines = 1 + static_cast<int>(std::count(text.begin(), text.end(), L'\n'));
     } else if (row.text) {
       const std::vector<std::wstring> texts = row.variants.empty() ? std::vector<std::wstring>{row.text()} : row.variants;
       for (const std::wstring& text : texts) lines = std::max(lines, static_cast<int>(Wrap(text, width).size()));
@@ -897,15 +989,6 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent, bool live) {
         heading(config::kHeadTools, false);
         bottom = AddTools(p, y);
         y = bottom + Px(config::kGroupGap);
-#ifdef SSTK_AI_ERASER
-        heading(config::kHeadEraser, false);
-        card({choose(p, config::kRowEraseOn, kKeyEraseOnProcessor,
-                     Options{Words({config::kChoiceCard, config::kChoiceProcessor}), {Flag(false), Flag(true)}, settings_.erase_on_processor ? 1 : 0},
-                     [this] { return std::wstring(settings_.erase_on_processor ? config::kDescEraseProcessor : config::kDescEraseCard); },
-                     Words({config::kDescEraseCard, config::kDescEraseProcessor})),
-              path(p, config::kRowEraseModel, true)},
-             false);
-#endif
         break;
 
       case kHotkeysPage: {
@@ -924,6 +1007,71 @@ void SettingsPanel::BuildPages(IDCompositionVisual* parent, bool live) {
         card(std::move(editor), false);
         card({button(p, config::kRowRestoreHotkeys, config::kDescRestoreHotkeys, Action::kRestoreHotkeys, config::kButtonRestore, nullptr, false)},
              false);
+        break;
+      }
+
+      // One card, its rows as the extension stands: what it offers first, then either what getting the model takes or
+      // how it runs.
+      case kExtensionsPage: {
+        look_ = Observe();
+        if (card_text_.empty()) {
+          const Card best = BestCard();
+          card_text_ = best.memory >= config::kEraseCardMemory ? Fill(config::kDescCard, {best.name}) : std::wstring(config::kDescNoCard);
+        }
+        heading(config::kHeadEraser, false);
+        std::vector<Row> rows;
+        Row first;
+        first.title = config::kRowExtension;
+        first.text = [this] { return look_.text; };
+        first.variants = {look_.text, Fill(config::kDescFetched, {Tenths(config::kModel.size), Gigabytes(config::kModel.size)}) +
+                                          L" \x00B7 " + Speed(uint64_t{888} << 20) + L" \x00B7 " + Fill(config::kDescMinutesLeft, {L"88"})};
+        first.control = look_.stage == Stage::kReady ? 0.0f : button_width_ * 2.0f + gap;
+        first.place = [=, this](const RECT& r) { AddStageButtons(p, inner_right, (r.top + r.bottom) * 0.5f); };
+        rows.push_back(std::move(first));
+        if (look_.setup) {
+          Row machine;
+          machine.title = config::kRowThisPc;
+          machine.text = [this] { return card_text_; };
+          rows.push_back(std::move(machine));
+          Row folder;
+          folder.title = config::kRowModelFolder;
+          folder.path = true;
+          folder.text = [] {
+            const std::wstring at = FolderOf(EraseModelPath());
+            const Volume volume = ExamineVolume(at);
+            if (volume.root.empty()) return at;
+            return at + L"\n" + Fill(config::kDescFree, {Gigabytes(volume.free), DriveName(volume.root)}) + (volume.spinning ? config::kDescSpinning : L"");
+          };
+          folder.control = button_width_ * 3.0f + gap * 2.0f;
+          folder.place = [=, this](const RECT& r) {
+            const float middle = (r.top + r.bottom) * 0.5f;
+            float x = AddButton(p, Action::kChangeFolder, config::kButtonChange, nullptr, inner_right, middle, true, false) - gap;
+            x = AddButton(p, Action::kOpenFolder, config::kButtonOpen, nullptr, x, middle, true, false) - gap;
+            AddButton(p, Action::kDefaultFolder, config::kButtonDefault, nullptr, x, middle, !settings_.erase_model.empty(), false);
+          };
+          rows.push_back(std::move(folder));
+          rows.push_back(button(p, config::kRowLicense, config::kDescLicense, Action::kLicense, config::kButtonView, nullptr, false));
+        } else {
+          rows.push_back(choose(p, config::kRowEraseOn, kKeyEraseOnProcessor,
+                                Options{Words({config::kChoiceCard, config::kChoiceProcessor}), {Flag(false), Flag(true)}, settings_.erase_on_processor ? 1 : 0},
+                                [this] { return std::wstring(settings_.erase_on_processor ? config::kDescEraseProcessor : config::kDescEraseCard); },
+                                Words({config::kDescEraseCard, config::kDescEraseProcessor})));
+          rows.push_back(path(p, config::kRowEraseModel, true));
+        }
+        extension_note_ = static_cast<int>(notes_.size());
+        card(std::move(rows), false);
+        if (!look_.setup) {
+          heading(config::kHeadDanger, true);
+          Row remove;
+          remove.title = config::kRowRemoveExtension;
+          const std::wstring freed = Fill(config::kDescRemoveExtension, {Gigabytes(RuntimeBytes() + FileBytes(ReadModelText(kValueModelOurs)))});
+          remove.text = [freed] { return freed; };
+          remove.control = button_width_;
+          remove.place = [=, this](const RECT& r) {
+            AddButton(p, Action::kRemove, config::kButtonRemove, config::kButtonConfirm, inner_right, (r.top + r.bottom) * 0.5f, true, true);
+          };
+          card({std::move(remove)}, true);
+        }
         break;
       }
 
@@ -1130,13 +1278,66 @@ float SettingsPanel::AddButton(int page, Action action, const wchar_t* label, co
   return left;
 }
 
-// Change, Open, and while a path of the user's own is set, Default.
+// Change, or for the model Transfer, then Open, and while a path of the user's own is set, Default. The model's path is
+// the user's own only when it is not the one the download made.
 void SettingsPanel::AddPathButtons(int page, bool model, float right, float middle) {
   const float gap = Px(config::kButtonGap);
-  float x = AddButton(page, model ? Action::kChangeModel : Action::kChangeGallery, config::kButtonChange, nullptr, right, middle, true, false) - gap;
+  float x = AddButton(page, model ? Action::kTransferModel : Action::kChangeGallery, model ? config::kButtonTransfer : config::kButtonChange, nullptr,
+                      right, middle, true, false) -
+            gap;
   x = AddButton(page, model ? Action::kOpenModel : Action::kOpenGallery, config::kButtonOpen, nullptr, x, middle, true, false) - gap;
-  const bool custom = !(model ? settings_.erase_model : settings_.gallery_folder).empty();
+  const bool custom = model ? !settings_.erase_model.empty() && !SamePath(settings_.erase_model, ReadModelText(kValueModelOurs))
+                            : !settings_.gallery_folder.empty();
   AddButton(page, model ? Action::kDefaultModel : Action::kDefaultGallery, config::kButtonDefault, nullptr, x, middle, custom, false);
+}
+
+// What the stage offers, from the right: the bar where a part is on its way, and the buttons.
+void SettingsPanel::AddStageButtons(int page, float right, float middle) {
+  const float left = right - button_width_ - Px(config::kButtonGap);
+  const auto pair = [&](Action action, const wchar_t* label, Action other, const wchar_t* other_label) {
+    AddButton(page, action, label, nullptr, right, middle, true, false);
+    AddButton(page, other, other_label, nullptr, left, middle, true, false);
+  };
+  switch (look_.stage) {
+    case Stage::kAbsent: pair(Action::kDownload, config::kButtonDownload, Action::kUseLocal, config::kButtonUseLocal); break;
+    case Stage::kRuntimeMissing:
+    case Stage::kModelMissing: pair(Action::kDownload, config::kButtonDownloadMissing, Action::kUseLocal, config::kButtonUseLocal); break;
+    case Stage::kNewer: pair(Action::kDownload, config::kButtonUpdate, Action::kUseLocal, config::kButtonUseLocal); break;
+    case Stage::kPaused: pair(Action::kResume, config::kButtonResume, Action::kCancel, config::kButtonCancel); break;
+    case Stage::kWaiting: pair(Action::kRetry, config::kButtonRetry, Action::kCancel, config::kButtonCancel); break;
+    case Stage::kDownloading:
+      AddBar(page, right, middle);
+      AddButton(page, Action::kPause, config::kButtonPause, nullptr, left, middle, true, false);
+      break;
+    case Stage::kWorking:
+      AddBar(page, right, middle);
+      AddButton(page, Action::kCancel, config::kButtonCancel, nullptr, left, middle, true, false);
+      break;
+    case Stage::kChecking: AddBar(page, right, middle); break;
+    case Stage::kReady: break;
+  }
+}
+
+// A thin bar a button wide, in the page's ink: the button pressed to start, turned into how far it has come.
+void SettingsPanel::AddBar(int page, float right, float middle) {
+  const float height = Px(config::kExtensionBar);
+  const float width = button_width_;
+  ComPtr<IDCompositionVisual> track = AddRounded(pages_[page].content.Get(), Argb(Colors(light_).groove), std::round(right - width),
+                                                 std::round(middle - height * 0.5f), width, height, height * 0.5f);
+  ComPtr<IDCompositionVisual> fill = compositor_.CreateVisual();
+  bar_clip_ = compositor_.CreateClip();
+  bar_clip_->SetLeft(0.0f);
+  bar_clip_->SetTop(0.0f);
+  bar_clip_->SetBottom(height);
+  SetClipRadii(bar_clip_.Get(), height * 0.5f, nullptr);
+  fill->SetClip(bar_clip_.Get());
+  fill->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+  fill->AddVisual(compositor_.CreateSolidVisual(Argb(Body(light_).title), width, height).Get(), FALSE, nullptr);
+  track->AddVisual(fill.Get(), FALSE, nullptr);
+  bar_width_ = width;
+  bar_right_ = AnimFloat{};
+  bar_right_.Bind(bar_clip_.Get(), SSTK_SETTER(IDCompositionRectangleClip, SetRight));
+  bar_right_.Snap(width * std::max(look_.progress, 0.0f));
 }
 
 void SettingsPanel::AddNote(int page, const Row& row, float left, float center, float width, int lines) {
@@ -1227,13 +1428,7 @@ float SettingsPanel::AddTools(int page, float top) {
   const float title_line = Px(config::kRowTitleLine);
   const float text_line = Px(config::kRowTextLine);
 
-  tool_list_.clear();
-  for (int tool : settings_.tool_order) {
-#ifndef SSTK_AI_ERASER
-    if (tool == config::kAiEraserTool) continue;
-#endif
-    tool_list_.push_back(tool);
-  }
+  tool_list_.assign(settings_.tool_order.begin(), settings_.tool_order.end());
   const int count = static_cast<int>(tool_list_.size());
   std::vector<std::vector<std::wstring>> texts(config::kMarkupTools);
   size_t lines = 1;
@@ -1321,6 +1516,256 @@ std::wstring SettingsPanel::PathText(bool model) const {
   return result;
 }
 
+const SettingsPanel::ModelFacts& SettingsPanel::Facts() {
+  const std::wstring path = EraseModelPath();
+  WIN32_FILE_ATTRIBUTE_DATA data{};
+  std::wstring key;
+  if (!path.empty() && GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+    key = path + L'|' + std::to_wstring(static_cast<uint64_t>(data.nFileSizeHigh) << 32 | data.nFileSizeLow) + L'|' +
+          std::to_wstring(static_cast<uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32 | data.ftLastWriteTime.dwLowDateTime);
+  }
+  if (key == facts_.key) return facts_;
+  facts_ = ModelFacts{key};
+  if (!key.empty()) {
+    ModelHeader header;
+    facts_.good = CheckModelFile(path, &header) == ModelCheck::kGood;
+    facts_.name = header.name;
+    facts_.pinned = facts_.good && IsPinnedModel(header);
+  }
+  return facts_;
+}
+
+// A part on its way decides the stage; otherwise what is there does. The model's progress counts the runtime's too, by
+// bytes, while both come.
+SettingsPanel::Look SettingsPanel::Observe() {
+  Look look;
+  const ModelStatus model = ReadModelStatus();
+  const RuntimeStatus runtime = ReadRuntimeStatus();
+  const bool has_runtime = RuntimeInstalled();
+  const ModelFacts& facts = Facts();
+  look.setup = !facts.good;
+  const bool runtime_busy = runtime.state == RuntimeState::kDownloading || runtime.state == RuntimeState::kInstalling;
+  const float runtime_done = runtime.state == RuntimeState::kDownloading ? std::min(runtime.progress, DWORD{1000}) / 1000.0f : 1.0f;
+  const std::wstring got = Tenths(std::min(model.done, model.total));
+  bool busy = true;
+  switch (model.state) {
+    case ModelState::kDownloading: {
+      look.stage = Stage::kDownloading;
+      look.text = Fill(config::kDescFetched, {got, Gigabytes(model.total)});
+      if (model.speed > 0 && model.total > model.done) {
+        look.text += L" \x00B7 " + Speed(model.speed) + L" \x00B7 " + TimeLeft(model.total - model.done, model.speed);
+      }
+      const uint64_t extra = runtime_busy ? RuntimeBytes() : 0;
+      look.progress = Fraction(model.done + static_cast<uint64_t>(runtime_done * static_cast<float>(extra)), model.total + extra);
+      break;
+    }
+    case ModelState::kPaused:
+      look.stage = Stage::kPaused;
+      look.text = Fill(config::kDescPaused, {got, Gigabytes(model.total)});
+      break;
+    case ModelState::kWaiting:
+      look.stage = Stage::kWaiting;
+      look.text = model.message;
+      break;
+    case ModelState::kChecking:
+      look.stage = Stage::kChecking;
+      look.text = config::kDescChecking;
+      look.progress = Fraction(model.done, model.total);
+      break;
+    case ModelState::kMoving:
+      look.stage = Stage::kWorking;
+      look.text = Fill(config::kDescMoving, {got, Gigabytes(model.total)});
+      look.progress = Fraction(model.done, model.total);
+      break;
+    default:
+      busy = false;
+      break;
+  }
+  if (!busy && runtime_busy) {
+    busy = true;
+    look.stage = Stage::kWorking;
+    look.text = runtime.state == RuntimeState::kDownloading ? config::kDescRuntimeFetching : config::kDescRuntimeInstalling;
+    look.progress = runtime_done;
+  }
+  if (!busy) {
+    const std::wstring& model_failed = model.state == ModelState::kFailed ? model.message : std::wstring();
+    const std::wstring& runtime_failed = runtime.state == RuntimeState::kFailed && !has_runtime ? runtime.message : std::wstring();
+    if (has_runtime && facts.good) {
+      const bool ours = SamePath(ReadModelText(kValueModelOurs), EraseModelPath());
+      if (ours && !facts.pinned) {
+        look.stage = Stage::kNewer;
+        look.text = Fill(config::kDescNewer, {Gigabytes(config::kModel.size)});
+      } else {
+        look.stage = Stage::kReady;
+        look.text = facts.pinned ? Fill(config::kDescInstalled, {config::kModel.name}) : Fill(config::kDescCustomModel, {facts.name});
+      }
+    } else if (!has_runtime && !facts.good) {
+      look.stage = Stage::kAbsent;
+      look.text = !model_failed.empty() ? model_failed : !runtime_failed.empty() ? runtime_failed : Fill(config::kDescExtension, {Gigabytes(config::kModel.size)});
+    } else if (!has_runtime) {
+      look.stage = Stage::kRuntimeMissing;
+      look.text = !runtime_failed.empty() ? runtime_failed : std::wstring(config::kDescRuntimeMissing);
+    } else {
+      look.stage = Stage::kModelMissing;
+      look.text = !model_failed.empty() ? model_failed : std::wstring(config::kDescModelMissing);
+    }
+  }
+  if (!notice_.empty() && notice_stage_ == look.stage) {
+    look.text = notice_;
+  } else {
+    notice_.clear();
+  }
+  return look;
+}
+
+void SettingsPanel::ShowLook(bool animate) {
+  if (extension_note_ >= 0 && extension_note_ < static_cast<int>(notes_.size())) ShowNote(notes_[static_cast<size_t>(extension_note_)], animate);
+  if (bar_clip_ != nullptr && look_.progress >= 0.0f) bar_right_.To(device(), compositor_.Now(), bar_width_ * look_.progress, config::kSetupProgress);
+}
+
+void SettingsPanel::Notice(const std::wstring& text) {
+  notice_ = text;
+  notice_stage_ = look_.stage;
+  look_.text = text;
+  ShowLook(true);
+}
+
+void SettingsPanel::Poll() {
+  if (!built_) return;
+  // A download or a move the process behind it left, as when it was ended, takes up again.
+  const ModelState state = ReadModelStatus().state;
+  if ((state == ModelState::kDownloading || state == ModelState::kWaiting || state == ModelState::kChecking || state == ModelState::kMoving) &&
+      !ModelFetchRunning()) {
+    StartModelFetch();
+  }
+  // That process sets the model's path as it finishes.
+  if (static_cast<int>(state) != polled_model_) {
+    polled_model_ = static_cast<int>(state);
+    ReloadSettings();
+    settings_ = CurrentSettings();
+  }
+  Look look = Observe();
+  const bool relaid = look.stage != look_.stage || look.setup != look_.setup;
+  look_ = std::move(look);
+  if (relaid) {
+    host_.Redraw(true);
+    return;
+  }
+  ShowLook(true);
+  compositor_.Commit();
+}
+
+// Runtime packages and models, told apart by how they begin, each dealt with as it comes: a package goes to the
+// service, which takes only the one pinned; a model is used where it is, once its header reads right.
+void SettingsPanel::UseLocalFiles() {
+  const std::vector<std::wstring> files = Pick(host_.owner(), true, FolderOf(EraseModelPath()), config::kPickLocal);
+  if (files.empty()) return;
+  std::wstring package;
+  std::wstring model;
+  int models = 0;
+  for (const std::wstring& file : files) {
+    switch (Recognize(file)) {
+      case Picked::kPackage: package = file; break;
+      case Picked::kModel: model = file; ++models; break;
+      default: Notice(config::kNoticeNeither); return;
+    }
+  }
+  if (models > 1) {
+    Notice(config::kNoticeTwoModels);
+    return;
+  }
+  std::wstring problem;
+  if (!package.empty()) {
+    if (FileBytes(package) > config::kRuntimePackageLimit) {
+      problem = config::kNoticePackage;
+    } else {
+      WriteModelText(kValueRuntimePackage, package);
+      if (!AskServiceToInstallRuntime()) problem = config::kSetupNoService;
+    }
+  }
+  if (!model.empty()) {
+    ModelHeader header;
+    const ModelCheck check = CheckModelFile(model, &header);
+    if (check == ModelCheck::kGood) {
+      if (ReadModelStatus().state == ModelState::kFailed) WriteModelState(ModelState::kIdle);
+      Save(kKeyEraseModel, ModelSetting(model));
+    } else {
+      problem = ModelCheckText(check);
+    }
+  }
+  Poll();
+  if (!problem.empty()) Notice(problem);
+}
+
+// What is missing comes at once: the runtime through the service, the model through a process of this user's own,
+// into the folder chosen.
+void SettingsPanel::Download() {
+  const RuntimeStatus runtime = ReadRuntimeStatus();
+  const bool need_runtime = !RuntimeInstalled() && runtime.state != RuntimeState::kDownloading && runtime.state != RuntimeState::kInstalling;
+  if (look_.stage == Stage::kNewer || !Facts().good) {
+    const std::wstring folder = FolderOf(EraseModelPath());
+    const std::wstring target = ModelIn(folder);
+    if (!FolderTakes(folder, Exists(target + L".part") ? 0 : config::kModel.size)) return;
+    WriteModelTarget(target, config::kModel.size);
+    WriteModelState(ModelState::kDownloading);
+    StartModelFetch();
+  }
+  if (need_runtime && !AskServiceToDownloadRuntime()) Notice(config::kSetupNoService);
+}
+
+bool SettingsPanel::FolderTakes(const std::wstring& folder, uint64_t size) {
+  if (!FolderWritable(folder)) {
+    Notice(config::kNoticeWritable);
+    return false;
+  }
+  const Volume volume = ExamineVolume(folder);
+  if (volume.fat) {
+    Notice(config::kNoticeFat);
+    return false;
+  }
+  if (size > 0 && volume.free < size + config::kFetchSpare) {
+    Notice(Fill(config::kNoticeRoom, {Gigabytes(size), DriveName(volume.root), Gigabytes(volume.free)}));
+    return false;
+  }
+  return true;
+}
+
+// The model in use goes into another folder under its own name, by the process that fetches it, which renames it on
+// the same drive and otherwise copies it there and checks the copy.
+void SettingsPanel::TransferModel() {
+  const std::wstring source = EraseModelPath();
+  const std::wstring folder = PickFolder(host_.owner(), FolderOf(source), config::kPickTransfer);
+  if (folder.empty() || SamePath(folder, FolderOf(source))) return;
+  const std::wstring target = folder + source.substr(source.find_last_of(L'\\'));
+  const uint64_t size = FileBytes(source);
+  const bool same_drive = SamePath(ExamineVolume(folder).root, ExamineVolume(FolderOf(source)).root);
+  if (!FolderTakes(folder, same_drive ? 0 : size)) return;
+  WriteModelText(kValueModelSource, source);
+  WriteModelTarget(target, size);
+  WriteModelState(ModelState::kMoving);
+  StartModelFetch();
+}
+
+// The runtime goes through the service; the model only when it is the one the download made. A model the user linked
+// stays where it is, and is only let go of.
+void SettingsPanel::RemoveExtension() {
+  const ModelState state = ReadModelStatus().state;
+  if (state != ModelState::kIdle && state != ModelState::kFailed) {
+    WriteModelState(ModelState::kIdle);
+    SignalModelFetch();
+  }
+  const bool service = AskServiceToRemoveRuntime();
+  const std::wstring ours = ReadModelText(kValueModelOurs);
+  if (!ours.empty()) {
+    DeleteFileW(ours.c_str());
+    WriteModelText(kValueModelOurs, L"");
+  }
+  WriteModelState(ModelState::kIdle);
+  Save(kKeyEraseModel, L"");
+  Poll();
+  if (!service) Notice(config::kSetupNoService);
+}
+
 // Drawn afresh as the setting it speaks of changes, and cross-faded. A path keeps to one line, cut short in the middle.
 void SettingsPanel::ShowNote(Note& note, bool animate) {
   const std::wstring text = note.text();
@@ -1330,7 +1775,10 @@ void SettingsPanel::ShowNote(Note& note, bool animate) {
   const TextStyle style = TextFace(color);
   const int pixels = static_cast<int>(Px(config::kRowTextSize));
   const float step = Px(config::kRowTextLine);
-  const std::vector<std::wstring> lines = note.path ? std::vector<std::wstring>{Fit(text, note.width, pixels, style)} : Wrap(text, note.width);
+  const size_t cut = note.path ? text.find(L'\n') : std::wstring::npos;
+  const std::wstring whole = text.substr(0, cut);
+  std::vector<std::wstring> lines = note.path ? std::vector<std::wstring>{Fit(whole, note.width, pixels, style)} : Wrap(text, note.width);
+  if (cut != std::wstring::npos) lines.push_back(text.substr(cut + 1));
   // Longer than the room kept for it, as with a long hotkey, it is laid out again.
   if (static_cast<int>(lines.size()) > note.lines) host_.Redraw(true);
   const int next = animate ? 1 - note.fader.active : note.fader.active;
@@ -1345,7 +1793,7 @@ void SettingsPanel::ShowNote(Note& note, bool animate) {
     AddLine(visual, Text(lines[i], config::kRowTextSize, color, false), note.left, center);
     note.runs.push_back(MakeRun(lines[i], config::kRowTextSize, color, false, content, note.fader.visual[0].Get(), note.left, center, step));
     note.runs.back().joins = i > 0;
-    if (note.path && lines[i] != text) note.runs.back().whole = text;
+    if (note.path && i == 0 && lines[i] != whole) note.runs.back().whole = whole;
   }
   if (selecting_ || HasSelection()) ClearSelection();
   runs_stale_ = true;
@@ -1963,20 +2411,91 @@ void SettingsPanel::RunAction(Action action) {
       }
       return;
     }
-    case Action::kChangeGallery:
-    case Action::kChangeModel: {
-      const bool model = action == Action::kChangeModel;
-      const std::wstring chosen = Pick(owner, !model, PathText(model), model ? config::kPickModel : config::kPickFolder);
+    case Action::kChangeGallery: {
+      const std::wstring chosen = PickFolder(owner, PathText(false), config::kPickFolder);
       if (chosen.empty()) return;
-      Save(model ? kKeyEraseModel : kKeyGalleryFolder, chosen);
+      Save(kKeyGalleryFolder, chosen);
       break;
     }
     case Action::kDefaultGallery:
       Save(kKeyGalleryFolder, L"");
       break;
-    case Action::kDefaultModel:
-      Save(kKeyEraseModel, L"");
+    case Action::kOpenFolder: {
+      const std::wstring folder = FolderOf(EraseModelPath());
+      SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
+      ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      return;
+    }
+    case Action::kLicense:
+      ShellExecuteW(owner, L"open", config::kModelLicenseUrl, nullptr, nullptr, SW_SHOWNORMAL);
+      return;
+    case Action::kUseLocal:
+      UseLocalFiles();
       break;
+    case Action::kDownload:
+      Download();
+      Poll();
+      return;
+    case Action::kPause:
+      WriteModelState(ModelState::kPaused);
+      SignalModelFetch();
+      Poll();
+      return;
+    case Action::kResume:
+    case Action::kRetry:
+      WriteModelState(ModelState::kDownloading);
+      SignalModelFetch();
+      StartModelFetch();
+      Poll();
+      return;
+    case Action::kCancel: {
+      const ModelStatus model = ReadModelStatus();
+      if (model.state != ModelState::kIdle && model.state != ModelState::kFailed) {
+        WriteModelState(ModelState::kIdle);
+        if (ModelFetchRunning()) {
+          SignalModelFetch();
+        } else if (model.state != ModelState::kMoving) {
+          DeleteFileW((model.path + L".part").c_str());
+          DeleteFileW((model.path + L".part.done").c_str());
+        }
+      }
+      const RuntimeState runtime = ReadRuntimeStatus().state;
+      if (runtime == RuntimeState::kDownloading || runtime == RuntimeState::kInstalling) AskServiceToCancelRuntime();
+      Poll();
+      return;
+    }
+    case Action::kRemove: {
+      Button* button = FindButton(Action::kRemove);
+      if (button != nullptr && !button->confirming) {
+        Confirming(*button, true);
+        return;
+      }
+      if (button != nullptr) Confirming(*button, false);
+      RemoveExtension();
+      return;
+    }
+    // While a part is on its way, where it goes stays as it is.
+    case Action::kChangeFolder:
+    case Action::kDefaultFolder:
+    case Action::kTransferModel:
+    case Action::kDefaultModel: {
+      const ModelState state = ReadModelStatus().state;
+      if (state != ModelState::kIdle && state != ModelState::kFailed) return;
+      if (action == Action::kTransferModel) {
+        TransferModel();
+        Poll();
+        return;
+      }
+      if (action == Action::kChangeFolder) {
+        const std::wstring chosen = PickFolder(owner, FolderOf(EraseModelPath()), config::kPickModelFolder);
+        if (chosen.empty()) return;
+        Save(kKeyEraseModel, ModelSetting(ModelIn(chosen)));
+      } else {
+        Save(kKeyEraseModel, L"");
+      }
+      Poll();
+      break;
+    }
     case Action::kReset: {
       Button* button = FindButton(Action::kReset);
       if (button != nullptr && !button->confirming) {
@@ -2001,7 +2520,10 @@ void SettingsPanel::RunAction(Action action) {
       return;
   }
   if (Button* button = FindButton(Action::kDefaultGallery)) ShowButton(*button, !settings_.gallery_folder.empty());
-  if (Button* button = FindButton(Action::kDefaultModel)) ShowButton(*button, !settings_.erase_model.empty());
+  if (Button* button = FindButton(Action::kDefaultFolder)) ShowButton(*button, !settings_.erase_model.empty());
+  if (Button* button = FindButton(Action::kDefaultModel)) {
+    ShowButton(*button, !settings_.erase_model.empty() && !SamePath(settings_.erase_model, ReadModelText(kValueModelOurs)));
+  }
 }
 
 void SettingsPanel::Save(const wchar_t* key, const std::wstring& value) {

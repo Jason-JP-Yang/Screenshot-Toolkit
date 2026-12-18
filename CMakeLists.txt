@@ -64,6 +64,16 @@ add_executable(ScreenshotToolkit WIN32
   src/editor/light.cpp
   src/editor/toolbar.cpp
   src/erase/client.cpp
+  src/erase/flux.cpp
+  src/erase/model.cpp
+  src/erase/resize.cpp
+  src/erase/vae.cpp
+  src/erase/worker.cpp
+  src/extension/cabinet.cpp
+  src/extension/fetch.cpp
+  src/extension/model.cpp
+  src/extension/runtime.cpp
+  src/extension/state.cpp
   src/graphics/compositor.cpp
   src/graphics/image.cpp
   src/graphics/motion.cpp
@@ -144,38 +154,32 @@ target_link_libraries(ScreenshotToolkit PRIVATE
   d3d11 dxgi dcomp dwmapi psapi windowscodecs wtsapi32 userenv cabinet winhttp bcrypt shcore runtimeobject uiautomationcore delayimp
 )
 
-# AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml, whose DLLs go in ggml\ beside the
-# program and whose weights sit in models\. Without third_party/ggml the program builds without the tool.
+# AI erase: the OSOR-FLUX inference runs in an --erase child process on ggml. The program always has it; ggml's DLLs
+# and the model come later, as the AI eraser extension. The headers and export lists of the pinned ggml are kept in
+# third_party/ggml, and the import libraries are made from those lists, so any machine builds it without downloads.
 set(SSTK_GGML ${CMAKE_SOURCE_DIR}/third_party/ggml)
-if(EXISTS ${SSTK_GGML}/include/ggml.h)
-  target_sources(ScreenshotToolkit PRIVATE
-    src/erase/flux.cpp
-    src/erase/model.cpp
-    src/erase/resize.cpp
-    src/erase/vae.cpp
-    src/erase/worker.cpp
+target_include_directories(ScreenshotToolkit SYSTEM PRIVATE ${SSTK_GGML}/include)
+target_compile_definitions(ScreenshotToolkit PRIVATE GGML_SHARED GGML_BACKEND_SHARED)
+set(SSTK_GGML_LIBS)
+foreach(SSTK_LIB ggml ggml-base)
+  add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/ggml-lib/${SSTK_LIB}.lib
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/ggml-lib
+    COMMAND ${CMAKE_AR} /nologo /machine:x64 /def:${SSTK_GGML}/${SSTK_LIB}.def /out:${CMAKE_BINARY_DIR}/ggml-lib/${SSTK_LIB}.lib
+    DEPENDS ${SSTK_GGML}/${SSTK_LIB}.def
+    VERBATIM
   )
-  target_include_directories(ScreenshotToolkit SYSTEM PRIVATE ${SSTK_GGML}/include)
-  target_compile_definitions(ScreenshotToolkit PRIVATE SSTK_AI_ERASER GGML_SHARED GGML_BACKEND_SHARED)
-  target_link_libraries(ScreenshotToolkit PRIVATE ${SSTK_GGML}/lib/ggml.lib ${SSTK_GGML}/lib/ggml-base.lib)
-  target_link_options(ScreenshotToolkit PRIVATE /DELAYLOAD:ggml.dll /DELAYLOAD:ggml-base.dll)
-  file(GLOB SSTK_GGML_RUNTIME ${SSTK_GGML}/bin/*)
-  file(COPY ${SSTK_GGML_RUNTIME} DESTINATION ${CMAKE_BINARY_DIR}/ggml)
-  set(SSTK_ERASE_MODEL ${CMAKE_SOURCE_DIR}/third_party/osor/osor-flux-phase2-f8.gguf)
-  foreach(SSTK_PLACE ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION})
-    if(EXISTS ${SSTK_ERASE_MODEL} AND NOT EXISTS ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf)
-      file(MAKE_DIRECTORY ${SSTK_PLACE}/models)
-      file(CREATE_LINK ${SSTK_ERASE_MODEL} ${SSTK_PLACE}/models/osor-flux-phase2-f8.gguf RESULT SSTK_LINKED)
-    endif()
-  endforeach()
-  set(SSTK_RELEASE_ERASE COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/ggml ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ggml)
-endif()
+  list(APPEND SSTK_GGML_LIBS ${CMAKE_BINARY_DIR}/ggml-lib/${SSTK_LIB}.lib)
+endforeach()
+add_custom_target(sstk_ggml_libs DEPENDS ${SSTK_GGML_LIBS})
+add_dependencies(ScreenshotToolkit sstk_ggml_libs)
+target_link_libraries(ScreenshotToolkit PRIVATE ${SSTK_GGML_LIBS})
+target_link_options(ScreenshotToolkit PRIVATE /DELAYLOAD:ggml.dll /DELAYLOAD:ggml-base.dll)
 
 # Publishes the built program to release/<version>, which is not versioned by git.
 add_custom_target(release
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ScreenshotToolkit>
           ${CMAKE_SOURCE_DIR}/release/${PROJECT_VERSION}/ScreenshotToolkit.exe
-  ${SSTK_RELEASE_ERASE}
   DEPENDS ScreenshotToolkit
   VERBATIM
 )

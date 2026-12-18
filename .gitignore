@@ -11,8 +11,16 @@
 *.exe
 *.res
 
-# The AI erase runtime (ggml) and the hard-linked OSOR-FLUX weights stay local
-/third_party/
+# The AI erase runtime's DLLs and the OSOR-FLUX weights stay local; ggml's headers and export lists are versioned
+/third_party/*
+!/third_party/ggml/
+/third_party/ggml/*
+!/third_party/ggml/include/
+!/third_party/ggml/ggml.def
+!/third_party/ggml/ggml-base.def
+!/third_party/ggml/LICENSE
+*.dll
+*.gguf
 
 # Local tooling
 /.vs/

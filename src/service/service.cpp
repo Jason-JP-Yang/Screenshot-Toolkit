@@ -2,6 +2,7 @@
 
 #include "sstk/base/product.h"
 #include "sstk/base/settings.h"
+#include "sstk/extension/runtime.h"
 #include "sstk/update/updater.h"
 
 #include <tlhelp32.h>
@@ -20,6 +21,10 @@ namespace {
 // User-defined service controls. The first range plus a session number starts the application in that session.
 constexpr DWORD kControlStartFirst = 128;
 constexpr DWORD kControlStartLast = 191;
+constexpr DWORD kControlRemoveRuntime = 248;
+constexpr DWORD kControlCancelRuntime = 249;
+constexpr DWORD kControlDownloadRuntime = 250;
+constexpr DWORD kControlInstallRuntime = 251;
 constexpr DWORD kControlAutoUpdateOff = 252;
 constexpr DWORD kControlAutoUpdateOn = 253;
 constexpr DWORD kControlCheck = 254;
@@ -30,6 +35,7 @@ constexpr DWORD kRequestStart = 0xFFFFFFFF;
 constexpr DWORD kRequestCheck = 0xFFFFFFFE;
 constexpr DWORD kRequestApply = 0xFFFFFFFD;
 constexpr DWORD kRequestAutoUpdate = 0xFFFFFFFC;  // The session field carries 1 for on.
+constexpr DWORD kRequestRuntime = 0xFFFFFFFB;     // The session field carries the control.
 
 constexpr ULONGLONG kQuickExitMs = 10000;  // Failing sooner than this after starting counts as failing at once.
 constexpr ULONGLONG kRestartMs = 1000;
@@ -103,6 +109,12 @@ DWORD WINAPI Handler(DWORD control, DWORD event_type, void* event_data, void*) {
     case kControlAutoUpdateOff:
     case kControlAutoUpdateOn:
       Post(kRequestAutoUpdate, control == kControlAutoUpdateOn ? 1 : 0);
+      return NO_ERROR;
+    case kControlRemoveRuntime:
+    case kControlCancelRuntime:
+    case kControlDownloadRuntime:
+    case kControlInstallRuntime:
+      Post(kRequestRuntime, control);
       return NO_ERROR;
     default:
       if (control >= kControlStartFirst && control <= kControlStartLast) {
@@ -231,7 +243,16 @@ void Exited(Session& session, ULONGLONG now) {
   session.retry_at = now + (beyond < 0 ? kRestartMs : std::min(kBackoffMaxMs, kBackoffMs << beyond));
 }
 
-void Handle(std::map<DWORD, Session>& sessions, Updater& updater, const ServiceEvent& event, ULONGLONG now) {
+void Handle(std::map<DWORD, Session>& sessions, Updater& updater, RuntimeInstaller& runtime, const ServiceEvent& event, ULONGLONG now) {
+  if (event.kind == kRequestRuntime) {
+    switch (event.session) {
+      case kControlRemoveRuntime: runtime.Remove(); break;
+      case kControlCancelRuntime: runtime.Cancel(); break;
+      case kControlDownloadRuntime: runtime.Download(); break;
+      default: runtime.InstallPicked(); break;
+    }
+    return;
+  }
   if (event.kind == kRequestCheck) {
     updater.Check(true);
     return;
@@ -273,8 +294,10 @@ void Handle(std::map<DWORD, Session>& sessions, Updater& updater, const ServiceE
 void Supervise() {
   std::map<DWORD, Session> sessions;
   Updater updater;
+  RuntimeInstaller runtime;
   const ULONGLONG start = GetTickCount64();
   updater.Begin(start);
+  runtime.Begin();
   for (const DWORD id : LoadHeld()) sessions[id].held = true;
   AdoptRunning(sessions, start);
   WTS_SESSION_INFOW* list = nullptr;
@@ -293,7 +316,7 @@ void Supervise() {
   SaveHeld(saved_held);
 
   for (;;) {
-    std::vector<HANDLE> handles{g_stop, g_wake, updater.done()};
+    std::vector<HANDLE> handles{g_stop, g_wake, updater.done(), runtime.done()};
     std::vector<DWORD> owners;
     ULONGLONG next = ULLONG_MAX;
     for (const auto& [id, session] : sessions) {
@@ -318,11 +341,13 @@ void Supervise() {
         std::lock_guard lock(g_events_lock);
         events.swap(g_events);
       }
-      for (const ServiceEvent& event : events) Handle(sessions, updater, event, now);
+      for (const ServiceEvent& event : events) Handle(sessions, updater, runtime, event, now);
     } else if (result == WAIT_OBJECT_0 + 2) {
       updater.Finish(now);
-    } else if (result >= WAIT_OBJECT_0 + 3 && result < WAIT_OBJECT_0 + handles.size()) {
-      Exited(sessions[owners[result - WAIT_OBJECT_0 - 3]], now);
+    } else if (result == WAIT_OBJECT_0 + 3) {
+      runtime.Finish();
+    } else if (result >= WAIT_OBJECT_0 + 4 && result < WAIT_OBJECT_0 + handles.size()) {
+      Exited(sessions[owners[result - WAIT_OBJECT_0 - 4]], now);
     }
     for (auto& [id, session] : sessions) {
       if (session.retry_at != 0 && session.retry_at <= now) Ensure(id, session, now);
@@ -369,6 +394,14 @@ bool AskServiceToCheck() { return SendControl(kControlCheck); }
 bool AskServiceToApplyUpdate() { return SendControl(kControlApply); }
 
 bool AskServiceToSetAutoUpdate(bool on) { return SendControl(on ? kControlAutoUpdateOn : kControlAutoUpdateOff); }
+
+bool AskServiceToDownloadRuntime() { return SendControl(kControlDownloadRuntime); }
+
+bool AskServiceToInstallRuntime() { return SendControl(kControlInstallRuntime); }
+
+bool AskServiceToCancelRuntime() { return SendControl(kControlCancelRuntime); }
+
+bool AskServiceToRemoveRuntime() { return SendControl(kControlRemoveRuntime); }
 
 std::vector<RunningCopy> FindApplications(const std::wstring& image) {
   std::vector<RunningCopy> copies;

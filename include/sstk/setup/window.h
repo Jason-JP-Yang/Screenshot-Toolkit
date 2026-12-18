@@ -10,7 +10,8 @@ namespace sstk {
 
 enum class SetupWindowMode { kInstall, kUninstall, kAbout };
 
-// Shows the window until it closes, and returns the process exit code.
-int RunSetupWindow(SetupWindowMode mode);
+// Shows the window until it closes, and returns the process exit code. With `extensions` the About window goes on into
+// Settings at its Extensions page as it opens.
+int RunSetupWindow(SetupWindowMode mode, bool extensions = false);
 
 }  // namespace sstk

@@ -101,6 +101,8 @@ class Editor {
   const std::shared_ptr<Shot>& shot() const { return shot_; }
   uint64_t capture_id() const { return capture_id_; }
   bool finished() const { return phase_ == Phase::kGone && vanish_frames_ == 0; }
+  // It closed so that Settings could show the AI eraser's extension.
+  bool wants_extension() const { return wants_extension_; }
 
   // What a card made from the panel's capture needs.
   std::unique_ptr<CaptureResult> TakeCapture() { return std::move(capture_); }
@@ -435,6 +437,7 @@ class Editor {
   std::vector<WindowShot> window_shots_;
   ScrollHints hints_;
   bool scroll_offered_ = false;
+  bool wants_extension_ = false;
   std::vector<Source> sources_;
   std::vector<Option> options_;
   int active_source_ = -1;

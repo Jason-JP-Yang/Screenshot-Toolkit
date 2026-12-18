@@ -145,6 +145,16 @@ inline constexpr float kToolLabelInk = 0.85f;
 inline constexpr wchar_t kLabelCustom[] = L"Custom";
 inline constexpr wchar_t kLabelPixelEraser[] = L"Pixel Eraser";
 inline constexpr wchar_t kLabelObjectEraser[] = L"Object Eraser";
+// The AI eraser's popover while its extension isn't ready: its name, where it stands, and a button on to Settings.
+inline constexpr float kExtensionLine = 20.0f;
+inline constexpr float kExtensionButton = 32.0f;
+inline constexpr wchar_t kLabelAiEraser[] = L"AI eraser";
+inline constexpr wchar_t kLabelExtensionSize[] = L"%.1f GB extension";
+inline constexpr wchar_t kLabelDownloading[] = L"Downloading %d%%";
+inline constexpr wchar_t kLabelRuntimeMissing[] = L"Runtime package is missing";
+inline constexpr wchar_t kLabelModelMissing[] = L"Model is missing";
+inline constexpr wchar_t kLabelGetExtension[] = L"Get Extension";
+inline constexpr wchar_t kLabelOpenSettings[] = L"Open Settings";
 
 // AI erase: the button beside the toolbar once something is painted, the light around what is painted, and the old
 // picture breaking up as the erased one comes through. Lengths on screen.
@@ -341,6 +351,7 @@ inline constexpr wchar_t kSectionGeneral[] = L"General";
 inline constexpr wchar_t kSectionCapture[] = L"Capture";
 inline constexpr wchar_t kSectionEditor[] = L"Editor";
 inline constexpr wchar_t kSectionHotkeys[] = L"Hotkeys";
+inline constexpr wchar_t kSectionExtensions[] = L"Extensions";
 // Subheadings.
 inline constexpr wchar_t kHeadAppearance[] = L"Appearance";
 inline constexpr wchar_t kHeadRunning[] = L"Running";
@@ -438,6 +449,47 @@ inline constexpr wchar_t kRowEraseOn[] = L"Run on";
 inline constexpr wchar_t kDescEraseCard[] = L"Uses the graphics card where there is one, which is much faster.";
 inline constexpr wchar_t kDescEraseProcessor[] = L"Uses the processor alone. Slower, but it works the same on any PC.";
 inline constexpr wchar_t kRowEraseModel[] = L"Model";
+// The AI eraser extension. Its first row says where it stands, and while a part downloads, a bar stands at its end.
+inline constexpr float kExtensionBar = 4.0f;
+inline constexpr wchar_t kRowExtension[] = L"Extension";
+inline constexpr wchar_t kDescExtension[] = L"Clears what you paint in the editor, on this PC. {}.";
+inline constexpr wchar_t kDescRuntimeMissing[] = L"Runtime package is missing.";
+inline constexpr wchar_t kDescModelMissing[] = L"Model is missing.";
+inline constexpr wchar_t kDescNewer[] = L"A newer model is available, {}.";
+inline constexpr wchar_t kDescInstalled[] = L"Installed. {}.";
+inline constexpr wchar_t kDescCustomModel[] = L"Custom model: {}.";
+inline constexpr wchar_t kDescFetched[] = L"{} of {}";
+inline constexpr wchar_t kDescMinutesLeft[] = L"About {} minutes left";
+inline constexpr wchar_t kDescMinuteLeft[] = L"About a minute left";
+inline constexpr wchar_t kDescHoursLeft[] = L"About {} hours left";
+inline constexpr wchar_t kDescPaused[] = L"Paused at {} of {}.";
+inline constexpr wchar_t kDescChecking[] = L"Checking the download.";
+inline constexpr wchar_t kDescMoving[] = L"Moving the model, {} of {}.";
+inline constexpr wchar_t kDescRuntimeFetching[] = L"Downloading the runtime package.";
+inline constexpr wchar_t kDescRuntimeInstalling[] = L"Installing the runtime package.";
+inline constexpr wchar_t kRowThisPc[] = L"This PC";
+inline constexpr wchar_t kDescCard[] = L"{}. About 5 seconds an erase.";
+inline constexpr wchar_t kDescNoCard[] = L"No graphics card with 4 GB or more. About 2 to 3 minutes an erase.";
+inline constexpr wchar_t kRowModelFolder[] = L"Save the model to";
+inline constexpr wchar_t kDescFree[] = L"{} free on {}.";
+inline constexpr wchar_t kDescSpinning[] = L" It\x2019s a hard disk, so each erase will be slower.";
+inline constexpr wchar_t kRowLicense[] = L"License";
+inline constexpr wchar_t kDescLicense[] = L"FLUX.1 [dev] Non-Commercial License. Downloading accepts it.";
+inline constexpr wchar_t kRowRemoveExtension[] = L"Remove the extension";
+inline constexpr wchar_t kDescRemoveExtension[] = L"Deletes the runtime and the downloaded model, freeing {}. Press Remove, then Confirm.";
+inline constexpr wchar_t kNoticeRoom[] = L"Needs {} on {}, {} free. Choose another folder.";
+inline constexpr wchar_t kNoticeFat[] = L"This drive can\x2019t hold files over 4 GB. Choose another folder.";
+inline constexpr wchar_t kNoticeWritable[] = L"This folder can\x2019t be written to. Choose another folder.";
+inline constexpr wchar_t kNoticeNeither[] = L"That file isn\x2019t a runtime package or a model.";
+inline constexpr wchar_t kNoticeTwoModels[] = L"Choose one model at a time.";
+inline constexpr wchar_t kNoticePackage[] = L"This runtime package doesn\x2019t match this version of Screenshot Toolkit.";
+inline constexpr wchar_t kGigabytes[] = L"{} GB";
+inline constexpr wchar_t kMegabytesASecond[] = L"{} MB/s";
+inline constexpr wchar_t kPickLocal[] = L"Use local files";
+inline constexpr wchar_t kPickLocalTypes[] = L"Runtime package or model";
+inline constexpr wchar_t kPickAllTypes[] = L"All files";
+inline constexpr wchar_t kPickModelFolder[] = L"Save the model to";
+inline constexpr wchar_t kPickTransfer[] = L"Move the model to";
 // Hotkeys.
 inline constexpr wchar_t kDescLockedQuick[] = L"Takes a quick shot, as chosen under Capture. The key itself can't be changed.";
 inline constexpr wchar_t kDescLockedEditor[] = L"Opens a screenshot in the editor, as chosen under Capture. The key itself can't be changed.";
@@ -503,7 +555,17 @@ inline constexpr wchar_t kButtonDefault[] = L"Default";
 inline constexpr wchar_t kButtonReset[] = L"Reset";
 inline constexpr wchar_t kButtonConfirm[] = L"Confirm";
 inline constexpr wchar_t kButtonRestore[] = L"Restore";
+inline constexpr wchar_t kButtonUseLocal[] = L"Use local files";
+inline constexpr wchar_t kButtonDownload[] = L"Download";
+inline constexpr wchar_t kButtonDownloadMissing[] = L"Download missing";
+inline constexpr wchar_t kButtonUpdate[] = L"Update";
+inline constexpr wchar_t kButtonPause[] = L"Pause";
+inline constexpr wchar_t kButtonResume[] = L"Resume";
+inline constexpr wchar_t kButtonCancel[] = L"Cancel";
+inline constexpr wchar_t kButtonRetry[] = L"Retry";
+inline constexpr wchar_t kButtonView[] = L"View";
+inline constexpr wchar_t kButtonTransfer[] = L"Transfer";
+inline constexpr wchar_t kButtonRemove[] = L"Remove";
 inline constexpr wchar_t kPickFolder[] = L"Save screenshots to";
-inline constexpr wchar_t kPickModel[] = L"AI eraser model";
 
 }  // namespace sstk::config

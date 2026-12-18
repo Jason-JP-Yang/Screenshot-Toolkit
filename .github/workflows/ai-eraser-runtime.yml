@@ -1,0 +1,94 @@
+# Publishes the AI eraser's runtime: llama.cpp's ggml, as its Windows Vulkan release builds it, packed as one CAB.
+#   Pushing a tag ai-eraser-runtime-<llama.cpp tag>, such as ai-eraser-runtime-b13024, takes that llama.cpp release's
+#   llama-<tag>-bin-win-vulkan-x64.zip, picks out ggml's DLLs and OpenMP's, adds the two license files, checks every
+#   file against the names, sizes, and SHA-256s that include/sstk/config/extension.h pins, and packs them with
+#   Windows' makecab into screenshot-toolkit-ai-eraser-runtime-<tag>.cab, published as the tag's release, the only
+#   file there, never marked as the latest. Run by hand, it does the same for a tag that exists.
+# The files are taken as llama.cpp signed and built them; nothing is built or changed here.
+name: AI eraser runtime
+
+on:
+  push:
+    tags: ['ai-eraser-runtime-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to publish, ai-eraser-runtime-<llama.cpp tag>
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Pack the runtime
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $revision = $env:TAG -replace '^ai-eraser-runtime-', ''
+          $zip = "llama-$revision-bin-win-vulkan-x64.zip"
+          Invoke-WebRequest "https://github.com/ggml-org/llama.cpp/releases/download/$revision/$zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath upstream
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item third_party/ggml/LICENSE stage/LICENSE-ggml
+
+          $header = Get-Content include/sstk/config/extension.h -Raw
+          if ($header -notmatch "kRuntimeRevision\[\] = L`"$revision`"") { throw "extension.h doesn't pin $revision" }
+          $pinned = [regex]::Matches($header, '\{L"([^"]+)", (\d+), "([0-9a-f]{64})"\}')
+          if ($pinned.Count -eq 0) { throw 'No runtime files pinned in extension.h' }
+          $lines = @()
+          foreach ($file in $pinned) {
+            $name = $file.Groups[1].Value
+            if (-not (Test-Path "stage/$name")) { Copy-Item "upstream/$name" "stage/$name" }
+            $item = Get-Item "stage/$name"
+            $hash = (Get-FileHash $item -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($item.Length -ne [int64]$file.Groups[2].Value -or $hash -ne $file.Groups[3].Value) {
+              throw "$name is $($item.Length) bytes, $hash, not as extension.h pins it"
+            }
+            $lines += "`"stage\$name`" `"$name`""
+          }
+
+          $cabinet = "screenshot-toolkit-ai-eraser-runtime-$revision.cab"
+          @(
+            '.OPTION EXPLICIT'
+            ".Set CabinetNameTemplate=$cabinet"
+            '.Set DiskDirectoryTemplate=out'
+            '.Set Cabinet=on'
+            '.Set Compress=on'
+            '.Set CompressionType=LZX'
+            '.Set CompressionMemory=21'
+            '.Set MaxDiskSize=0'
+            '.Set FolderSizeThreshold=0'
+            '.Set UniqueFiles=on'
+            '.Set RptFileName=nul'
+            '.Set InfFileName=nul'
+          ) + $lines | Set-Content runtime.ddf -Encoding ascii
+          makecab /F runtime.ddf
+          if ($LASTEXITCODE -ne 0) { throw 'makecab failed' }
+          Get-Item "out/$cabinet" | Format-List Name, Length
+          "CABINET=out/$cabinet" >> $env:GITHUB_ENV
+          "REVISION=$revision" >> $env:GITHUB_ENV
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notes = "The AI eraser's runtime for Screenshot Toolkit: ggml from llama.cpp $env:REVISION, its Vulkan and CPU backends, and LLVM's OpenMP, as llama.cpp's Windows Vulkan release ships them. Screenshot Toolkit downloads it from Settings > Extensions; it isn't meant to be installed by hand."
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $env:CABINET --clobber
+          } else {
+            gh release create $env:TAG $env:CABINET --title "AI eraser runtime $env:REVISION" --notes $notes --latest=false
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing failed' }

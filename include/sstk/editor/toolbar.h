@@ -1,7 +1,7 @@
 // The markup toolbar: the tools standing in a row with the chosen one raised, the colors, and a button that folds it
 // away into a round one in the screen's corner nearest to it. Pressing the chosen tool again opens its popover: widths
-// and opacity for one that lays down color, widths and kind for the eraser, widths for the AI eraser. The last swatch
-// opens a grid of colors. Once the AI eraser has painted something, the button that erases it stands beside it.
+// and opacity for one that lays down color, widths and kind for the eraser, widths for the AI eraser, or until its
+// extension is ready, where that stands and a button on to Settings. The last swatch opens a grid of colors. Once the AI eraser has painted something, the button that erases it stands beside it.
 //
 // Only the grip on its edge carries it. Let go, it settles on the nearest place of an even grid over the screen, lying
 // across, or standing up along a side when let go near one. Its tools point toward the middle of the screen, and their
@@ -18,7 +18,7 @@
 
 namespace sstk {
 
-enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kPlaced, kErase };
+enum class ToolbarEvent { kNone, kTool, kInk, kColor, kRuler, kFolded, kUnfolded, kPlaced, kErase, kGetExtension };
 
 // The AI erase button: away, ready to erase what is painted, or showing that it is being erased.
 enum class EraseButton { kHidden, kReady, kWorking };
@@ -63,7 +63,7 @@ class MarkupToolbar {
   void SetErase(EraseButton state, const TimeBase& now);
 
  private:
-  enum class Popover { kNone, kInk, kEraser, kAiEraser, kColors };
+  enum class Popover { kNone, kInk, kEraser, kAiEraser, kExtension, kColors };
 
   struct Slot {
     Tool tool;
@@ -229,6 +229,7 @@ class MarkupToolbar {
   RECT track_{};
   std::array<RECT, 2> modes_{};
   RECT grid_{};
+  RECT extension_button_{};
   bool dragging_opacity_ = false;
   int hover_slot_ = -1;
   bool shown_ = false;

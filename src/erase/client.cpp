@@ -2,7 +2,9 @@
 
 #include "sstk/base/product.h"
 #include "sstk/base/settings.h"
+#include "sstk/config/extension.h"
 #include "sstk/erase/protocol.h"
+#include "sstk/extension/model.h"
 
 #include <algorithm>
 
@@ -11,14 +13,6 @@ namespace sstk {
 namespace {
 
 constexpr size_t kPipeChunk = size_t{1} << 20;
-
-std::wstring ProgramDirectory() {
-  const std::wstring path = ExecutablePath();
-  const size_t slash = path.find_last_of(L"\\/");
-  return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
-}
-
-bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
 bool WriteAll(HANDLE handle, const void* data, size_t size) {
   const auto* bytes = static_cast<const uint8_t*>(data);
@@ -62,20 +56,14 @@ void LowerCardPriority(HANDLE process) {
 
 }  // namespace
 
-bool EraseAvailable() {
-#ifdef SSTK_AI_ERASER
-  return Exists(EraseRuntimeDirectory() + L"\\ggml.dll") && Exists(EraseModelPath());
-#else
-  return false;
-#endif
-}
+bool EraseAvailable() { return RuntimeInstalled() && ModelUsable(EraseModelPath()); }
 
 std::wstring EraseModelPath() {
   const std::wstring chosen = CurrentSettings().erase_model;
-  return chosen.empty() ? ProgramDirectory() + L"\\models\\" + kEraseModelFile : chosen;
+  return chosen.empty() ? DefaultModelFolder() + L"\\" + config::kModel.file : chosen;
 }
 
-std::wstring EraseRuntimeDirectory() { return ProgramDirectory() + L"\\" + kEraseRuntimeFolder; }
+std::wstring EraseRuntimeDirectory() { return RuntimeDirectory(); }
 
 EraseWorker::~EraseWorker() { Unload(); }
 

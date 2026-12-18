@@ -2018,6 +2018,11 @@ void Editor::HandleToolbar(ToolbarEvent event, const TimeBase& now) {
     case ToolbarEvent::kErase:
       StartErase(now);
       break;
+    // The screenshot lands as Done lands it, and Settings follows.
+    case ToolbarEvent::kGetExtension:
+      wants_extension_ = true;
+      Land(EditorEnd::kKeep, now);
+      return;
     case ToolbarEvent::kColor:
       if (!selection_.empty()) {
         const ToolBox& tools = Tools();

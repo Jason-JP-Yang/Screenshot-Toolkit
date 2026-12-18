@@ -161,7 +161,7 @@ void LaunchDirectly() {
 
 class SetupWindow final : private SettingsPanel::Host {
  public:
-  explicit SetupWindow(SetupWindowMode mode) : mode_(mode) {}
+  SetupWindow(SetupWindowMode mode, bool extensions) : mode_(mode), extensions_(extensions) {}
   ~SetupWindow();
   SetupWindow(const SetupWindow&) = delete;
   SetupWindow& operator=(const SetupWindow&) = delete;
@@ -434,6 +434,7 @@ class SetupWindow final : private SettingsPanel::Host {
   void BecomeAbout();
 
   SetupWindowMode mode_;
+  bool extensions_ = false;  // Goes on into Settings at its Extensions page as it opens.
   View view_ = View::kAbout;
   HWND window_ = nullptr;
   HICON icon_big_ = nullptr;
@@ -655,6 +656,7 @@ int SetupWindow::Run() {
       buttons_[1] = {config::kSetupSettings, Look::kSecondary};
       line_text_[1] = running_ ? config::kSetupRunning : config::kSetupStopped;
       panel_ = std::make_unique<SettingsPanel>(compositor_, static_cast<SettingsPanel::Host&>(*this));
+      if (extensions_) panel_->StartAt(SettingsPanel::kExtensionsPage);
       SetTimer(window_, kStatusTimer, kStatusPollMs, nullptr);
       break;
   }
@@ -664,6 +666,7 @@ int SetupWindow::Run() {
   ShowWindow(window_, SW_SHOWNORMAL);
   SetForegroundWindow(window_);
   PollStatus();
+  if (extensions_) OpenSettings();
 
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -1895,6 +1898,7 @@ void SetupWindow::PollStatus() {
   }
   if (phase_ == Phase::kIdle || phase_ == Phase::kUpdating) RefreshStatus(true);
   if (phase_ == Phase::kUpdating && known) ShowUpdate(status);
+  if (view_ == View::kSettings && !moving_ && panel_ != nullptr) panel_->Poll();
 }
 
 void SetupWindow::ShowUpdate(const UpdateStatus& status) {
@@ -2839,8 +2843,8 @@ LRESULT SetupWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
 
 }  // namespace
 
-int RunSetupWindow(SetupWindowMode mode) {
-  SetupWindow window(mode);
+int RunSetupWindow(SetupWindowMode mode, bool extensions) {
+  SetupWindow window(mode, extensions);
   return window.Run();
 }
 
